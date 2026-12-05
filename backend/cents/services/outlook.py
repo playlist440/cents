@@ -541,6 +541,70 @@ def _limit_to_low_point(lg: Ledger, f: dict, proj: dict | None) -> None:
     f["day_budget_cents"] = max(0, int(round(f["daily_rate_cents"] + margin / days))) if days > 0 else None
 
 
+# What to spend less on to keep the checking account above its floor (SPEC 9 "Voorkom een
+# tekort"): what is spent is spent, so only the days until the low point count. Cut first where
+# it is easiest (eating out, shopping, clothes, leisure: up to EASY_SHARE of their normal), then
+# a little from the necessities (groceries, care, transport: up to BASIC_SHARE).
+EASY = ("uit-eten", "winkelen", "kleding", "vrije-tijd", "overig", "cadeaus", "huis-tuin", "contant",
+        "betaalverzoeken")
+BASIC = ("boodschappen", "verzorging", "vervoer", "kinderen", "huisdieren")
+EASY_SHARE, BASIC_SHARE = 0.6, 0.15
+
+
+def _bakje_rates(lg: Ledger, skip: frozenset[int]) -> dict[int, float]:
+    """Typical spending per day per daily bakje: the median over the last six complete periods."""
+    per: dict[int, list[float]] = {}
+    periods = lg.complete_before(lg.current(), TYPICAL_MONTHS)
+    for cid, cat in lg.categories.items():
+        if cat.get("grp") != DAILY or cid in skip or cat.get("key") not in EASY + BASIC:
+            continue
+        per[cid] = [max(0, goals_mod.spent_in(lg, cid, p)) / p.days_total for p in periods]
+    return {cid: float(statistics.median(v)) for cid, v in per.items() if v and statistics.median(v) > 0}
+
+
+def _cut_step(cents: float) -> int:
+    """Up to whole euros; from € 20 to fives (an advice, not a bookkeeping figure)."""
+    step = 500 if cents >= 2000 else 100
+    return int(math.ceil(cents / step) * step)
+
+
+def prevent(conn: sqlite3.Connection, lg: Ledger, f: dict) -> dict | None:
+    """The spending cuts that avoid the shortfall, bakje by bakje, until the low point."""
+    if not f or f["total_cents"] >= 0 or not f.get("low_date"):
+        return None
+    low = date.fromisoformat(f["low_date"])
+    days = (low - lg.today).days + 1
+    if days <= 0:
+        return None
+    short = -f["total_cents"]
+    rates = _bakje_rates(lg, pot_categories(conn))
+    expected = {cid: r * days for cid, r in rates.items()}
+    cuts: dict[int, float] = {}
+    left = float(short)
+    for keys, share in ((EASY, EASY_SHARE), (BASIC, BASIC_SHARE)):
+        tier = {cid: e for cid, e in expected.items() if lg.categories[cid]["key"] in keys}
+        room = sum(e * share for e in tier.values())
+        if left <= 0 or room <= 0:
+            continue
+        part = min(1.0, left / room)
+        for cid, e in tier.items():
+            cuts[cid] = e * share * part
+        left -= min(left, room)
+    out = []
+    for cid, c in sorted(cuts.items(), key=lambda x: -x[1]):
+        cut = min(_cut_step(c), int(expected[cid]))
+        if cut < 100:
+            continue
+        cat = lg.categories[cid]
+        normal = int(round(expected[cid]))
+        out.append({"category_id": cid, "name": cat["name"], "emoji": cat.get("emoji"), "color": cat.get("color"),
+                    "normal_cents": normal, "cut_cents": cut, "budget_cents": max(0, normal - cut)})
+    total_cut = sum(x["cut_cents"] for x in out)
+    return {"date": f["low_date"], "days": days, "short_cents": short, "cuts": out,
+            "cut_cents": total_cut, "covered": total_cut >= short,
+            "day_budget_cents": f.get("day_budget_cents"), "normal_day_cents": f.get("daily_rate_cents")}
+
+
 def compute(conn: sqlite3.Connection, lg: Ledger) -> dict:
     """The figures about now for the current period."""
     items = recurring.items(conn)
@@ -556,5 +620,6 @@ def compute(conn: sqlite3.Connection, lg: Ledger) -> dict:
     proj = _projection(conn, lg, items, pay, f)
     if f:
         _limit_to_low_point(lg, f, proj)
+        f["prevent"] = prevent(conn, lg, f)
     return {"free": f, "tempo": tempo(lg), "buffer": buf,
             "checking_warning": checking_warning(conn, lg, items, pay, f, proj), "health": h}

@@ -546,6 +546,15 @@ fly and cached until the next write:
   today on is below assumption `checking_floor_cents` (default 0) →
   `{date, low_cents, floor_cents, suggest_cents, account_id, payday}`; `suggest_cents` = the
   shortfall rounded up to € 50, `null` when the savings balance does not cover it. Else `null`.
+- **Voorkom een tekort** (`free.prevent`, `services/outlook.py prevent`): with a shortfall at the
+  low point, what to spend less on until that day (what is already spent stays spent). Per daily
+  bakje its typical spending per day (median of the last six complete periods) × the days until
+  the low point; cut first from eating out, shopping, clothes, leisure and the like (up to 60 %
+  of their normal), then from groceries, care, transport, children and pets (up to 15 %), in
+  proportion within a tier; bakjes paid from a potje stay out. `{date, days, short_cents, cuts:
+  [{category_id, name, emoji, color, normal_cents, cut_cents, budget_cents}], cut_cents, covered,
+  day_budget_cents, normal_day_cents}`. The UI says "Minder uitgeven tot …" when the cuts cover
+  it, else "Bijvullen vóór …" with only the rest to move from savings.
 - `pace`: cumulative daily-spending series for this period and the typical series (median of
   the previous up to six complete periods at the same day index). The UI shows it as
   "Dagelijkse uitgaven – nog over" (normal month's total minus spending; may go below zero),

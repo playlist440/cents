@@ -178,3 +178,12 @@
 .bc-normbar.is-over > span { background: var(--orange); }
 .bc-normbar > i { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--label-2); }
 .uitleg-row .row-sub { white-space: normal; line-height: 1.4; -webkit-line-clamp: unset; line-clamp: unset; display: block; overflow: visible; text-overflow: clip; }
+
+/* Voorkom een tekort: the cut per bakje until the low point */
+.chk-cuts { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.chk-cuts li { display: flex; justify-content: space-between; gap: 12px; font: 400 var(--fs-subhead)/1.35 var(--font); color: var(--label-2); }
+.chk-cut-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chk-cut-amt { flex: none; }
+.chk-warn.has-cuts { align-items: flex-start; }
+.chk-warn.has-cuts .chk-warn-text { flex: 1; }
+.chk-cut-emoji { margin-right: 6px; }

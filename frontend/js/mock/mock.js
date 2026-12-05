@@ -10,7 +10,7 @@ import { generate } from './data.js';
 import { mortgagePlan } from './mortgage-plan.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.10.0-mock';
+const VERSION = '1.11.0-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -891,9 +891,48 @@ function outlook() {
       checking_warning = { date: lowDay, low_cents: lowC, floor_cents: floor, short_cents: floor - lowC, suggest_cents: sav >= suggest ? suggest : null, account_id: chk.id, payday: pay };
     }
   }
+  if (free) free.prevent = preventAdvice(free, hist.slice(0, 6), potCats);
   const h = health(buffer);
   if (h) { const cov = checksData().coverage; h.accounted = cov && { share: cov.share, unknown_cents: cov.unknown_cents, months: cov.months }; }
   return { free, tempo, buffer, checking_warning, health: h };
+}
+
+/** Voorkom een tekort (services/outlook.py prevent): spend less until the low point, the easy
+ *  bakjes first (up to 60 % of their normal), then a little of the necessities (up to 15 %). */
+const PREVENT_TIERS = [[['uit-eten', 'winkelen', 'kleding', 'vrije-tijd', 'overig', 'cadeaus', 'huis-tuin', 'contant', 'betaalverzoeken'], 0.6],
+  [['boodschappen', 'verzorging', 'vervoer', 'kinderen', 'huisdieren'], 0.15]];
+function preventAdvice(f, periods, skip) {
+  if (!f || f.total_cents >= 0 || !f.low_date) return null;
+  const days = daysBetween(db.today, f.low_date) + 1;
+  if (days <= 0) return null;
+  const short = -f.total_cents;
+  const keys = PREVENT_TIERS.flatMap(([k]) => k);
+  const expected = new Map();
+  for (const c of db.categories) {
+    if (c.grp !== 'daily' || skip.has(c.id) || !keys.includes(c.key)) continue;
+    const r = periods.length ? median(periods.map((x) => Math.max(0, flows(x).cats.get(c.id)?.cents || 0) / periodObj(x).days_total)) : 0;
+    if (r > 0) expected.set(c.id, r * days);
+  }
+  const cuts = new Map();
+  let left = short;
+  for (const [ks, share] of PREVENT_TIERS) {
+    const tier = [...expected].filter(([id]) => ks.includes(catById(id).key));
+    const room = tier.reduce((t, [, e]) => t + e * share, 0);
+    if (left <= 0 || room <= 0) continue;
+    const part = Math.min(1, left / room);
+    for (const [id, e] of tier) cuts.set(id, e * share * part);
+    left -= Math.min(left, room);
+  }
+  const step = (c) => { const st = c >= 2000 ? 500 : 100; return Math.ceil(c / st) * st; };
+  const out = [...cuts].sort((x, y) => y[1] - x[1]).map(([id, c]) => {
+    const cat = catById(id);
+    const normal = Math.round(expected.get(id));
+    const cut = Math.min(step(c), Math.trunc(expected.get(id)));
+    return { category_id: id, name: cat.name, emoji: cat.emoji, color: cat.color, normal_cents: normal, cut_cents: cut, budget_cents: Math.max(0, normal - cut) };
+  }).filter((x) => x.cut_cents >= 100);
+  const total = out.reduce((t, x) => t + x.cut_cents, 0);
+  return { date: f.low_date, days, short_cents: short, cuts: out, cut_cents: total, covered: total >= short,
+    day_budget_cents: f.day_budget_cents ?? null, normal_day_cents: f.daily_rate_cents };
 }
 
 /** The one "still to come" (services/outlook.py due_until_payday): from the day after the oldest
@@ -1452,10 +1491,10 @@ function goalsData() {
         let pattern;
         if (learned && target) pattern = learned.map((x) => (x * target) / sum);
         else if (learned) pattern = learned;
-        else if (p.target_date) { pattern = Array(12).fill(0); pattern[Number(periodOf(p.target_date).slice(5, 7)) - 1] = yearly; }
+        else if (p.target_date) { pattern = Array(12).fill(0); pattern[Number(p.target_date.slice(5, 7)) - 1] = yearly; }   // only the month counts
         else pattern = Array(12).fill(yearly / 12);
         const monthly = p.monthly_set_cents || (target ? Math.round(target / 12) : null) || Math.round(yearly / 12);
-        const horizon = p.target_date ? Math.min(12, Math.max(1, monthsBetweenISO(cur, periodOf(p.target_date)) + 1)) : 12;
+        const horizon = 12;   // a yearly cycle: the date's year never ends it
         const spentNow = cid ? potSpent(cid, cur) : 0;
         const [need, peakK] = seasonNeed(pattern, monthly, month, spentNow, false, horizon);
         const soon = need > 0 && peakK < 3;

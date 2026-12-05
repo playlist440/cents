@@ -19,12 +19,26 @@ import { TextField, AmountField, DateField } from '../components/Fields.js';
 import { EmojiPicker, ColorPicker } from '../components/Pickers.js';
 import { toast } from '../components/Toast.js';
 import { Icon } from '../icons.js';
+import { openMenu } from '../components/Menu.js';
 import { usePending } from './_kit.js';
 import { PickBakjeSheet } from './transacties.js';
 
 export const goalsQuery = () => api.goals();
 
 /** "mrt 2027" (or "mrt" in the current year) for an ISO date or a period id. */
+/** The month of a date without a year: "juli" (short: "jul"). */
+export const monthName = (iso, short = false) => monthLabel(iso.slice(0, 7), { year: false, short });
+
+/** The next first-of-month for a month number 1–12, from this month on: a Jaar-potje stores its
+ *  month as a date, only the month counts (services/goals.py). */
+const nextOfMonth = (m) => {
+  const t = todayISO();
+  const y = Number(t.slice(0, 4)) + (m < Number(t.slice(5, 7)) ? 1 : 0);
+  return `${y}-${String(m).padStart(2, '0')}-01`;
+};
+
+const capitalizeFirst = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+
 export const goalMonth = (iso) => (iso ? monthLabel(iso.slice(0, 7), { short: true, year: iso.slice(0, 4) !== todayISO().slice(0, 4) }) : '');
 
 export const KINDS = [['pass', 'Maand'], ['season', 'Jaar'], ['goal', 'Doel'], ['buffer', 'Buffer']];
@@ -44,11 +58,12 @@ export function StatusChip({ status }) {
   return html`<span class=${'mini-chip tone-' + s.tone}>${status === 'reached' && html`<${Icon} name="check" size=${11} stroke=${3} />`}${s.text}</span>`;
 }
 
-/** The kind's numbers in one line: "€ 600/mnd", "€ 1.200/jr · piek dec", "€ 250/mnd → mrt 2027". */
+/** The kind's numbers in one line: "€ 600/mnd", "€ 1.200/jr · uitgave dec", "€ 250/mnd → mrt 2027". */
 export function kindLine(g) {
   if (g.kind === 'pass') return html`<span class="num">${euros(g.monthly_cents || 0)}/mnd</span>`;
   if (g.kind === 'season') {
-    return html`<span class="num">${euros(g.yearly_cents || 0)}/jr${g.peak ? ` · piek ${goalMonth(g.peak)}` : ''}</span>`;
+    const when = g.target_date || g.peak;
+    return html`<span class="num">${euros(g.yearly_cents || 0)}/jr${when ? ` · uitgave ${monthName(when, true)}` : ''}</span>`;
   }
   if (g.kind === 'buffer') return g.monthly_cents ? html`<span class="num">${euros(g.monthly_cents)}/mnd</span>` : null;
   if (g.status === 'reached') return null;
@@ -352,7 +367,12 @@ export function GoalSheet({ close, goal = null, prefill = null, used = [] }) {
       ${kind === 'season' && html`<${List}>
         <${AmountField} label="Per jaar" cents=${target} onChange=${setTarget} placeholder=${cat ? 'auto' : '0'} />
         ${bakjeRow}
-        <${DateField} label="Piek" value=${date} onChange=${setDate} optional />
+        <${ListRow} title="Uitgave in" value=${date ? capitalizeFirst(monthName(date)) : (cat ? 'Zoals het bakje' : 'Verspreid')} chevron
+          onClick=${(e) => openMenu(e.currentTarget, [
+            { label: cat ? 'Zoals het bakje' : 'Verspreid over het jaar', icon: !date ? 'check' : undefined, onSelect: () => setDate(null) },
+            ...Array.from({ length: 12 }, (_, i) => ({ label: capitalizeFirst(monthName(`2000-${String(i + 1).padStart(2, '0')}-01`)),
+              icon: date && Number(date.slice(5, 7)) === i + 1 ? 'check' : undefined, onSelect: () => setDate(nextOfMonth(i + 1)) })),
+          ])} />
       </${List}>`}
       ${kind === 'goal' && html`<${List}>
         <${AmountField} label="Doelbedrag" cents=${target} onChange=${setTarget} />

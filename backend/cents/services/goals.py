@@ -310,6 +310,10 @@ def _advise_one(p: dict, lg: ledger_mod.Ledger, skip: set[int], buffer_target) -
         advised = max(0, p["real_cents"]) if p["real_cents"] is not None else left
         p.update(advised_cents=advised, monthly_cents=deposit, used_cents=used, tier=TIER_SOON)
     elif kind == "season":
+        # A yearly cycle, like a Maand-potje but over a year: a fixed amount in every month,
+        # paid out once or a few times a year (car maintenance, gifts in December), then empty
+        # and saving for the next round. Of a date only the month counts: it comes back every
+        # year, the year of the date never ends the potje.
         learned = learned_pattern(lg, cid, skip) if cid else None
         target_date = date.fromisoformat(p["target_date"]) if p["target_date"] else None
         yearly = target or (sum(learned) if learned else 0)
@@ -317,16 +321,14 @@ def _advise_one(p: dict, lg: ledger_mod.Ledger, skip: set[int], buffer_target) -
             pattern = [x * target / sum(learned) for x in learned]
         elif learned:
             pattern = [float(x) for x in learned]
-        elif target_date:                          # all of it around the date
+        elif target_date:                          # all of it in that month, every year
             pattern = [0.0] * 12
-            pattern[int(lg.period_of(target_date).id[5:7]) - 1] = float(yearly)
+            pattern[target_date.month - 1] = float(yearly)
         else:
             pattern = [yearly / 12] * 12
         monthly = (p["monthly_set_cents"] or (int(round(target / 12)) if target else None)
                    or int(round(yearly / 12)))
         horizon = 12
-        if target_date:
-            horizon = min(12, max(1, _period_gap(cur, lg.period_of(target_date)) + 1))
         spent_now = max(0, spent_in(lg, cid, cur, skip)) if cid else 0
         need, peak_k = season_need(pattern, monthly, int(cur.id[5:7]), spent_now, horizon=horizon)
         soon = need > 0 and peak_k < SOON

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.11.0 — 2026-12-05
+
+Bijsturen in plaats van alleen "Tekort"
+- Dreigt je betaalrekening voor je salaris onder de ondergrens te komen, dan zegt Cents nu wat je kunt doen: "Minder uitgeven tot 23 dec", met per bakje hoeveel minder en wat je er nog aan kunt uitgeven, en een maximum per dag. Wat al is uitgegeven telt niet: het gaat om de dagen tot het krapste moment.
+- Eerst waar het makkelijk kan (uit eten, winkelen, kleding, vrije tijd), daarna een klein beetje bij boodschappen, verzorging en vervoer. Bakjes die uit een potje betalen blijven erbuiten.
+- Is minder uitgeven niet genoeg, dan staat er "Bijvullen vóór …" met alleen het deel dat nog van je spaarrekening moet komen.
+
+Potjes
+- Een Jaar-potje werkt als een Maand-potje met een jaarcyclus: elke maand erin, één of een paar keer per jaar eruit (zoals onderhoud van de auto), daarna weer leeg voor de volgende ronde. In plaats van een "Piek" met een datum kies je de maand van de uitgave; die komt elk jaar terug. Een datum in een eerder jaar telt gewoon als die maand.
+
 ## 1.10.0 — 2026-12-05
 
 Woning en hypotheek, veel uitgebreider

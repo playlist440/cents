@@ -560,3 +560,33 @@ def test_fuel_stays_checking_spending_with_an_auto_potje(client, book):
     before = overview(client)["free"]["daily_rate_cents"]
     client.post("/api/goals", json={"name": "Auto", "kind": "season", "category_id": vervoer, "target_cents": 60000})
     assert overview(client)["free"]["daily_rate_cents"] == before
+
+
+def test_prevent_shortfall_cuts_easy_bakjes_first(client, book):
+    """Instead of only "Tekort": what to spend less on until the low point, eating out first,
+    groceries only a little and only when needed (SPEC 9 Voorkom een tekort)."""
+    chk, _ = household(book)
+    for m in MONTHS:
+        book.tx(chk, f"{m}-15", -31000, "uit-eten", "Restaurant", method="card")
+    book.commit()
+    assert overview(client)["free"]["prevent"] is None                  # no shortfall: no advice
+    set_assumption(client, "checking_floor_cents", {"cents": 0})
+    f = overview(client)["free"]
+    # a small shortfall: eating out alone covers it
+    low = f["total_cents"]
+    set_assumption(client, "checking_floor_cents", {"cents": low + 5000})
+    f = overview(client)["free"]
+    p = f["prevent"]
+    assert p and p["short_cents"] == -f["total_cents"] and p["date"] == f["low_date"]
+    days = p["days"]
+    assert [c["name"] for c in p["cuts"]] == ["Uit eten & bezorgen"] and p["covered"]
+    assert p["cuts"][0]["cut_cents"] >= p["short_cents"]
+    assert p["cuts"][0]["normal_cents"] == round(1000 * days)          # 310 per 31 days
+    # a larger one: eating out up to 60 %, then groceries
+    set_assumption(client, "checking_floor_cents", {"cents": low + 12000})
+    p = overview(client)["free"]["prevent"]
+    names = [c["name"] for c in p["cuts"]]
+    assert names[0] == "Uit eten & bezorgen" and "Boodschappen" in names
+    eat = p["cuts"][0]
+    assert eat["cut_cents"] <= round(eat["normal_cents"] * 0.6) + 500
+    assert p["covered"] == (p["cut_cents"] >= p["short_cents"])

@@ -138,11 +138,16 @@ function heroModel(o) {
     return {
       // a negative "te besteden" reads as nonsense: call it what it is
       // a shortfall is dated at its low point (the same day as the checking warning)
-      label: short ? `Tekort op ${shortDate(f.low_date || o.checking_warning?.date || f.payday)}` : `Nog te besteden tot ${shortDate(f.payday)}`,
+      // a shortfall is told as what to do about it: spend this much less until the low point
+      // (what is spent is spent; services/outlook.py prevent)
+      // when cutting back is not enough, the action is topping up from savings
+      label: !short ? `Nog te besteden tot ${shortDate(f.payday)}`
+        : `${f.prevent && !f.prevent.covered ? 'Bijvullen vóór' : 'Minder uitgeven tot'} ${shortDate(f.low_date || o.checking_warning?.date || f.payday)}`,
       cents: short ? -f.total_cents : f.total_cents,
       warn: short,
       // what is left per day on top of the normal pace: the same thing as the big number
       perDay: f.per_day_cents ?? null,
+      dayBudget: short && f.prevent?.covered ? f.prevent.day_budget_cents ?? null : null,
       normalDay: f.daily_rate_cents,
       sub,
       aria,
@@ -259,21 +264,40 @@ function NetBars({ months }) {
   </svg>`;
 }
 
-/** Only when the checking account is expected to drop below the floor before payday. */
+/** Only when the checking account is expected to drop below the floor before payday: what to
+ *  spend less on until then, bakje by bakje (services/outlook.py prevent), with moving money
+ *  from savings as the fallback when cutting back is not enough. */
 function CheckingWarning({ o, desk = false }) {
   const w = o.checking_warning;
   if (!o.period.is_current || !w) return null;
   // the same shortfall and date as the hero (services/outlook.py checking_warning)
   const short = w.short_cents ?? w.floor_cents - w.low_cents;
-  const label = `Betaalrekening: tekort van ${euros(short)} rond ${shortDate(w.date)}. ${w.suggest_cents
-    ? `Zet ${euros(w.suggest_cents)} over van de spaarrekening naar de betaalrekening.` : 'Er staat niet genoeg op de spaarrekening om het aan te vullen.'}`;
-  return html`<div class=${'chk-warn card' + (desk ? ' dk-card' : '')} role="status" aria-label=${label}>
+  const pv = o.free?.prevent;
+  const all = pv?.cuts || [];
+  // the four biggest, the rest together
+  const cuts = all.length > 4 ? [...all.slice(0, 3), { category_id: 'rest', name: `${all.length - 3} andere bakjes`,
+    cut_cents: all.slice(3).reduce((t, c) => t + c.cut_cents, 0), budget_cents: all.slice(3).reduce((t, c) => t + c.budget_cents, 0) }] : all;
+  // with cuts, only the rest has to come from savings (in fifties, like the warning)
+  const rest = pv && !pv.covered ? Math.ceil((pv.short_cents - pv.cut_cents) / 5000) * 5000 : null;
+  const transfer = w.suggest_cents > 0 && (!pv || !pv.covered) ? (rest && rest <= w.suggest_cents ? rest : w.suggest_cents) : null;
+  const label = [
+    `Voorkom een tekort van ${euros(short)} rond ${shortDate(w.date)}.`,
+    cuts.length ? `Geef tot dan minder uit aan ${cuts.map((c) => `${c.name}: ${euros(c.cut_cents)} minder, hooguit ${euros(c.budget_cents)}`).join('; ')}.` : '',
+    transfer ? `Of zet ${euros(transfer)} over van de spaarrekening.` : (!cuts.length && !w.suggest_cents ? 'Er staat niet genoeg op de spaarrekening om het aan te vullen.' : ''),
+  ].filter(Boolean).join(' ');
+  return html`<div class=${'chk-warn card' + (desk ? ' dk-card' : '') + (cuts.length ? ' has-cuts' : '')} role="status" aria-label=${label}>
     <span class="chk-warn-icon" aria-hidden="true"><${Icon} name="warning" size=${18} stroke=${2.1} /></span>
     <span class="chk-warn-text" aria-hidden="true">
-      <span class="chk-warn-title">Betaalrekening</span>
-      <span class="chk-warn-sub num">Tekort op ${shortDate(w.date)} · <b class="c-warn">${euros(short)}</b></span>
+      <span class="chk-warn-title">${!cuts.length ? 'Betaalrekening' : pv.covered ? `Zo kom je zonder tekort tot ${shortDate(w.date)}` : `Minder uitgeven tot ${shortDate(w.date)} scheelt ${euros(pv.cut_cents)}`}</span>
+      ${cuts.length
+        ? html`<ul class="chk-cuts">${cuts.map((c) => html`<li key=${c.category_id}>
+            <span class="chk-cut-name">${c.emoji && html`<span class="chk-cut-emoji">${c.emoji}</span>`}${c.name}</span>
+            <span class="num chk-cut-amt"><b class="c-warn">−${euros(c.cut_cents)}</b> · max ${euros(c.budget_cents)}</span>
+          </li>`)}</ul>
+          ${!pv.covered && html`<span class="chk-warn-sub num">De rest, <b class="c-warn">${euros(pv.short_cents - pv.cut_cents)}</b>, moet je bijvullen${w.suggest_cents ? ' van je spaarrekening' : ''}</span>`}`
+        : html`<span class="chk-warn-sub num">Tekort op ${shortDate(w.date)} · <b class="c-warn">${euros(short)}</b></span>`}
     </span>
-    ${w.suggest_cents > 0 && html`<span class="mini-chip tone-warn chk-warn-chip num" aria-hidden="true">${euros(w.suggest_cents)} overzetten</span>`}
+    ${transfer && html`<span class="mini-chip tone-warn chk-warn-chip num" aria-hidden="true">${euros(transfer)} overzetten</span>`}
   </div>`;
 }
 
@@ -330,6 +354,8 @@ function Hero({ o, canPrev, canNext, setPeriod, desk = false }) {
           </button>
           ${m.perDay > 0 && html`<span class="hero-perday num"
             aria-label=${`Ongeveer ${euros(m.perDay)} per dag extra, bovenop normaal ${euros(m.normalDay)} per dag`}>+ ${euros(m.perDay)} per dag</span>`}
+          ${m.dayBudget != null && html`<span class="hero-perday is-warn num"
+            aria-label=${`Geef hooguit ${euros(m.dayBudget)} per dag uit, normaal ${euros(m.normalDay)} per dag`}>max ${euros(m.dayBudget)} per dag</span>`}
         </div>`
         : html`<div class=${'hero-amount rounded' + (m.warn ? ' is-warn' : '')}>
             <${Amount} key=${p.id} cents=${m.cents} whole animate negative />

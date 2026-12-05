@@ -290,3 +290,16 @@ def test_goal_needs_more_per_month(client, book, today):
     need = pot["needed_per_month_cents"]
     assert need == -(-(1200000 - pot["allocated_cents"]) // 12 // 500) * 500
     assert pot["status"] == "behind" and pot["monthly_advice_cents"] == 20000 and need > 20000
+
+
+def test_season_month_comes_back_every_year(client, book, today):
+    """A Jaar-potje is a yearly cycle: of its date only the month counts, also a date in an
+    earlier year (car maintenance in May, every May)."""
+    household(book, savings=1000000)
+    today("2026-03-03")
+    auto = client.post("/api/goals", json={"name": "Auto", "kind": "season", "target_cents": 120000,
+                                           "target_date": "2027-05-01"}).json()
+    assert (auto["advised_cents"], auto["peak"]) == (100000, "2026-05")   # Mar 0, Apr −100, May +1100
+    client.patch(f"/api/goals/{auto['id']}", json={"target_date": "2025-05-01"})
+    again = by_name(client.get("/api/goals").json())["Auto"]
+    assert (again["advised_cents"], again["peak"]) == (100000, "2026-05")
