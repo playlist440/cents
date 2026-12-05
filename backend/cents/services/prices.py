@@ -25,7 +25,6 @@ import os
 import re
 import urllib.error
 import urllib.parse
-import os
 import urllib.request
 import zipfile
 from datetime import date, datetime, timedelta, timezone

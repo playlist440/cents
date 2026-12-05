@@ -105,6 +105,7 @@ def test_fund_value_is_quantity_times_carried_price_and_sold_goes_to_zero(client
     assert r["sold"] is True and r["points"][-1]["date"] == "2026-02-02"
     assert r["points"][-1]["value_cents"] == 0 and r["points"][-1]["invested_cents"] == 0
     assert [t["quantity"] for t in r["trades"]] == [-10, 10]
+    assert pts["2026-01-12"]["price_cents"] == 11000             # the quote line for the Koers view
     assert r["fund"]["quantity"] == 0 and r["fund"]["result_cents"] == 125000 - 100100
 
 
@@ -138,6 +139,9 @@ def test_accounts_and_total_add_up_and_end_at_networth(client, book):
         assert p["invested_cents"] == sum(q["invested_cents"] for q in parts if q)
     assert total["points"][-1]["value_cents"] == nw[deg]["balance_cents"] + nw[mees]["balance_cents"]
     assert {f["isin"] for f in total["funds"]} == {VWRL, IWDA}
+    vwrl = next(f for f in total["funds"] if f["isin"] == VWRL)
+    assert vwrl["price_cents"] == 11500 and vwrl["price_date"] == "2026-03-01"
+    assert vwrl["fees_cents"] == 100 and vwrl["dividends_cents"] == 0
     assert [x["id"] for x in total["accounts"]] == [deg, mees]
 
 

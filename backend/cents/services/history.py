@@ -207,11 +207,15 @@ def funds(conn: sqlite3.Connection, account_ids: list[int], today: str) -> list[
         for h in investments.holdings(conn, aid, today)["holdings"]:
             m = merged.setdefault(h["isin"], {"isin": h["isin"], "name": h["name"], "quantity": 0.0,
                                               "value_cents": 0, "cost_cents": 0, "result_cents": 0,
-                                              "accounts": []})
+                                              "symbol": h.get("symbol"), "asset_class": h.get("asset_class"),
+                                              "price_cents": h.get("price_cents"), "price_date": h.get("price_date"),
+                                              "dividends_cents": 0, "fees_cents": 0, "accounts": []})
             m["quantity"] = round(m["quantity"] + h["quantity"], 6)
             m["value_cents"] += h["value_cents"]
             m["cost_cents"] += h["cost_cents"]
             m["result_cents"] += h["result_cents"]
+            m["dividends_cents"] += h.get("dividends_cents") or 0
+            m["fees_cents"] += h.get("fees_cents") or 0
             m["accounts"].append(aid)
     return sorted(merged.values(), key=lambda f: (-(f["quantity"] > 0), -f["value_cents"]))
 
@@ -243,7 +247,11 @@ def security(conn: sqlite3.Connection, isin: str, rng: str) -> dict | None:
 
     held = state(LAST)["quantity"] > 1e-9
     end = lg.today if held else min(lg.today, date.fromisoformat(days[-1]))
-    out = _series(days[0], end, rng, value_at, lambda day: state(day)["cost"], last_all=held)
+    def price_at(day: str) -> dict:
+        price, _, _ = book.at(isin, day)
+        return {"price_cents": int(round(price * 100)) if price is not None else None}
+
+    out = _series(days[0], end, rng, value_at, lambda day: state(day)["cost"], extra=price_at, last_all=held)
     names = {a["id"]: a["name"] for a in db.rows(conn, "SELECT id, name FROM accounts")}
     merged = funds(conn, sorted({t["account_id"] for t in trades}), lg.today.isoformat())
     fund = next((f for f in merged if f["isin"] == isin), None)

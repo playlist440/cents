@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.9.0 — 2026-12-05
+
+Een fonds openen, zoals in een beleggingsapp
+- Bovenaan staan de tegel, de naam en de ticker met ISIN.
+- In de grafiek staat bij elke aankoop een K en bij elke verkoop een V. Scrub je over zo'n punt, dan zie je hoeveel stuks en voor welk bedrag. Dezelfde markeringen staan in de grafiek van een beleggingsrekening.
+- Wissel tussen Waarde (je positie, met aankoopwaarde) en Koers (alleen de koers van het fonds, met de koersverandering over de periode).
+- Positie: aantal, laatste koers met datum, gemiddelde aankoopkoers, waarde, aankoopwaarde, rendement in euro en procent, dividend, kosten en het deel van je beleggingen.
+
 ## 1.8.0 — 2026-12-05
 
 Beleggingen, zoals een beleggingsapp

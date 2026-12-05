@@ -210,7 +210,6 @@ def networth_part(conn: sqlite3.Connection, lg) -> dict | None:
     original, repaid_pct = progress(conn, debt)
     return {"home_cents": home, "debt_cents": debt, "original_cents": original, "repaid_pct": repaid_pct,
             "equity_cents": (home - (debt or 0)) if home is not None else None,
-        "original_cents": progress(conn, debt)[0], "repaid_pct": progress(conn, debt)[1],
             "included": included, "_estimator": est}
 
 

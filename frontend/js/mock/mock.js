@@ -9,7 +9,7 @@
 import { generate } from './data.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.8.0-mock';
+const VERSION = '1.9.0-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -3192,9 +3192,10 @@ function mockFunds(accountIds) {
   for (const id of accountIds) {
     if (!db.trades.some((t) => t.account_id === id)) continue;
     for (const h of holdingsOut(id).holdings) {
-      const m = merged.get(h.isin) || { isin: h.isin, name: h.name, quantity: 0, value_cents: 0, cost_cents: 0, result_cents: 0, accounts: [] };
+      const m = merged.get(h.isin) || { isin: h.isin, name: h.name, quantity: 0, value_cents: 0, cost_cents: 0, result_cents: 0, symbol: h.symbol ?? null,
+        asset_class: h.asset_class ?? null, price_cents: h.price_cents ?? null, price_date: h.price_date ?? null, dividends_cents: 0, fees_cents: 0, accounts: [] };
       m.quantity = Math.round((m.quantity + h.quantity) * 1e6) / 1e6; m.value_cents += h.value_cents; m.cost_cents += h.cost_cents;
-      m.result_cents += h.result_cents; m.accounts.push(id);
+      m.result_cents += h.result_cents; m.dividends_cents += h.dividends_cents || 0; m.fees_cents += h.fees_cents || 0; m.accounts.push(id);
       merged.set(h.isin, m);
     }
   }
@@ -3234,7 +3235,8 @@ function securityHistory(isin, rng) {
   const held = state('9999-12-31').quantity > 1e-9;
   const end = held ? db.today : (trades.at(-1).date < db.today ? trades.at(-1).date : db.today);
   const names = new Map(db.accounts.map((a) => [a.id, a.name]));
-  return { ...histSeries(trades[0].date, end, rng, valueAt, (d) => state(d).cost), kind: 'security', isin, name: sec.name, range: rng, first_date: trades[0].date,
+  const priceAt = (d) => { const p = mockPriceAt(isin, d)?.close_eur; return { price_cents: p != null ? Math.round(p * 100) : null }; };
+  return { ...histSeries(trades[0].date, end, rng, valueAt, (d) => state(d).cost, priceAt), kind: 'security', isin, name: sec.name, range: rng, first_date: trades[0].date,
     estimated: false, known: [], sold: !held, quantity: Math.round(state('9999-12-31').quantity * 1e6) / 1e6,
     fund: mockFunds([...new Set(trades.map((t) => t.account_id))]).find((f) => f.isin === isin) || null,
     trades: [...trades].reverse().map((t) => ({ id: t.id, date: t.date, account_id: t.account_id, account_name: names.get(t.account_id), quantity: t.quantity,

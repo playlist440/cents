@@ -866,6 +866,13 @@
 .bar-draw.is-partial { opacity: .45; }
 .line-dot.is-partial { opacity: .5; }
 .scrub-dot.is-typical { fill: var(--label-3); }
+/* buy / sell markers on an investment line (LineChart markers) */
+.chart-marker circle { stroke: var(--surface, var(--bg-grouped-2)); stroke-width: 2; }
+.chart-marker.is-buy circle { fill: var(--green); }
+.chart-marker.is-sell circle { fill: var(--orange); }
+.chart-marker text { font: 700 8px/1 var(--font-rounded); fill: #fff; pointer-events: none; }
+.ro-marker.is-buy { color: var(--green-text); }
+.ro-marker.is-sell { color: var(--orange-text, var(--orange)); }
 .chart-readout {
   position: absolute;
   z-index: 3;

@@ -1,7 +1,8 @@
 // Stocks-style line/area chart with scrubbing (vertical rule + dot). The parent shows the
 // scrubbed value in its header via onScrub(index|null). Put a Segmented range control above it.
 // `axis` adds value labels on the right and a few x labels; on pointer devices the crosshair
-// carries a read-out (label + value).
+// carries a read-out (label + value). `markers` ([{ i, kind: 'buy'|'sell', text }]) put a small
+// K / V dot on the line at point i, as investment apps mark buys and sells; the read-out lists them.
 //
 //   html`<${LineChart} points=${series.map((r) => ({ label: monthLabel(r.month), short: 'nov', value: r.total_cents }))}
 //          onScrub=${setI} label="Vermogen per maand" axis />`
@@ -12,7 +13,7 @@ import { euros, axisMoney } from '../format.js';
 import { canHover } from '../hooks.js';
 import { drawIn, useFirstRender } from '../anim.js';
 
-export function LineChart({ points, color = 'var(--tint)', height = 200, area = true, onScrub, scrub = null, label = 'Lijndiagram', valueFormat = euros, baseline = 'min', axis = false, readout, compare = null, compareLabel = '' }) {
+export function LineChart({ points, color = 'var(--tint)', height = 200, area = true, onScrub, scrub = null, label = 'Lijndiagram', valueFormat = euros, baseline = 'min', axis = false, readout, compare = null, compareLabel = '', markers = [] }) {
   const [ref, w] = useWidth();
   const gid = useRef(uid('lg')).current;
   const first = useFirstRender();
@@ -78,6 +79,10 @@ export function LineChart({ points, color = 'var(--tint)', height = 200, area = 
       ${area && html`<path d=${fill} fill=${`url(#${gid})`} ref=${areaRef} />`}
       ${dCmp && html`<path d=${dCmp} class="chart-line-thin is-compare" />`}
       <path d=${d} class="chart-line" pathLength="1" style=${{ stroke: color }} ref=${lineRef} />
+      ${markers.filter((m) => pts[m.i]).map((m) => html`<g class=${'chart-marker is-' + m.kind} key=${'m' + m.i + m.kind} aria-hidden="true">
+        <circle cx=${pts[m.i][0]} cy=${pts[m.i][1]} r="7" />
+        <text x=${pts[m.i][0]} y=${pts[m.i][1] + 3} text-anchor="middle">${m.kind === 'sell' ? 'V' : 'K'}</text>
+      </g>`)}
       ${scrub != null && pts[scrub] && html`<g>
         <line x1=${pts[scrub][0]} x2=${pts[scrub][0]} y1=${axis ? padT : 0} y2=${bottom} class="scrub-rule" />
         <circle cx=${pts[scrub][0]} cy=${pts[scrub][1]} r="5" class="scrub-dot" style=${{ fill: color }} />
@@ -88,6 +93,7 @@ export function LineChart({ points, color = 'var(--tint)', height = 200, area = 
       <div class="ro-title">${points[scrub].label}</div>
       <div class="ro-row"><b class="num">${valueFormat(points[scrub].value)}</b></div>
       ${cmp && html`<div class="ro-row ro-sub">${compareLabel} <span class="num">${valueFormat(cmp[scrub])}</span></div>`}
+      ${markers.filter((m) => m.i === scrub).map((m) => html`<div class=${'ro-row ro-sub ro-marker is-' + m.kind}>${m.text}</div>`)}
     </${Readout}>`}
     <table class="vh"><caption>${label}</caption><tbody>
       ${points.map((p) => html`<tr><th scope="row">${p.label}</th><td>${valueFormat(p.value)}</td></tr>`)}
