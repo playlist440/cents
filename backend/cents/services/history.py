@@ -32,7 +32,7 @@ from typing import Callable
 from .. import db
 from . import assets as assets_mod, investments, ledger as ledger_mod, mortgage, networth
 
-RANGES = {"3m": 92, "1j": 366, "5j": 5 * 365 + 2, "all": None}
+RANGES = {"1m": 31, "3m": 92, "1j": 366, "5j": 5 * 365 + 2, "all": None}
 LAST = "9999-12-31"          # the last point uses everything known, like the account list
 
 

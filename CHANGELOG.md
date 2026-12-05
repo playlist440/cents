@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.0 — 2026-12-05
+
+Beleggingen, zoals een beleggingsapp
+- Onder de waarde staat het rendement over de gekozen periode in euro en procent, groen of rood, met "afgelopen maand", "afgelopen jaar" of "sinds begin". Wat je in die periode inlegde telt niet als winst. Bij scrubben loopt het mee tot die dag.
+- De lijn kleurt groen bij winst en rood bij verlies. Nieuwe periode: 1M.
+- Verdeling: één balk over je fondsen met het aandeel van elk.
+- Posities: elk fonds met een gekleurde tegel (ticker of initialen), een leesbare naam ("Vanguard FTSE All-World"), aantal en koers, waarde en rendement in euro en procent.
+- Rendement (totaal, koers, dividend, kosten, ingelegd) staat onder de posities.
+
 ## 1.7.1 — 2026-12-05
 
 - Overzicht van een afgelopen maand: de grafiek onder "Over" of "Tekort" toont nu datzelfde getal dag voor dag (inkomen min vaste lasten min dagelijkse uitgaven). Een grote rekening zakt zichtbaar onder nul, extra inkomen zoals vakantiegeld trekt hem weer omhoog, en de lijn eindigt precies op het grote getal. De lopende maand blijft de dagelijkse uitgaven tegen normaal tonen.

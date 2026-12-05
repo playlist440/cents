@@ -45,6 +45,8 @@ def test_grid_steps():
     assert step == "month" and days[1] == "2015-05-31" and days[-1] == "2026-03-15"
     step, days = history.grid("2015-05-10", date(2026, 3, 15), "3m")
     assert step == "day" and days[0] == "2025-12-13" and len(days) == 93
+    step, days = history.grid("2015-05-10", date(2026, 3, 15), "1m")
+    assert step == "day" and days[0] == "2026-02-12" and len(days) == 32
 
 
 def test_checking_series_respects_balances_and_ends_at_balance(client, book):

@@ -9,7 +9,7 @@
 import { generate } from './data.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.7.1-mock';
+const VERSION = '1.8.0-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -3077,7 +3077,7 @@ function holdingsChart(accountId) {
    daily up to ~4 months, weekly up to 3 years, month ends beyond; the last point is today.
    ====================================================================================== */
 
-const HIST_RANGES = { '3m': 92, '1j': 366, '5j': 5 * 365 + 2, all: null };
+const HIST_RANGES = { '1m': 31, '3m': 92, '1j': 366, '5j': 5 * 365 + 2, all: null };
 const monthEndOf = (iso) => addDays(`${shiftPeriod(iso.slice(0, 7), 1)}-01`, -1);
 
 function histGrid(first, end, rng) {

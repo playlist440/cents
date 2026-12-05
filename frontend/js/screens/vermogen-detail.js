@@ -22,14 +22,14 @@ import { LineChart } from '../charts/LineChart.js';
 import { useLayout } from '../hooks.js';
 import { colorVar } from '../colors.js';
 import { AccountSheet, AssetSheet, MortgageSheet, TYPES } from './vermogen.js';
-import { HoldingsPart, TradeRows, resultText } from './_holdings.js';
+import { HoldingsPart, TradeRows, resultText, Allocation, PositionRow, fundName } from './_holdings.js';
 
 const typeColor = (t) => (TYPES.find((x) => x.type === t) || TYPES[0]).color;
 
 /** Ranges that show something new for a series starting on `first` (the widest one is Alles). */
 function rangesFor(first) {
   const span = first ? daysBetween(first, todayISO()) : 0;
-  return [['3m', '3M'], span > 92 && ['1j', '1J'], span > 5 * 365 + 2 && ['5j', '5J'], span > 366 && ['all', 'Alles']].filter(Boolean);
+  return [['1m', '1M'], span > 31 && ['3m', '3M'], span > 92 && ['1j', '1J'], span > 5 * 365 + 2 && ['5j', '5J'], span > 366 && ['all', 'Alles']].filter(Boolean);
 }
 
 /**
@@ -66,13 +66,26 @@ export function HistoryCard({ qkey, load, label, color = 'var(--tint)', compare 
   const cmp = compare ? pts.map((p) => p[compare.key] ?? null) : null;
   const hasCmp = cmp && cmp.every((v) => v != null);
   const diff = sel.value_cents - pts[0].value_cents;
+  // an investment line: the rendement over the shown period, as investment apps put it under the
+  // value: the change in value minus what was put in meanwhile, green or red, and the line in that
+  // colour; ingelegd stays the dashed line
+  const invest = compare?.key === 'invested_cents' && hasCmp;
+  const put = invest ? (sel[compare.key] || 0) - (pts[0][compare.key] || 0) : 0;
+  const gain = invest ? diff - put : null;
+  const base = invest ? pts[0].value_cents + Math.max(0, put) : 0;
+  const rangeName = { '1m': 'afgelopen maand', '3m': 'afgelopen 3 maanden', '1j': 'afgelopen jaar', '5j': 'afgelopen 5 jaar', all: 'sinds begin' };
+  const shownRange = opts.some(([v]) => v === range) ? range : opts.at(-1)?.[0];
+  const lineColor = invest && pts.length > 1 ? (gain >= 0 ? 'var(--green)' : 'var(--red)') : color;
   const pick = (r) => { setRange(r); setScrub(null); };
   const seg = opts.length > 1 && html`<${Segmented} value=${opts.some(([v]) => v === range) ? range : opts.at(-1)[0]} onChange=${pick} options=${opts} label="Periode" size="small" />`;
-  return html`<${Wrap} class=${cls} style=${{ '--c': color }}>
+  return html`<${Wrap} class=${cls} style=${{ '--c': lineColor }}>
     <div class="vm-hist-top">
       <div>
         <div class="vm-hist-label">${scrub != null ? longDate(sel.date) : label}${data.estimated ? html` <span class="vm-hist-est">geschat</span>` : ''}</div>
         <div class="vm-hist-value rounded num">${money(sel.value_cents, { negative: true })}</div>
+        ${invest && pts.length > 1 && html`<div class=${'vm-hist-gain num ' + (gain >= 0 ? 'is-income' : 'is-expense')}>
+          ${money(gain, { signed: true, negative: true })}${base > 0 ? ` (${resultText(0, gain / base).replace(/^[^·]*· /, '')})` : ''}
+          <span class="vm-hist-when">${scrub != null ? `tot ${shortDate(sel.date)}` : rangeName[shownRange] || ''}</span></div>`}
         <div class="vm-hist-sub num">${hasCmp
           ? html`${compare.label} ${money(sel[compare.key], { negative: true })}`
           : pts.length > 1 && (sel.date !== pts[0].date) && html`<span class=${diff > 0 ? 'is-income' : ''}>${money(diff, { signed: true, negative: true })}</span> sinds ${shortDate(pts[0].date)}`}</div>
@@ -80,7 +93,7 @@ export function HistoryCard({ qkey, load, label, color = 'var(--tint)', compare 
       ${desk && seg && html`<div class="vm-hist-range">${seg}</div>`}
     </div>
     ${pts.length > 1 ? html`<div class="vm-hist-chart">
-      <${LineChart} points=${points} compare=${hasCmp ? cmp : null} compareLabel=${compare?.label || ''} color=${color}
+      <${LineChart} points=${points} compare=${hasCmp ? cmp : null} compareLabel=${compare?.label || ''} color=${lineColor}
         scrub=${scrub} onScrub=${setScrub} height=${desk ? 260 : 180} axis=${desk}
         label=${`${label}, nu ${euros(pts.at(-1).value_cents)}`} />
       ${!desk && html`<div class="vm-axis" aria-hidden="true"><span>${short(pts[0].date)}</span><span>${short(pts.at(-1).date)}</span></div>`}
@@ -135,9 +148,9 @@ export function VermogenBeleggingen() {
   return html`<${Screen} title="Beleggingen" class="vm-detail">
     <${HistoryCard} qkey="hist:inv" load=${(r) => api.investmentsHistory(r)} color=${colorVar('indigo')} onData=${seen}
       label="Waarde" compare=${{ key: 'invested_cents', label: 'Ingelegd' }} />
-    ${accs.length > 0 && html`<${Section} title="Nu"><${List}>
-      <${Row} title="Ingelegd" value=${money(invested)} />
-      ${known.length > 0 && html`<${Row} title="Resultaat" value=${resultText(result, invested > 0 ? result / invested : null)} tone=${toneOf(result)} />`}
+    ${data?.funds?.length > 0 && html`<${Allocation} funds=${data.funds} />`}
+    ${data?.funds?.length > 0 && html`<${Section} title="Posities"><${List}>
+      ${data.funds.slice().sort((a, b) => (b.quantity > 0) - (a.quantity > 0) || b.value_cents - a.value_cents).map((f) => html`<${FundLink} key=${f.isin} f=${f} />`)}
     </${List}></${Section}>`}
     ${accs.length > 0 && html`<${Section} title="Rekeningen"><${List}>
       ${accs.map((x) => html`<${ListRow} key=${x.id} icon="arrow-up-right" iconColor="indigo" title=${x.name}
@@ -146,18 +159,16 @@ export function VermogenBeleggingen() {
           ${x.result_cents != null && html`<span class=${'num vm-result ' + toneOf(x.result_cents)}>${resultText(x.result_cents, x.result_pct)}</span>`}</span>`}
         chevron onClick=${() => navigate(`/vermogen/belegging/${x.id}`)} label=${`${x.name}, ${money(x.balance_cents)}`} />`)}
     </${List}></${Section}>`}
-    ${data?.funds?.length > 0 && html`<${Section} title="Fondsen"><${List}>
-      ${data.funds.map((f) => html`<${FundLink} key=${f.isin} f=${f} />`)}
+    ${accs.length > 0 && html`<${Section} title="Rendement"><${List}>
+      ${known.length > 0 && html`<${Row} title="Totaal" value=${resultText(result, invested > 0 ? result / invested : null)} tone=${toneOf(result)} />`}
+      <${Row} title="Ingelegd" value=${money(invested)} />
     </${List}></${Section}>`}
   </${Screen}>`;
 }
 
 function FundLink({ f }) {
   const held = f.quantity > 0;
-  return html`<${ListRow} title=${f.name} subtitle=${html`<span class="num">${held ? `${number(Math.round(f.quantity * 10000) / 10000)} stuks` : ''}</span>`}
-    value=${html`<span class="vm-value"><span class=${'num vm-balance' + (held ? '' : ' vm-excluded')}>${held ? money(f.value_cents) : 'verkocht'}</span>
-      <span class=${'num vm-result ' + toneOf(f.result_cents)}>${money(f.result_cents, { whole: true, signed: true, negative: true })}</span></span>`}
-    chevron onClick=${() => navigate(`/vermogen/fonds/${f.isin}`)} label=${`${f.name}, ${held ? money(f.value_cents) : 'verkocht'}`} />`;
+  return html`<${PositionRow} f=${f} sub=${held ? `${number(Math.round(f.quantity * 10000) / 10000)} stuks` : ''} />`;
 }
 
 /* ---------- One fund ---------- */
@@ -170,7 +181,7 @@ export function VermogenFonds({ params }) {
   const load = (r) => api.securityHistory(isin, r).catch((err) => { if (err.status === 404) setMissing(true); throw err; });
   if (missing) return html`<${NotFound} title="Fonds" what="Fonds" />`;
   const f = data?.fund;
-  return html`<${Screen} title=${data?.name || 'Fonds'} class="vm-detail">
+  return html`<${Screen} title=${data?.name ? fundName(data.name) : 'Fonds'} class="vm-detail">
     <${HistoryCard} qkey=${`hist:sec:${isin}`} load=${load} color=${colorVar('indigo')} onData=${seen}
       label="Waarde" compare=${{ key: 'invested_cents', label: 'Aankoopwaarde' }} />
     ${data && html`<${Section} title="Nu"><${List}>

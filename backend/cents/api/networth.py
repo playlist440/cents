@@ -13,7 +13,7 @@ from .deps import get_conn
 
 router = APIRouter()
 
-Range = Literal["3m", "1j", "5j", "all"]
+Range = Literal["1m", "3m", "1j", "5j", "all"]
 
 
 @router.get("/networth")

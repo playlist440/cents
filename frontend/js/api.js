@@ -198,7 +198,7 @@ export const api = {
   /* Holdings of investment accounts and automatic prices (SPEC §7.1) */
   holdings: (id) => get(`/accounts/${id}/holdings`),
   /* History of one Vermogen item: { points: [{ date, value_cents, invested_cents? }], step, … }.
-     range: '3m' | '1j' | '5j' | 'all' */
+     range: '1m' | '3m' | '1j' | '5j' | 'all' */
   accountHistory: (id, range) => get(`/networth/accounts/${id}/history`, { range }),
   investmentsHistory: (range) => get('/networth/investments/history', { range }),
   securityHistory: (isin, range) => get(`/networth/securities/${encodeURIComponent(isin)}/history`, { range }),

@@ -108,7 +108,22 @@
 .vm-hist-value { font: 700 var(--fs-title1)/1.15 var(--font-rounded); letter-spacing: -.02em; margin: 2px 0 2px; }
 .vm-hist-sub { min-height: 1.3em; font: 400 var(--fs-subhead)/1.3 var(--font); color: var(--label-2); }
 .vm-hist-sub .is-income { color: var(--green-text); }
-.vm-hist-range .segmented { width: 240px; }
+.vm-hist-range .segmented { width: 280px; }
+/* investment line: the rendement over the shown period, green or red, like investment apps */
+.vm-hist-gain { font: 600 var(--fs-body)/1.3 var(--font); margin: 0 0 2px; }
+.vm-hist-gain.is-income { color: var(--green-text); }
+.vm-hist-gain.is-expense { color: var(--red-text, var(--red)); }
+.vm-hist-when { font-weight: 400; color: var(--label-2); margin-left: 4px; }
+/* positions: a coloured tile with the ticker or initials */
+.vm-fund-tile { font: 700 calc(var(--size) * .3)/1 var(--font-rounded); letter-spacing: -.01em; color: var(--c); }
+/* verdeling over the funds */
+.vm-result.is-income { color: var(--green-text); }
+.vm-result.is-expense { color: var(--red-text); }
+.vm-alloc { margin: 22px 0 4px; }
+.vm-alloc-legend { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.vm-alloc-legend li { display: inline-flex; align-items: center; gap: 6px; font: 400 var(--fs-subhead)/1.3 var(--font); color: var(--label-2); }
+.vm-alloc-legend i { width: 8px; height: 8px; border-radius: 4px; flex: none; }
+.vm-alloc-legend b { font-weight: 600; color: var(--label); }
 .vm-hist-chart { margin-top: 14px; }
 .vm-legend { display: flex; gap: 16px; margin-top: 8px; font: 400 var(--fs-footnote)/1.3 var(--font); color: var(--label-2); }
 .vm-legend i { display: inline-block; width: 16px; height: 0; margin-right: 6px; vertical-align: 3px; border-top: 2px solid var(--c, var(--tint)); }

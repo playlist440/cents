@@ -1,6 +1,7 @@
-// Holdings of an investment account (SPEC §7.1), on the account's Vermogen detail screen:
-// value, ingelegd, resultaat (€ and %, with and without dividend and costs), the funds (tap →
-// #/vermogen/fonds/<isin>), "Aankoop toevoegen" (TradeSheet) and TradeRows for a fund.
+// Holdings of an investment account (SPEC §7.1), on the account's Vermogen detail screen, laid
+// out like an investment app: the verdeling over the funds, the positions (tile, name, value,
+// result in € and %; tap → #/vermogen/fonds/<isin>), "Aankoop toevoegen" (TradeSheet), then the
+// rendement (total, koers, dividend, costs, ingelegd). Also TradeRows for a fund.
 
 import { html, useEffect, useState } from '../vendor/preact-htm.js';
 import { api } from '../api.js';
@@ -14,8 +15,11 @@ import { Sheet, SheetButton } from '../components/Sheet.js';
 import { TextField, AmountField, DateField } from '../components/Fields.js';
 import { openMenu } from '../components/Menu.js';
 import { toast } from '../components/Toast.js';
+import { EmojiTile } from '../components/EmojiTile.js';
+import { StackedCapsule } from '../charts/StackedCapsule.js';
+import { colorVar } from '../colors.js';
 
-const pct = (f) => (f == null ? '' : `${f > 0 ? '+' : f < 0 ? '−' : ''}${Math.abs(f * 100).toFixed(1).replace('.', ',')}%`);
+export const pct = (f) => (f == null ? '' : `${f > 0 ? '+' : f < 0 ? '−' : ''}${Math.abs(f * 100).toFixed(1).replace('.', ',')}%`);
 const qty = (q) => number(Math.round(q * 10000) / 10000);
 
 // Obligaties (een "%" in de naam) noteren in procenten van de nominale waarde: 0,985 per
@@ -24,6 +28,55 @@ const isBond = (f) => (f.name || '').includes('%');
 const px = (f, cents) => (isBond(f)
   ? `${(cents).toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} %`
   : money(cents));
+
+/* ---------- Positions, as investment apps show them ---------- */
+
+const FUND_COLORS = ['indigo', 'teal', 'orange', 'pink', 'green', 'purple', 'cyan', 'red'];
+/** A stable colour per fund (by ISIN), the same in the verdeling bar and the tiles. */
+export const fundColor = (isin) => FUND_COLORS[[...String(isin || '')].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % FUND_COLORS.length];
+
+const KEEP_UPPER = new Set(['ETF', 'UCITS', 'MSCI', 'FTSE', 'S&P', 'USD', 'EUR', 'ESG', 'SRI', 'EM', 'ACC', 'DIST', 'NV', 'SA', 'AG', 'PLC', 'AEX', 'II', 'III']);
+const BRANDS = { ISHARES: 'iShares', VANECK: 'VanEck', SPDR: 'SPDR', XTRACKERS: 'Xtrackers', AMUNDI: 'Amundi', NT: 'NT' };
+/** "VANGUARD FTSE ALL-WORLD UCITS ETF" → "Vanguard FTSE All-World", the way apps name a position. */
+export function fundName(name) {
+  const words = String(name || '').trim().split(/\s+/);
+  const shout = words.filter((w) => /[a-z]/.test(w)).length === 0;
+  const nice = words.map((w) => (BRANDS[w.toUpperCase()] || (!shout || KEEP_UPPER.has(w.toUpperCase()) || /\d/.test(w) ? w
+    : w.toLowerCase().replace(/(^|[-/(])([a-z])/g, (m, a, b) => a + b.toUpperCase()))));
+  while (nice.length > 2 && /^(ucits|etf|acc|dist)$/i.test(nice.at(-1))) nice.pop();
+  return nice.join(' ');
+}
+/** Two letters for the position tile: "Vanguard FTSE …" → "VF". */
+export const fundInitials = (name) => fundName(name).split(/[\s-]+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '•';
+
+const tileText = (f) => (f.symbol && /^[A-Z0-9.]{1,5}$/i.test(f.symbol) ? f.symbol.toUpperCase().slice(0, 4) : fundInitials(f.name));
+export const FundTile = ({ f, size = 36 }) => html`<${EmojiTile} emoji=${tileText(f)} color=${fundColor(f.isin)} size=${size} class="vm-fund-tile" />`;
+
+/** "Verdeling": one capsule over the funds held, with the share of each. */
+export function Allocation({ funds }) {
+  const held = funds.filter((f) => f.quantity > 0 && f.value_cents > 0).sort((a, b) => b.value_cents - a.value_cents);
+  const total = held.reduce((t, f) => t + f.value_cents, 0);
+  if (held.length < 2 || total <= 0) return null;
+  return html`<section class="vm-alloc" aria-label="Verdeling">
+    <${StackedCapsule} label="Verdeling" segments=${held.map((f) => ({ key: f.isin, value: f.value_cents, color: fundColor(f.isin), label: fundName(f.name) }))} />
+    <ul class="vm-alloc-legend">
+      ${held.map((f) => html`<li key=${f.isin}><i style=${{ background: colorVar(fundColor(f.isin)) }}></i><span>${fundName(f.name)}</span><b class="num">${Math.round((f.value_cents / total) * 100)}%</b></li>`)}
+    </ul>
+  </section>`;
+}
+
+/** One position: tile, name, "28 stuks · € 118,15", value and the result in € and %. */
+export function PositionRow({ f, sub }) {
+  const held = f.quantity > 0;
+  const res = f.result_cents;
+  const frac = f.cost_cents > 0 && res != null ? res / f.cost_cents : null;
+  const value = html`<span class="vm-value">
+    <span class=${'num vm-balance' + (held ? '' : ' vm-excluded')}>${held ? money(f.value_cents) : 'verkocht'}</span>
+    ${res != null && html`<span class=${'num vm-result ' + (res > 0 ? 'is-income' : res < 0 ? 'is-expense' : '')}>${resultText(res, held ? frac : null)}</span>`}
+  </span>`;
+  return html`<${ListRow} leading=${html`<${FundTile} f=${f} />`} title=${fundName(f.name)} subtitle=${html`<span class="num">${sub}</span>`} value=${value} chevron
+    onClick=${() => navigate(`/vermogen/fonds/${f.isin}`)} label=${`${fundName(f.name)}, ${held ? money(f.value_cents) : 'verkocht'}${res != null ? ', ' + resultText(res, held ? frac : null) : ''}`} />`;
+}
 
 export function resultText(cents, fraction) {
   if (cents == null) return '';
@@ -39,37 +92,33 @@ export function HoldingsPart({ account }) {
   const open = h.holdings.filter((x) => x.quantity > 0);
   const closed = h.holdings.filter((x) => x.quantity <= 0);
   const addTrade = () => openSheet(TradeSheet, { account });
+  const res = (c) => (c > 0 ? ' is-income' : c < 0 ? ' is-expense' : '');
   return html`
-    <${List} header="Resultaat">
-      <${ListRow} title="Waarde fondsen" value=${html`<span class="num">${money(h.market_value_cents)}</span>`} />
-      ${h.cash_cents > 0 && html`<${ListRow} title="Geld op de rekening" subtitle="geschat" value=${html`<span class="num">${money(h.cash_cents)}</span>`} />`}
-      <${ListRow} title="Ingelegd" value=${html`<span class="num">${money(h.invested_cents)}</span>`} />
-      <${ListRow} title="Resultaat"
-        value=${html`<span class=${'num' + (h.result_cents > 0 ? ' is-income' : '')}>${resultText(h.result_cents, h.result_pct)}</span>`} />
-      <${ListRow} title="Koersresultaat"
-        value=${html`<span class="num">${resultText(h.price_result_cents, h.price_result_pct)}</span>`} />
-      ${h.dividends_cents !== 0 && html`<${ListRow} title="Dividend" value=${html`<span class="num">${money(h.dividends_cents, { negative: true })}</span>`} />`}
-      <${ListRow} title="Kosten" value=${html`<span class="num">${money(h.costs_cents)}</span>`} />
-    </${List}>
-    <${List} header="Fondsen" footer=${h.price_date && html`<span class=${h.price_stale ? 'vm-stale' : ''}>Koers ${longDate(h.price_date)}</span>`}>
+    <${Allocation} funds=${open} />
+    <${List} header="Posities" footer=${h.price_date && html`<span class=${h.price_stale ? 'vm-stale' : ''}>Koers ${longDate(h.price_date)}</span>`}>
       ${open.map((f) => html`<${FundRow} key=${f.isin} f=${f} />`)}
       ${closed.map((f) => html`<${FundRow} key=${f.isin} f=${f} />`)}
       <${ListRow} icon="plus" title="Aankoop toevoegen" tint onClick=${addTrade} />
+    </${List}>
+    <${List} header="Rendement">
+      <${ListRow} title="Totaal"
+        value=${html`<span class=${'num' + res(h.result_cents)}>${resultText(h.result_cents, h.result_pct)}</span>`} />
+      <${ListRow} title="Koers"
+        value=${html`<span class=${'num' + res(h.price_result_cents)}>${resultText(h.price_result_cents, h.price_result_pct)}</span>`} />
+      ${h.dividends_cents !== 0 && html`<${ListRow} title="Dividend" value=${html`<span class="num">${money(h.dividends_cents, { negative: true })}</span>`} />`}
+      <${ListRow} title="Kosten" value=${html`<span class="num">${money(h.costs_cents)}</span>`} />
+      <${ListRow} title="Ingelegd" value=${html`<span class="num">${money(h.invested_cents)}</span>`} />
+      <${ListRow} title="Waarde fondsen" value=${html`<span class="num">${money(h.market_value_cents)}</span>`} />
+      ${h.cash_cents > 0 && html`<${ListRow} title="Geld op de rekening" subtitle="geschat" value=${html`<span class="num">${money(h.cash_cents)}</span>`} />`}
     </${List}>`;
 }
 
 function FundRow({ f }) {
-  const res = f.result_cents;
   const held = f.quantity > 0;
-  const value = html`<span class="vm-value">
-    <span class=${'num vm-balance' + (held ? '' : ' vm-excluded')}>${held ? money(f.value_cents) : 'verkocht'}</span>
-    <span class=${'num vm-result' + (res > 0 ? ' is-income' : '')}>${money(res, { whole: true, signed: true, negative: true })}</span>
-  </span>`;
   const sub = held
     ? `${qty(f.quantity)} × ${f.price_cents != null ? px(f, f.price_cents) : '—'}${f.avg_price_cents ? ` · gem. ${px(f, f.avg_price_cents)}` : ''}`
     : `${f.trades.length} transacties`;
-  return html`<${ListRow} title=${f.name} subtitle=${html`<span class="num">${sub}</span>`} value=${value} chevron
-    onClick=${() => navigate(`/vermogen/fonds/${f.isin}`)} label=${`${f.name}, ${held ? money(f.value_cents) : 'verkocht'}`} />`;
+  return html`<${PositionRow} f=${f} sub=${sub} />`;
 }
 
 /** Buys and sells of one fund, newest first; a trade entered by hand can be deleted. */
