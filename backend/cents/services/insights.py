@@ -342,14 +342,14 @@ def tempo(ov: dict) -> list[dict]:
     if short < 2500:
         return []
     return [make("tempo", f"tempo:{t['since']}", "warn", "📉",
-                 f"Jullie geven sinds {period_month(t['since'])} gemiddeld {euro(short)} per maand "
-                 "meer uit dan er binnenkomt.", "trends", {}, -short)]
+                 f"{euro(short)} per maand tekort sinds {period_month(t['since'])}", "trends", {}, -short)]
 
 
 def left_over(lg: Ledger, p: Period, ov: dict) -> list[dict]:
     """A finished period whose result (income − fixed − daily, as the hero) is positive. A potje
     is suggested only for money that is still on the checking account: not when the month drew
-    on savings, nor for what was already put aside."""
+    on savings, nor for what was already put aside, and never more than Nog te besteden now
+    (`free.total_cents`): no "zet het in een potje" next to a Tekort or a checking warning."""
     complete = _complete_ids(lg)
     target = p
     if ov["period"]["is_current"]:
@@ -363,12 +363,13 @@ def left_over(lg: Ledger, p: Period, ov: dict) -> list[dict]:
     if over < 5000:
         return []
     title = f"{euro(over)} over in {period_month(target.id)}"
-    unsaved = over - f.saved
-    if f.saved >= 0 and unsaved >= 5000:
-        title += ". Zet het in een potje?" if f.saved == 0 else \
-            f", waarvan {euro(unsaved)} nog niet gespaard. Zet het in een potje?"
-    elif f.saved < 0:
-        title += f", met {euro(-f.saved)} uit je spaargeld"
+    # a suggestion only on the current Overzicht, and never more than the hero's Nog te besteden
+    free = ov.get("free")
+    spare = 0
+    if ov["period"]["is_current"] and f.saved >= 0:
+        spare = min(over - f.saved, free["total_cents"]) if free else over - f.saved
+    if spare >= 5000 and not ov.get("checking_warning"):
+        title += f": {euro(spare)} naar een potje?"
     return [make("left_over", f"left_over:{target.id}", "good", "🎉", title, "goals", {}, over)]
 
 
@@ -458,11 +459,11 @@ def goal_news(conn: sqlite3.Connection, lg: Ledger, p: Period, ov: dict) -> list
         if g["status"] == "overdue":
             rest = max(0, (g["target_cents"] or 0) - g["saldo_cents"])
             out.append(make("goal_behind", f"goal_behind:{g['id']}:{g['target_date']}", "info", emoji,
-                            f"De datum van {g['name']} is voorbij; nog {euro(rest)} te gaan",
+                            f"{g['name']}: datum voorbij, nog {euro(rest)}",
                             "goal", {"id": g["id"]}, rest))
         elif g["status"] == "behind":
             out.append(make("goal_behind", f"goal_behind:{g['id']}:{p.id}", "warn", emoji,
-                            f"{g['name']} loopt achter. Met {euro(g['catch_up_cents'] or 0)} per maand haal je het nog",
+                            f"{g['name']} loopt achter: {euro(g['catch_up_cents'] or 0)} per maand nodig",
                             "goal", {"id": g["id"]}, g["catch_up_cents"]))
         elif g["status"] == "reached" and g["entries"] and g["entries"][0]["date"] >= recent:
             out.append(make("goal_reached", f"goal_reached:{g['id']}", "good", emoji,

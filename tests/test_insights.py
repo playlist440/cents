@@ -89,8 +89,8 @@ def test_past_period_rules(client, book):
     found, ov = candidates(book, "2026-02")
     net = 300000 - 101599 - 1099 - (40000 + 84900) - 50000
     assert ov["net_cents"] == net and ov["result_cents"] == net + 50000
-    assert found["left_over"]["title"] == (f"{euro(net + 50000)} over in februari, waarvan "
-                                           f"{euro(net)} nog niet gespaard. Zet het in een potje?")
+    # a past month: the fact only (a potje is suggested on the current Overzicht, see A1)
+    assert found["left_over"]["title"] == f"{euro(net + 50000)} over in februari"
     assert found["large"]["title"] == f"Eenmalig {E}849 bij Coolblue"
     assert found["savings_rate"]["title"] == "In februari 17 % van je inkomen gespaard"
     assert found["fixed_share"]["title"] == "Je vaste lasten zijn 34 % van je inkomen"
@@ -109,7 +109,7 @@ def test_stale_and_left_over_early_in_period(client, book, today):
     assert found["stale"]["title"] == "Laatste import 12 dagen geleden"
     assert found["stale"]["link"] == {"screen": "import", "params": {}}
     net = 300000 - 100000 - 1599 - 1099 - (60000 + 9436 + 2500)
-    assert found["left_over"]["title"] == f"{euro(net)} over in maart. Zet het in een potje?"
+    assert found["left_over"]["title"] == f"{euro(net)} over in maart: {euro(net)} naar een potje?"
 
 
 def test_goal_behind(client, book):
@@ -118,7 +118,7 @@ def test_goal_behind(client, book):
                                         "target_date": "2026-06-01"}).json()
     client.post(f"/api/goals/{g['id']}/entries", json={"amount_cents": 1000, "date": "2026-01-10"})
     found, _ = candidates(book)
-    assert found["goal_behind"]["title"] == f"Fiets loopt achter. Met {E}400 per maand haal je het nog"
+    assert found["goal_behind"]["title"] == f"Fiets loopt achter: {E}400 per maand nodig"
     assert found["goal_behind"]["link"] == {"screen": "goal", "params": {"id": g["id"]}}
 
 

@@ -241,7 +241,7 @@ export function TransactieDetail({ id, tx: listTx, onDone, inline = false }) {
               <${Icon} name="chevron-up-down" size=${14} stroke=${2.4} />
             </button>`
           : html`<${BakjeGrid} value=${t.category_id} onPick=${pickCat} sign=${income ? 'in' : 'out'} withInternal=${t.kind !== 'normal'} />`}
-        ${t.category_reason_label && html`<p class="td-reason">${t.category_reason_label}</p>`}
+        ${t.category_reason_label && html`<p class="td-reason" aria-label=${`Bakje gekozen door: ${t.category_reason_label}`}><${Icon} name=${reasonIcon(t.category_reason)} size=${13} stroke=${2.2} /> ${t.category_reason_label}</p>`}
         ${canAll && html`<${ScopeRow} scope=${scope} setScope=${setScope} name=${shortName} count=${m?.count}
           below=${belowCents} setBelow=${setBelow} threshold=${threshold} onRemove=${removeThreshold} />`}
       </div>
@@ -386,7 +386,7 @@ function MerchantLine({ t, m }) {
         : null}
       <span class="row-chev"><${Icon} name="chevron-right" size=${14} stroke=${2.6} /></span>
     </button>
-    ${!t.manual && !rec?.pinned && t.merchant_key && html`<button class="section-link td-own-link" onClick=${() => openPin(t)}>Markeer als abonnement…</button>`}
+    ${!t.manual && !rec?.pinned && t.merchant_key && pinnable(t) && html`<button class="section-link td-own-link" onClick=${() => openPin(t)}>Markeer als abonnement…</button>`}
   </section>`;
 }
 
@@ -410,7 +410,7 @@ function Details({ t, account, onCosts }) {
     ['Soort winkel', t.mcc_label],
     ['Tegenrekening', t.counterparty_iban ? html`${t.counterparty_name ? t.counterparty_name + ' · ' : ''}<${Iban} iban=${t.counterparty_iban} open />` : (t.counterparty_name || null)],
     ['Datum', longDate(t.date)],
-    t.book_date && ['Boekdatum', `${longDate(t.book_date)} (telt mee in de overzichten)`],
+    t.book_date && ['Boekdatum', longDate(t.book_date)],
     ['Saldo na', t.balance_after_cents != null ? money(t.balance_after_cents, { negative: true }) : null],
   ].filter((x) => x && x[1]);
   // Overboeking naar een eigen rekening zonder eigen afschriften (DEGIRO, spaarrekening): koppel
@@ -457,7 +457,6 @@ function BookDate({ t }) {
   return html`<div class="td-bookdate">
     <ul class="list-group inset"><${DateField} label="Boekdatum" value=${value} onChange=${(v) => setValue(v || t.date)}
       min=${addDays(t.date, -62)} max=${addDays(t.date, 62)} /></ul>
-    <p class="td-bookdate-hint">Telt in de overzichten mee op deze dag, bijvoorbeeld de laatste dag van de maand waar de betaling bij hoort. De echte datum (${longDate(t.date)}) blijft staan.</p>
     <div class="td-bookdate-actions">
       ${t.book_date && html`<${Button} variant="plain" size="small" onClick=${() => save(null)} disabled=${busy}>Gebruik de echte datum</${Button}>`}
       <${Button} variant="plain" size="small" onClick=${() => setOpen(false)} disabled=${busy}>Annuleer</${Button}>
@@ -478,3 +477,18 @@ function DetailSkeleton() {
 }
 
 const capitalize = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+
+/** Where the bakje came from, as an icon next to the short label (classify/reasons.py). */
+function reasonIcon(reason) {
+  const kind = (reason || '').split(':')[0];
+  if (kind === 'user' || kind === 'rule') return 'person';
+  if (kind === 'transfer') return 'arrow';
+  if (kind === 'none' || !kind) return 'sorteren';
+  return 'sparkles';
+}
+
+/** Only offer "Markeer als abonnement" where it can work (services/recurring.candidate_rows): no
+ *  cash withdrawals, card settlements or moves between own accounts. */
+function pinnable(t) {
+  return t.method !== 'atm' && t.kind !== 'settlement' && categoryById(t.category_id)?.grp !== 'internal';
+}

@@ -85,17 +85,27 @@ def build_overview(conn: sqlite3.Connection, lg: Ledger, p: Period) -> dict:
     group = lambda item: lg.categories.get(item["category_id"] or -1, {}).get("grp")  # noqa: E731
 
     upcoming = upcoming_items(lg, items, p)
-    fixed_up = [(i, d) for i, d in upcoming if i["direction"] == "out" and group(i) == FIXED]
-    saving_up = [(i, d) for i, d in upcoming if i["direction"] == "out" and group(i) == SAVING]
     # extra inkomen (vakantiegeld, bonus) only counts once it has landed
     income_up = [(i, d) for i, d in upcoming if i["direction"] == "in" and not recurring.is_extra_income(lg, i)
                  and (group(i) == INCOME or lg.categories.get(i["category_id"] or -1, {}).get("key") == "unsorted")]
-    # an expected payment whose date has passed without showing up is "achterstallig?", not
-    # still to come
-    overdue = lambda d: d < lg.today  # noqa: E731
-    fixed_upcoming = -sum(i["amount_cents"] for i, d in fixed_up if not overdue(d))
-    fixed_overdue = -sum(i["amount_cents"] for i, d in fixed_up if overdue(d))
-    saving_upcoming = -sum(i["amount_cents"] for i, d in saving_up if not overdue(d))
+    if is_current:
+        # the one "still to come" (outlook.due_until_payday): until payday, as the hero and its
+        # popup; a payment whose date passed without showing up is outlook.overdue_fixed
+        due = outlook.due_until_payday(conn, lg, items)
+        fixed_upcoming, fixed_overdue = due["fixed_cents"], due["overdue_cents"]
+        saving_upcoming = max(0, due["saving_cents"])
+        upcoming_rows = ([{**x, "overdue": True} for x in due["overdue"]]
+                         + [{**x, "overdue": False} for x in due["fixed"]])
+    else:
+        # a future month: everything expected in it
+        fixed_up = [(i, d) for i, d in upcoming if i["direction"] == "out" and group(i) == FIXED]
+        saving_up = [(i, d) for i, d in upcoming if i["direction"] == "out" and group(i) == SAVING]
+        fixed_upcoming = -sum(i["amount_cents"] for i, _ in fixed_up)
+        fixed_overdue = 0
+        saving_upcoming = -sum(i["amount_cents"] for i, _ in saving_up)
+        upcoming_rows = [{"key": i["key"], "name": i["name"], "date": d.isoformat(), "cents": -i["amount_cents"],
+                          "category_id": i["category_id"], "overdue": False}
+                         for i, d in sorted(fixed_up + saving_up, key=lambda x: (x[1], x[0]["name"]))]
     main_salary = outlook.salary_item(lg, items)
     salary_dates = sorted(d for i, d in income_up if main_salary and i["key"] == main_salary["key"])
 
@@ -169,10 +179,8 @@ def build_overview(conn: sqlite3.Connection, lg: Ledger, p: Period) -> dict:
         "categories": cats,
         "income": sorted(({"category_id": c, "cents": v} for c, v in f.income_by_cat.items()),
                          key=lambda x: -x["cents"]),
-        "upcoming": [{"key": i["key"], "name": i["name"], "date": d.isoformat(),
-                      "amount_cents": i["amount_cents"], "category_id": i["category_id"],
-                      "overdue": overdue(d)}
-                     for i, d in sorted(fixed_up + saving_up, key=lambda x: (x[1], x[0]["name"]))],
+        "upcoming": [{"key": x["key"], "name": x["name"], "date": x["date"], "amount_cents": -x["cents"],
+                      "category_id": x["category_id"], "overdue": x["overdue"]} for x in upcoming_rows],
         "insights": [],
         "unsorted": {"merchants": unsorted_merchant_count(conn), "transactions": unsorted_rows["n"],
                      "cents": unsorted_rows["cents"]},

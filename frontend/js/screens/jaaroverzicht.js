@@ -98,8 +98,8 @@ function ChartCard({ periods, sel, setSel, desk = false }) {
       <${Stat} color="var(--chart-fixed)" label="Vast" cents=${v.fixed} />
       <${Stat} color="var(--chart-daily)" label="Dagelijks" cents=${v.daily} />
       <${Stat} color="var(--chart-saved)" label="Gespaard" cents=${v.saved} />
+      ${v.repaid > 0 && html`<${Stat} color="var(--chart-saved)" label="waarvan aflossing" cents=${v.repaid} />`}
     </div>
-    ${v.repaid > 0 && html`<p class="jo-note num">Gespaard is inclusief ${euros(v.repaid)} aflossing. Het is ook geld dat over was, daarom kan het meer zijn dan "over".</p>`}
     <${BarChart} data=${data} series=${SERIES} height=${desk ? 360 : 200} selected=${sel} onSelect=${setSel}
       line=${{ ...INCOME, values: periods.map((x) => x.income_cents) }} highlight=${periods.length - 1}
       label="Uitgaven, sparen en inkomen per maand" />
@@ -210,8 +210,8 @@ function TopMerchants({ items, months, desk = false }) {
   if (!items.length) return null;
   const Wrap = desk ? DeskCard : Section;
   const n = months || 12;
-  return html`<${Wrap} title="Top winkels">
-    <${List} footer=${`Afgelopen ${plural(n, 'maand', 'maanden')}`}>
+  return html`<${Wrap} title=${`Top winkels · ${n} mnd`}>
+    <${List}>
       ${items.slice(0, 8).map((m, i) => {
         const cat = categoryById(m.category_id);
         return html`<${ListRow} key=${m.merchant_key}

@@ -212,7 +212,9 @@ def test_room_and_health_count_the_full_payment(client, book, today):
     h = client.get("/api/overview").json()["health"]
     assert h["months"] == 12 and h["income_cents"] == 400000
     assert h["housing"] == {"cents": PAY, "share": round(PAY / 400000, 3)}
-    assert h["fixed"]["cents"] == PAY and h["fixed"]["rest_cents"] == 400000 - PAY
+    assert h["fixed"]["cents"] == PAY
+    # the one "vaste lasten": the % is of the same amount, the repayment included (A4)
+    assert h["fixed"]["share"] == round(PAY / 400000, 3) >= h["housing"]["share"]
     assert h["saving"]["cents"] == 0 and h["saving"]["repaid_cents"] == 40000
     assert h["debts"]["known"] is True
     assert h["debts"]["items"][0]["kind"] == "mortgage" and h["debts"]["items"][0]["cents"] > 0

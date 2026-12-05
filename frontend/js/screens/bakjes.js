@@ -101,7 +101,7 @@ function BakjeSheet({ close, cat = null }) {
         <li class="field-row is-block bk-seg"><${Segmented} value=${grp} onChange=${setGrp} options=${SOORT} label="Soort" /></li>
       </${List}>`}
       <${List} header="Kleur"><li class="field-row is-block"><${ColorPicker} value=${color} onChange=${setColor} /></li></${List}>
-      ${!isNew && html`<${List} footer=${shown ? null : 'Verborgen bakjes staan niet in de keuzelijsten. Betalingen blijven meetellen.'}>
+      ${!isNew && html`<${List}>
         <li class="field-row">
           <label class="field-label bk-grow" for="bk-shown">Tonen</label>
           <${Switch} id="bk-shown" checked=${shown} onChange=${setShown} label="Tonen" />

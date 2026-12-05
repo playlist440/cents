@@ -7,7 +7,8 @@
 //             maand (recurring in daily bakjes), Sparen en beleggen, Inkomen. Mac: one sortable
 //             table (Naam, Volgende, Per maand, Per jaar); the inspector opens only on selection.
 //   Kalender  GET /calendar: Mac = month grid ma–zo for the period's real date range, phone = an
-//             agenda. Paid ✓ muted, expected normal, missed orange "niet gezien", income green.
+//             agenda. Paid ✓ muted, expected normal, not paid yet (outlook.overdue_fixed) an
+//             orange clock, income green. "Komt nog" runs until payday, as the Overzicht.
 // Item details (history bars, payments, "Geen vaste last") in the inspector or a sheet.
 
 import { Iban } from '../components/Iban.js';
@@ -29,7 +30,7 @@ import { MonthSwitcher } from '../components/MonthSwitcher.js';
 import { openPopover } from '../components/Menu.js';
 import { toast } from '../components/Toast.js';
 import { BarChart } from '../charts/BarChart.js';
-import { openTransaction } from '../shell/actions.js';
+import { openTransaction, openImport } from '../shell/actions.js';
 import { colorVar } from '../colors.js';
 import { commitLater, usePending } from './_kit.js';
 import { useDrawIn } from '../anim.js';
@@ -40,14 +41,15 @@ import { NavButton } from '../components/Screen.js';
 
 const VIEWS = [['lijst', 'Lijst'], ['kalender', 'Kalender']];
 
-/** Section of an item: by bakje group and direction. */
+/** Section of an item: by bakje group and direction. `look`: grey = not in the vaste lasten
+ *  total, dashed = counts once it has come in (Uitleg: Extra inkomen). */
 const SECTIONS = [
   { id: 'fixed', title: 'Vaste lasten' },
-  { id: 'daily', title: 'Ook regelmatig, buiten de vaste lasten' },
+  { id: 'daily', title: 'Ook regelmatig', look: 'muted', aria: 'Ook regelmatig, niet in de vaste lasten' },
   { id: 'saving', title: 'Sparen en potjes' },
   { id: 'income', title: 'Vast inkomen' },
-  { id: 'extra', title: 'Extra inkomen (vakantiegeld, bonus: telt pas mee als het binnen is)' },
-  { id: 'manual', title: 'Met de hand toegevoegd (telt niet mee in de bedragen)' },
+  { id: 'extra', title: 'Extra inkomen', look: 'later', aria: 'Extra inkomen, telt pas mee als het binnen is' },
+  { id: 'manual', title: 'Met de hand', look: 'muted', aria: 'Met de hand toegevoegd, niet in de bedragen' },
 ];
 function sectionOf(it) {
   if (it.manual) return 'manual';
@@ -148,10 +150,10 @@ function Hero({ data, items, desk = false }) {
   const draw = useDrawIn([{ transform: 'scaleX(0)' }, {}], { duration: 900 });
   return html`<section class=${'vl-hero' + (desk ? ' is-desk' : '')} aria-label="Vaste lasten">
     <div class="vl-hero-amount rounded"><${Amount} cents=${month} whole animate /> <span class="vl-hero-unit">per maand</span></div>
-    <div class="vl-hero-sub num">${euros(year)} per jaar${data.repaid_cents > 0 ? ` · waarvan ${euros(data.repaid_cents)} per maand aflossing` : ''}</div>
+    <div class="vl-hero-sub num">${euros(year)} per jaar${data.repaid_cents > 0 ? ` · waarvan ${euros(data.repaid_cents)} aflossing` : ''}</div>
     ${share != null && html`<div class=${'vl-share' + (share > 0.6 ? ' is-high' : '')}>
-      <span class="vl-share-track" aria-hidden="true"><span ref=${draw} style=${{ transform: `scaleX(${Math.min(1, share)})` }}></span></span>
-      <span class="vl-share-label num">${percent(share)} van je inkomen${data.income_cents ? ` (gemiddeld ${euros(data.income_cents)} per maand)` : ''}</span>
+      <span class="vl-share-track" aria-hidden="true"><span ref=${draw} style=${{ transform: `scaleX(${Math.min(1, share)})` }}></span><i class="vl-share-norm" style=${{ left: '60%' }}></i></span>
+      <span class="vl-share-label num">${percent(share)} van je inkomen</span>
     </div>`}
     ${subs?.count > 0 && html`<p class="vl2-subs num">${plural(subs.count, 'abonnement', 'abonnementen')} · ${euros(subs.per_month_cents)} per maand · ${euros(subs.per_year_cents)} per jaar</p>`}
   </section>`;
@@ -197,7 +199,7 @@ function VLTable({ items, selKey, onSelect }) {
         const pm = act.reduce((t, i) => t + Math.abs(i.per_month_cents), 0);
         const py = act.reduce((t, i) => t + perYear(i), 0);
         const inc = s.id === 'income' || s.id === 'extra';
-        return html`<div class="vl2-section" role="rowgroup" key=${s.id} aria-label=${s.title}>
+        return html`<div class=${'vl2-section' + (s.look ? ' is-' + s.look : '')} role="rowgroup" key=${s.id} aria-label=${s.aria || s.title}>
           <div class="vl2-sec-h" role="row">
             <span class="vl2-sec-title" role="rowheader">${s.title}<span class="vl2-sec-n num">${act.length}</span></span>
             <span></span><span></span><span></span>
@@ -219,7 +221,7 @@ function TableRow({ it, selected, onSelect }) {
   return html`<button role="row" data-key=${it.key} class=${'dt-row' + (selected ? ' is-selected' : '') + (ended ? ' is-ended' : '')}
       aria-selected=${selected ? 'true' : 'false'} onClick=${() => onSelect(it)}>
     <span class="dt-cell vl2-name" role="gridcell">
-      <span class="vl2-title">${it.name}${it.repaid_per_month_cents > 0 ? html` <span class="vl2-repaid num">waarvan ${euros(it.repaid_per_month_cents)} aflossing</span>` : ''}</span>
+      <span class="vl2-title">${it.name}</span>
       ${badges(it).map((x) => html`<span class=${'mini-chip tone-' + x.tone}>${x.text}</span>`)}
       ${freq && html`<span class="mini-chip tone-info vl2-freq-chip">${freq}</span>`}
     </span>
@@ -240,7 +242,7 @@ function Sections({ items, onPick }) {
     if (!rows.length) return null;
     const act = rows.filter(live);
     const inc = s.id === 'income' || s.id === 'extra';
-    return html`<section class="vl-group" key=${s.id} aria-label=${s.title}>
+    return html`<section class=${'vl-group' + (s.look ? ' is-' + s.look : '')} key=${s.id} aria-label=${s.aria || s.title}>
       <h2 class="vl-group-h">
         <span class="vl-group-name">${s.title}</span>
         <span class=${'vl-group-sum num' + (inc ? ' is-income' : '')}>${money(act.reduce((t, i) => t + Math.abs(i.per_month_cents), 0), { whole: true, signed: inc })} p/m</span>
@@ -276,7 +278,7 @@ function ItemRow({ it, onClick }) {
         ${b.map((x) => html`<span class=${'mini-chip tone-' + x.tone}>${x.text}</span>`)}
       </span>
       <span class="row-sub">
-        <span class="vl-when">${ended ? `laatst ${shortDate(it.last_date)}` : `volgende ${shortDate(it.next_date)}`}${it.repaid_per_month_cents > 0 ? ` · waarvan ${euros(it.repaid_per_month_cents)} aflossing` : ''}</span>
+        <span class="vl-when">${ended ? `laatst ${shortDate(it.last_date)}` : `volgende ${shortDate(it.next_date)}`}</span>
         ${freq && html`<span class="mini-chip tone-info">${freq}</span>`}
       </span>
     </span>
@@ -287,7 +289,7 @@ function ItemRow({ it, onClick }) {
 /* ---------- Kalender ---------- */
 
 const WEEKDAYS = ['ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'];
-const STATUS_WORD = { paid: 'betaald', expected: 'verwacht', missed: 'niet gezien' };
+const STATUS_WORD = { paid: 'betaald', expected: 'verwacht', missed: 'nog niet afgeschreven' };
 
 function CalendarView({ period, desk, selKey, selDate, onPick }) {
   const { data, error, reload } = useQuery(`calendar:${period}`, () => api.getCalendar(period));
@@ -296,12 +298,14 @@ function CalendarView({ period, desk, selKey, selDate, onPick }) {
   }
   if (!data) return html`<${CalSkeleton} desk=${desk} />`;
   const o = data.out || {};
+  // "Komt nog" = the Overzicht's still to come (until payday); savings are not in these totals
   const summary = html`<p class="vl2-cal-sum num" aria-live="polite">
-    Al afgeschreven <b>${euros(o.paid_cents || 0)}</b> · Komt nog <b>${euros(o.expected_cents || 0)}</b>
-    ${o.missed_cents > 0 && html` · <span class="vl2-missed-sum">Niet gezien <b>${euros(o.missed_cents)}</b></span>`}
+    Afgeschreven <b>${euros(o.paid_cents || 0)}</b> · Komt nog${o.until ? ` tot ${shortDate(o.until)}` : ''} <b>${euros(o.expected_cents || 0)}</b>
+    ${o.missed_cents > 0 && html` · <span class="vl2-missed-sum c-warn" aria-label=${`${euros(o.missed_cents)} nog niet afgeschreven`}><${Icon} name="clock" size=${12} stroke=${2.4} /> <b>${euros(o.missed_cents)}</b></span>`}
   </p>`;
   if (!data.days?.length) {
-    return html`${summary}<p class="vl2-cal-empty">Nog te weinig gegevens om deze maand te vullen.</p>`;
+    const action = html`<div class="vl2-cal-empty"><${Button} variant="tinted" onClick=${() => openImport()}>Importeren</${Button}></div>`;
+    return desk ? html`${summary}${action}<${MonthGrid} data=${data} onPick=${onPick} />` : html`${summary}${action}`;
   }
   return html`${summary}${desk
     ? html`<${MonthGrid} data=${data} selKey=${selKey} selDate=${selDate} onPick=${onPick} />`
@@ -321,9 +325,8 @@ function CalItem({ c, selected, onPick, compact = true }) {
     <span class="vl2-ci-name">${c.name}</span>
     <span class="vl2-ci-amt num">
       ${c.status === 'paid' && html`<${Icon} name="check" size=${10} stroke=${3} />`}
-      ${c.status === 'missed' && html`<i class="vl2-dot" aria-hidden="true"></i>`}
+      ${c.status === 'missed' && html`<span class="c-warn"><${Icon} name="clock" size=${10} stroke=${2.6} /></span>`}
       ${money(Math.abs(c.amount_cents), { whole: true, signed: inc })}
-      ${c.status === 'missed' && html`<span class="vl2-ci-miss">niet gezien</span>`}
     </span>
   </button>`;
 }
@@ -415,8 +418,9 @@ function Agenda({ data, onPick }) {
               <span class="row-title">${c.name}</span>
               <span class="row-sub vl2-ag-status">
                 ${c.status === 'paid' && html`<${Icon} name="check" size=${13} stroke=${2.6} />`}
-                ${c.status === 'missed' && html`<i class="vl2-dot" aria-hidden="true"></i>`}
-                ${STATUS_WORD[c.status]}
+                ${c.status === 'missed'
+                  ? html`<span class="overdue-mark c-warn" aria-label=${STATUS_WORD.missed}><${Icon} name="clock" size=${13} stroke=${2.4} /> ${shortDate(d.date)}</span>`
+                  : STATUS_WORD[c.status]}
               </span>
             </span>
             <span class=${'row-amount num' + (inc ? ' is-income' : '')}>${money(Math.abs(c.amount_cents), { signed: inc })}</span>
@@ -465,7 +469,7 @@ function ItemDetail({ close, it, cal = null, inline = false }) {
         <div class="vl-sheet-sub">${capitalize(freqLabel(it.frequency, 'every') || 'terugkerend')}${when}</div>
         ${it.per_year_cents != null && html`<div class="vl-sheet-sub num">${euros(it.per_year_cents)} per jaar</div>`}
         ${it.iban && html`<div class="vl-sheet-sub">Naar <${Iban} iban=${it.iban} /></div>`}
-        ${it.repaid_per_month_cents > 0 && html`<div class="vl-sheet-sub num">${money(Math.abs(it.per_month_cents) - it.repaid_per_month_cents, { whole: true })} rente en kosten · ${euros(it.repaid_per_month_cents)} aflossing per maand. De aflossing telt als gespaard, niet in het bakje.</div>`}
+        ${it.repaid_per_month_cents > 0 && html`<div class="vl-sheet-sub num">${money(Math.abs(it.per_month_cents) - it.repaid_per_month_cents, { whole: true })} rente en kosten · ${euros(it.repaid_per_month_cents)} aflossing per maand</div>`}
         ${it.change && html`<div class="vl-sheet-change num">was ${money(Math.abs(it.change.from_cents))} tot ${shortDate(it.change.date)}</div>`}
       </div>
       ${cal && html`<${CalStatus} cal=${cal} />`}
@@ -474,18 +478,20 @@ function ItemDetail({ close, it, cal = null, inline = false }) {
         <${BarChart} data=${bars} height=${120} color=${colorVar(cat.color)} selected=${sel} onSelect=${setSel} highlight=${bars.length - 1}
           valueFormat=${(v) => money(v)} label=${`Betalingen aan ${it.name}`} />
       </div>`}
-      ${payments.length > 0 && html`<${List} header=${payments.length > 12 && !all ? `Laatste 12 van ${payments.length} betalingen` : `${payments.length} betalingen`}
-          footer="Met de omschrijving uit je bankbestand: zo zie je wat Cents bij deze vaste last telt.">
+      ${payments.length > 0 && html`<${List} header=${payments.length > 12 && !all ? `Laatste 12 van ${payments.length} betalingen` : `${payments.length} betalingen`}>
         ${(all ? payments : payments.slice(0, 12)).map((t) => html`<${TxRow} key=${t.id} tx=${t} hideCategory
           sub=${[shortDate(t.date), t.description && t.description !== t.merchant_name ? t.description : null].filter(Boolean).join(' · ')}
           onClick=${() => openTransaction(t)} />`)}
         ${payments.length > 12 && !all && html`<li class="row-li"><button class="row is-button" onClick=${() => setAll(true)}><span class="row-main"><span class="row-title" style="color: var(--tint)">Toon alle ${payments.length} betalingen</span></span></button></li>`}
       </${List}>`}
       ${!data && html`<${Skeleton} h=${150} r=${16} />`}
-      ${it.pinned && it.price_suggestion && html`<div class="vl-sheet-ignore">
-        <p class="vm-p-note">Er is een betaling van ${money(Math.abs(it.price_suggestion.to_cents))} gezien op ${shortDate(it.price_suggestion.date)}, met dezelfde naam en omschrijving. Is dat de nieuwe prijs?</p>
-        <${Button} variant="tinted" block onClick=${() => api.pinAmount(it.pin_id, it.price_suggestion.to_cents).then(() => { invalidate(); toast({ text: 'Nieuw bedrag overgenomen', icon: 'check' }); close(); }, (e) => toast({ text: e.message, icon: 'warning' }))}>Nieuw bedrag overnemen</${Button}>
-      </div>`}
+      ${it.pinned && it.price_suggestion && html`<${List} class="vl-price">
+        <li class="row-li"><div class="row is-two">
+          <span class="row-main"><span class="row-title">Nieuwe prijs?</span><span class="row-sub num">${shortDate(it.price_suggestion.date)}</span></span>
+          <span class="row-value num">${money(Math.abs(it.price_suggestion.to_cents))}</span>
+          <${Button} size="small" variant="tinted" onClick=${() => api.pinAmount(it.pin_id, it.price_suggestion.to_cents).then(() => { invalidate(); toast({ text: 'Nieuw bedrag overgenomen', icon: 'check' }); close(); }, (e) => toast({ text: e.message, icon: 'warning' }))}>Overnemen</${Button}>
+        </div></li>
+      </${List}>`}
       ${it.pinned
         ? html`<div class="vl-sheet-ignore"><${Button} variant="gray" block onClick=${() => api.pinDelete(it.pin_id).then(() => { invalidate(); toast({ text: `${it.name} is geen gemarkeerd abonnement meer`, icon: 'check' }); close(); }, (e) => toast({ text: e.message, icon: 'warning' }))}>Markering opheffen</${Button}></div>`
         : known && html`<div class="vl-sheet-ignore"><${Button} variant="gray" block onClick=${ignore}>Geen vaste last</${Button}></div>`}
@@ -508,8 +514,8 @@ function CalStatus({ cal }) {
   const missed = cal.status === 'missed';
   return html`<${List} class="vl2-calstat">
     <li class="row-li"><div class="row has-lead">
-      <span class="row-lead"><span class="row-icon" style=${{ '--c': missed ? 'var(--orange)' : 'var(--gray)' }}><${Icon} name=${missed ? 'warning' : 'clock'} size=${16} stroke=${2.2} /></span></span>
-      <span class="row-main"><span class="row-title">${missed ? `Niet gezien rond ${longDate(cal.date)}` : `Verwacht op ${longDate(cal.date)}`}</span></span>
+      <span class="row-lead"><span class="row-icon" style=${{ '--c': missed ? 'var(--orange)' : 'var(--gray)' }}><${Icon} name="clock" size=${16} stroke=${2.2} /></span></span>
+      <span class="row-main"><span class=${'row-title' + (missed ? ' c-warn' : '')} aria-label=${missed ? `Nog niet afgeschreven, verwacht ${longDate(cal.date)}` : null}>${missed ? longDate(cal.date) : `Verwacht op ${longDate(cal.date)}`}</span></span>
       <span class="row-value num">${amount}</span>
     </div></li>
   </${List}>`;

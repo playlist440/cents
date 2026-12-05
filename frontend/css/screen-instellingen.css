@@ -56,3 +56,4 @@
 }
 
 .sa-price-row .row-sub { white-space: normal; overflow-wrap: anywhere; }
+.sa-src { display: inline-flex; color: var(--label-3); margin-right: 8px; }

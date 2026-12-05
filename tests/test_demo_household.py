@@ -102,7 +102,9 @@ def test_demo_household(tmp_path, real_library, frozen):
         assert ov["left_cents"] is not None
         assert -ov["expected_income_cents"] < ov["left_cents"] < ov["expected_income_cents"]
         assert ov["expected_income_cents"] >= 550000
-        assert ov["fixed_upcoming_cents"] > 0 and ov["saving_upcoming_cents"] > 0
+        # until payday (outlook.due_until_payday), the same as the hero's popup
+        assert ov["fixed_upcoming_cents"] == ov["free"]["fixed_until_payday_cents"] > 0
+        assert ov["saving_upcoming_cents"] == max(0, ov["free"]["saving_until_payday_cents"])
         kinds = {i["kind"] for i in ov["insights"]}
         assert {"duplicate", "new_recurring"} <= kinds and len(ov["insights"]) <= 5
 
@@ -121,8 +123,9 @@ def test_demo_household(tmp_path, real_library, frozen):
                                               if c["grp"] == "fixed"}}
         cal = client.get("/api/calendar").json()
         cal_items = [i for d in cal["days"] for i in d["items"]]
-        assert sum(-i["amount_cents"] for i in cal_items
-                   if i["key"] in fixed_keys and i["status"] != "paid") == ov["fixed_upcoming_cents"]
+        assert cal["out"]["expected_cents"] == ov["fixed_upcoming_cents"]
+        assert cal["out"]["missed_cents"] == ov["fixed_overdue_cents"]
+        assert sum(-i["amount_cents"] for i in cal_items if i["status"] == "missed") == ov["fixed_overdue_cents"]
         assert cal["in"]["expected_cents"] + ov["income_cents"] >= ov["expected_income_cents"] - 1
         oct_cal = client.get("/api/calendar?period=2026-10").json()
         assert oct_cal["out"]["expected_cents"] == 0 and oct_cal["out"]["missed_cents"] == 0

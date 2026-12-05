@@ -136,7 +136,8 @@ function Content({ a, settings, pending }) {
 
     ${(a.accounts || []).length > 0 && html`<${List} header="Rekeningen">
       ${a.accounts.map((acc) => html`<${ListRow} key=${acc.id} icon="wallet" iconColor="blue" title=${acc.name}
-        subtitle=${acc.iban ? html`<${Iban} iban=${acc.iban} /> · ${acc.type_source === 'import' ? 'uit het bankbestand' : 'zelf gekozen'}` : acc.type_source === 'import' ? 'Uit het bankbestand' : 'Zelf gekozen'}
+        subtitle=${acc.iban ? html`<${Iban} iban=${acc.iban} />` : null}
+        accessory=${html`<span class="sa-src" aria-label=${acc.type_source === 'import' ? 'Soort uit het bankbestand' : 'Soort zelf gekozen'} data-tip=${acc.type_source === 'import' ? 'Uit het bankbestand' : 'Zelf gekozen'}><${Icon} name=${acc.type_source === 'import' ? 'import' : 'person'} size=${14} stroke=${2.2} /></span>`}
         value=${html`<span class="sa-pop">${TYPE_LABEL[acc.type] || acc.type}<${Icon} name="chevron-up-down" size=${12} stroke=${2.4} /></span>`}
         onClick=${(e) => openMenu(e.currentTarget, Object.entries(TYPE_LABEL).map(([t, label]) => ({ label, checked: t === acc.type, onSelect: setType(acc, t) })))}
         label=${`${acc.name}: ${TYPE_LABEL[acc.type] || acc.type}. Wijzig soort`} />`)}
@@ -152,10 +153,10 @@ function Content({ a, settings, pending }) {
         value=${html`<span class="sa-pop">${paydayLabel}<${Icon} name="chevron-up-down" size=${12} stroke=${2.4} /></span>`}
         onClick=${pickPayday} label=${`Salarisdag: ${paydayLabel}. Wijzig`} />
       ${bufferPot
-        ? html`<${ListRow} icon="piggy" iconColor="teal" title="Buffer" subtitle=${`Het doel van je potje ${bufferPot.name}`}
+        ? html`<${ListRow} icon="piggy" iconColor="teal" title="Buffer" subtitle=${`Potje ${bufferPot.name}`}
             value=${html`<span class="num">${bufferLabel}</span>`} chevron
             onClick=${() => navigate(`/potjes/${bufferPot.id}`)} label=${`Buffer: ${bufferLabel}, het doel van je potje ${bufferPot.name}. Open het potje`} />`
-        : html`<${ListRow} icon="piggy" iconColor="teal" title="Buffer" subtitle=${buffer.amount_cents != null ? 'Vast bedrag apart' : 'Vaste lasten apart'}
+        : html`<${ListRow} icon="piggy" iconColor="teal" title="Buffer"
             value=${html`<span class="sa-pop">${bufferLabel}<${Icon} name="chevron-up-down" size=${12} stroke=${2.4} /></span>`}
             onClick=${pickBuffer} label=${`Buffer: ${bufferLabel}. Wijzig`} />`}
       <li class="field-row"><span class="field-label sa-grow">Betaalrekening niet onder</span>
@@ -225,9 +226,8 @@ function PricesPart({ on, setAssumption }) {
     setBusy(false);
   };
   const last = st?.last_ok ? `Bijgewerkt ${shortDate(st.last_ok.slice(0, 10))} · ${st.source}` : st?.held ? 'Nog niet bijgewerkt' : 'Nog geen fondsen';
-  return html`<${List} header="Koersen" footer=${on
-    ? `Eén keer per dag na 18:30 haalt Cents de slotkoersen van je fondsen op bij ${st?.source || 'Yahoo Finance'} (alleen de ISIN, geen bedragen), en wisselkoersen bij de ECB.`
-    : 'Uit: er gaat niets van je server naar internet. Cents gebruikt de koersen uit je DEGIRO-export of de waarde die je zelf invult.'}>
+  // what goes out (only ISINs, once a day after 18:30, ECB exchange rates) is in the (i) glossary
+  return html`<${List} header="Koersen">
     <li class="field-row"><label class="field-label sa-grow" for="sa-prices">Koersen automatisch ophalen</label>
       <${Switch} id="sa-prices" checked=${on} onChange=${(v) => setAssumption({ prices_auto: { enabled: v } })} label="Koersen automatisch ophalen" /></li>
     ${on && html`<${ListRow} class="sa-price-row" title=${last} subtitle=${st?.error ? `Laatste poging lukte niet: ${st.error}` : null}

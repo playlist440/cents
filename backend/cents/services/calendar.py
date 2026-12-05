@@ -4,9 +4,15 @@ For every item a schedule of expected dates is laid over the period (monthly: th
 the month; other frequencies: steps from the last payment, months for quarterly and longer).
 Payments of the item are matched one-to-one to the nearest slot within a tolerance, so a payment
 made twice by mistake fills one slot (the duplicate insight covers the other). A slot in the
-period is then `paid` (on the payment's date), `expected` (after "data today", or at most 5 days
-overdue) or `missed` (more than 5 days before "data today"). A payment that fits no slot at all
-is still shown as `paid` on its own date, unless it is a near-duplicate of another payment.
+period is then `paid` (on the payment's date), `expected` or `missed`. In the current period a
+fixed cost is `missed` exactly when it is in outlook.overdue_fixed (the one "nog niet
+afgeschreven"); in earlier periods when it is more than 5 days before "data today". A payment
+that fits no slot at all is still shown as `paid` on its own date, unless it is a near-duplicate
+of another payment.
+
+Totals leave savings transfers out (they are not costs). In the current period "Komt nog"
+(`out.expected_cents`) and `out.missed_cents` are outlook.due_until_payday: the same items as the
+Overzicht (until payday, `out.until`).
 """
 
 from __future__ import annotations
@@ -105,7 +111,17 @@ def build(conn: sqlite3.Connection, lg: ledger_mod.Ledger, p: Period) -> dict:
     future = p.start > current.start
     data_today = lg.data_today
     entries: list[tuple[date, dict]] = []
+    is_current = p.id == current.id
+    due = None
+    overdue_slots: set[tuple[str, str]] = set()
+    if is_current:
+        from . import outlook                # local import: outlook reads goals and networth
+        due = outlook.due_until_payday(conn, lg, recurring.items(conn))
+        overdue_slots = {(x["key"], x["date"]) for x in due["overdue"]}
+    saving_keys: set[str] = set()
     for item in calendar_items(lg, recurring.full_items(conn)):
+        if lg.categories.get(item["category_id"] or -1, {}).get("grp") == SAVING or item.get("own_account"):
+            saving_keys.add(item["key"])
         if future and item["status"] == "ended":
             continue
         payments = sorted(({"id": i, "day": date.fromisoformat(rows_by_id[i]["date"]),
@@ -131,7 +147,9 @@ def build(conn: sqlite3.Connection, lg: ledger_mod.Ledger, p: Period) -> dict:
                 continue
             if not p.contains(slot):
                 continue
-            if future or slot > data_today - timedelta(days=MISSED_AFTER_DAYS):
+            if is_current and item["direction"] == "out" and item["key"] not in saving_keys:
+                status = "missed" if (item["key"], slot.isoformat()) in overdue_slots else "expected"
+            elif future or slot > data_today - timedelta(days=MISSED_AFTER_DAYS):
                 status = "expected"
             else:
                 status = "missed"
@@ -172,13 +190,17 @@ def build(conn: sqlite3.Connection, lg: ledger_mod.Ledger, p: Period) -> dict:
     out_tot = {"paid_cents": 0, "expected_cents": 0, "missed_cents": 0}
     in_tot = {"paid_cents": 0, "expected_cents": 0}
     for _, item in entries:
-        if item.get("manual"):
+        if item.get("manual") or item["key"] in saving_keys:
             continue
         amount = abs(item["amount_cents"])
         if item["direction"] == "out":
             out_tot[f"{item['status']}_cents"] += amount
         elif item["status"] in ("paid", "expected"):
             in_tot[f"{item['status']}_cents"] += amount     # missed income: shown, not totalled
+    out_tot["until"] = None
+    if due:
+        out_tot.update(expected_cents=due["fixed_cents"], missed_cents=due["overdue_cents"],
+                       until=due["payday"].isoformat())
     return {"period": period_json(p, lg.start_day, now=lg.today, first=lg.first, last=lg.last),
             "days": days, "out": out_tot, "in": in_tot}
 

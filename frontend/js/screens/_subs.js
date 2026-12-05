@@ -51,7 +51,7 @@ function SubscriptionSheet({ close, it }) {
   return html`<${Sheet} title=${it ? 'Abonnement' : 'Abonnement toevoegen'}
       leading=${html`<${SheetButton} onClick=${close}>Annuleer</${SheetButton}>`}
       trailing=${html`<${SheetButton} bold onClick=${save} disabled=${!ok || busy}>Bewaar</${SheetButton}>`}>
-    <${List} footer="Voor abonnementen die Cents niet in je bankbestand ziet, zoals op de creditcard of een privérekening. Ze staan in Vaste lasten en tellen mee in je abonnementen, maar niet in je vaste lasten of Nog te besteden: dat geld is al ergens anders geteld.">
+    <${List}>
       <${TextField} label="Naam" value=${name} onInput=${setName} placeholder="Bijvoorbeeld Spotify" maxLength=${80} autoFocus=${!it} />
       <${AmountField} label="Bedrag" cents=${cents} onChange=${setCents} />
       <li class="field-row"><${Segmented} value=${freq} onChange=${setFreq} options=${FREQS} label="Hoe vaak" /></li>
@@ -96,14 +96,13 @@ function PinSheet({ close, tx }) {
       leading=${html`<${SheetButton} onClick=${close}>Annuleer</${SheetButton}>`}
       trailing=${html`<${SheetButton} bold onClick=${save} disabled=${!data || busy}>Bewaar</${SheetButton}>`}>
     ${error && html`<${List} footer=${error.message}></${List}>`}
-    ${rule && html`<${List} footer="Cents volgt alleen betalingen die op al deze punten precies gelijk zijn. Datums, maanden en nummers in de omschrijving tellen niet mee. Komt er een ander bedrag, dan vraagt Cents eerst of je het nieuwe bedrag wilt overnemen.">
+    ${rule && html`<${List} header="Precies gelijk">
       <${ListRow} title="Naam" value=${tx.merchant_name} />
       ${rule.iban && html`<${ListRow} title="Tegenrekening" value=${'•• ' + rule.iban.slice(-4)} />`}
       <${ListRow} title="Bedrag" value=${html`<span class="num">${money(rule.amount_cents)}</span>`} />
       <${ListRow} title="Omschrijving" value=${rule.desc_key || '(leeg)'} />
     </${List}>`}
-    ${data && html`<${List} header=${`Dit koppelt ${data.count} ${data.count === 1 ? 'betaling' : 'betalingen'}`}
-        footer="Staat hier een betaling tussen die geen abonnement is? Bewaar dan niet.">
+    ${data && html`<${List} header=${`Dit koppelt ${data.count} ${data.count === 1 ? 'betaling' : 'betalingen'}`}>
       ${data.transactions.map((x) => html`<${ListRow} key=${x.id} title=${shortDate(x.date)} subtitle=${x.description || ''}
         value=${html`<span class="num">${money(x.amount_cents)}</span>`} />`)}
     </${List}>`}

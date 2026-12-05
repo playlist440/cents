@@ -369,7 +369,6 @@ function Recurring({ rec }) {
   const any = rec.new?.length || rec.ended?.length || rec.changed?.length;
   return html`<section class="rb-card rb-sec" aria-labelledby="rb-rec">
     <div class="rb-sec-hrow"><h2 class="rb-sec-h" id="rb-rec">Vaste lasten</h2><span class="rb-sec-val num">${euros(rec.per_month_cents)} per maand</span></div>
-    ${!any && html`<p class="rb-quiet">Geen nieuwe, gestopte of duurdere vaste lasten.</p>`}
     ${rec.new?.length > 0 && html`<h3 class="rb-sub-h">Nieuw</h3><ul class="rb-rc-list">${rec.new.map((it) => line(it, `${money(Math.abs(it.amount_cents))} ${freqLabel(it.frequency) || ''}`))}</ul>`}
     ${rec.changed?.length > 0 && html`<h3 class="rb-sub-h">Andere prijs</h3><ul class="rb-rc-list">${rec.changed.map((it) => line(it, `${money(Math.abs(it.change.from_cents))} → ${money(Math.abs(it.change.to_cents))}`))}</ul>`}
     ${rec.ended?.length > 0 && html`<h3 class="rb-sub-h">Gestopt</h3><ul class="rb-rc-list">${rec.ended.map((it) => line(it, money(Math.abs(it.amount_cents))))}</ul>`}
@@ -398,7 +397,6 @@ function Savings({ s, income }) {
         </li>`;
       })}
     </ul>`}
-    ${!goals.length && s.saved_cents <= 0 && html`<p class="rb-quiet">Deze keer niets opzij gezet.</p>`}
   </section>`;
 }
 

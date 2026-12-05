@@ -168,3 +168,11 @@
 }
 .vl2-repaid { margin-left: 6px; font-weight: 400; font-size: var(--fs-footnote); color: var(--label-2); }
 .vl2-table { overflow-x: auto; }
+
+/* not in the vaste lasten total = grey; counts once it has come in = dashed (audit 2026-12) */
+.vl-share-track { position: relative; }
+.vl-share-norm { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--label-2); }
+.vl-group.is-muted .vl-group-h, .vl2-section.is-muted .vl2-sec-h { color: var(--label-2); }
+.vl-group.is-muted .vl-group-sum, .vl2-section.is-muted .vl2-sec-h .is-num { color: var(--label-3); }
+.vl-group.is-later .vl-group-sum, .vl2-section.is-later .vl2-sec-h .is-num { text-decoration: underline dashed; text-underline-offset: 3px; }
+.vl-price .row-value { margin-right: 10px; }

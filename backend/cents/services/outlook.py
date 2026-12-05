@@ -251,11 +251,12 @@ def expected_settlement(lg: Ledger, after: date, before: date) -> dict | None:
 OVERDUE_GRACE = 10     # a payment to the same merchant this close before the expected day counts
 
 
-def _overdue_fixed(lg: Ledger, items: list[dict], start: date) -> list[dict]:
-    """Fixed costs of this period that were expected before the balance date but have not been
-    paid (not ended): they may still come, so Nog te besteden keeps them aside. Any payment to
-    that merchant from a little before the expected day on (another amount, another account)
-    counts as paid."""
+def overdue_fixed(lg: Ledger, items: list[dict], start: date) -> list[dict]:
+    """The one "nog niet afgeschreven" (SPEC 9; Overzicht popup, tile, Binnenkort, Kalender):
+    fixed costs of this period that were expected before `start` (the day after the checking
+    balance date) but have not been paid (not ended): they may still come, so Nog te besteden
+    keeps them aside. Any payment to that merchant from a little before the expected day on
+    (another amount, another account) counts as paid."""
     lo = lg.current().start
     out = []
     for i in items:
@@ -272,8 +273,48 @@ def _overdue_fixed(lg: Ledger, items: list[dict], start: date) -> list[dict]:
         if any(r["merchant_key"] == i["merchant_key"] and r["amount_cents"] < 0 and r["date"] >= since
                and abs(-r["amount_cents"] - typical) <= max(0.3 * typical, 500) for r in lg.rows):
             continue
-        out.append({"name": i["name"], "date": day.isoformat(), "cents": -i["amount_cents"]})
-    return sorted(out, key=lambda x: x["date"])
+        out.append({"key": i["key"], "name": i["name"], "date": day.isoformat(),
+                    "cents": -i["amount_cents"], "category_id": i["category_id"]})
+    return sorted(out, key=lambda x: (x["date"], x["name"]))
+
+
+_overdue_fixed = overdue_fixed
+
+
+def checking_as_of(accounts: list[dict]) -> str | None:
+    """The balance date Nog te besteden counts from: the oldest of the checking accounts."""
+    return min((a["as_of"] for a in accounts if a["type"] == "checking" and a["as_of"]), default=None)
+
+
+def due_until_payday(conn: sqlite3.Connection, lg: Ledger, items: list[dict]) -> dict:
+    """The one "still to come" (SPEC 9): one horizon for the Overzicht popup, the Vaste lasten
+    tile ("nog"), Binnenkort and the Kalender ("Komt nog"): from the day after the checking
+    balance date (`start`, today without a balance) up to, not including, payday.
+
+    - `fixed`: fixed costs paid from the checking account in that window (card-paid ones come
+      in through the card's settlement), `fixed_cents` their sum;
+    - `overdue`: `overdue_fixed` (expected earlier this period, not paid yet), `overdue_cents`;
+    - `saving_cents`: sparen min opnemen in that window (may be negative)."""
+    as_of = checking_as_of(balance_accounts(conn))
+    start = (date.fromisoformat(as_of) + timedelta(days=1)) if as_of else lg.today
+    pay, source = payday(conn, lg, items)
+    fixed = [{"key": i["key"], "name": i["name"], "date": d.isoformat(), "cents": -i["amount_cents"],
+              "category_id": i["category_id"]}
+             for i, d in sorted(_spend_items(lg, items, start, pay, (FIXED,)), key=lambda x: (x[1], x[0]["name"]))]
+    overdue = overdue_fixed(lg, items, start)
+    to_savings = -sum(i["amount_cents"] for i, _ in _spend_items(lg, items, start, pay, (SAVING,))
+                      + _own_moves(items, start, pay))
+    return {"start": start, "payday": pay, "payday_source": source, "as_of": as_of,
+            "fixed": fixed, "fixed_cents": sum(x["cents"] for x in fixed),
+            "overdue": overdue, "overdue_cents": sum(x["cents"] for x in overdue),
+            "saving_cents": to_savings}
+
+
+def daily_start(start: date, today: date) -> date:
+    """The first day typical daily spending is still to come: the day after the balance date,
+    or today when the balance is from today (one day count for the popup's "N ×", the per-day
+    figure and the projection)."""
+    return min(start, today)
 
 
 def free(conn: sqlite3.Connection, lg: Ledger, items: list[dict], buf: dict | None) -> dict | None:
@@ -287,19 +328,16 @@ def free(conn: sqlite3.Connection, lg: Ledger, items: list[dict], buf: dict | No
         return None
     balances = sum(a["balance_cents"] for a in checking)
     savings = sum(a["balance_cents"] for a in saving_accounts)
-    as_of = min((a["as_of"] for a in checking if a["as_of"]), default=None)
     credit = sum(a.get("outstanding_cents") or 0 for a in networth.get(conn)["accounts"]
                  if a["type"] == "credit")
 
-    pay, source = payday(conn, lg, items)
-    start = (date.fromisoformat(as_of) + timedelta(days=1)) if as_of else lg.today
-    fixed = -sum(i["amount_cents"] for i, _ in _spend_items(lg, items, start, pay, (FIXED,)))
-    overdue = _overdue_fixed(lg, items, start)
-    overdue_cents = sum(x["cents"] for x in overdue)
+    due = due_until_payday(conn, lg, items)
+    pay, source, start, as_of = due["payday"], due["payday_source"], due["start"], due["as_of"]
+    fixed = due["fixed_cents"]
+    overdue, overdue_cents = due["overdue"], due["overdue_cents"]
     # sparen min opnemen: what goes to savings before payday, minus what comes back (a weekly
     # transfer back from a boodschappen potje); may be negative
-    to_savings = -sum(i["amount_cents"] for i, _ in _spend_items(lg, items, start, pay, (SAVING,))
-                      + _own_moves(items, start, pay))
+    to_savings = due["saving_cents"]
     # other money that comes in every month before payday (toeslagen, kinderbijslag)
     # the salary itself never counts as "coming in before payday", also when it arrives a few
     # days before the payday setting (weekend): Nog te besteden runs until that salary
@@ -310,7 +348,7 @@ def free(conn: sqlite3.Connection, lg: Ledger, items: list[dict], buf: dict | No
     income_cents = sum(x["cents"] for x in incoming)
     card = expected_settlement(lg, start - timedelta(days=1), pay)
     rate = daily_rate(lg)
-    days = max(0, (pay - start).days)
+    days = max(0, (pay - daily_start(start, lg.today)).days)
     daily = int(round(rate * days))
     total = (balances + income_cents - fixed - overdue_cents - to_savings - credit
              - (card["cents"] if card else 0) - daily)
@@ -334,11 +372,13 @@ def free(conn: sqlite3.Connection, lg: Ledger, items: list[dict], buf: dict | No
                        "accounts": [acc_json(a) for a in saving_accounts]}
     return {"total_cents": total, "balances_cents": balances,
             "fixed_until_payday_cents": fixed, "fixed_overdue_cents": overdue_cents,
-            "fixed_overdue": overdue, "saving_until_payday_cents": to_savings,
+            "fixed_overdue": [{k: x[k] for k in ("name", "date", "cents")} for x in overdue],
+            "saving_until_payday_cents": to_savings,
             "income_until_payday_cents": income_cents, "income_until_payday": incoming,
             "credit_cents": credit, "card_settlement": card,
             "daily_until_payday_cents": daily,
             "daily_rate_cents": int(round(rate)), "daily_days": days,
+            "floor_cents": assumptions_mod.get(conn)["checking_floor_cents"]["cents"],
             "start": start.isoformat(),
             "days_left": max(0, days_left),
             # what is left on top of normal daily spending, per day …
@@ -363,6 +403,8 @@ _net = result
 
 
 def tempo(lg: Ledger) -> dict | None:
+    """The one "over / tekort per maand" (SPEC 9): `avg_net_cents` = the mean `result` of the
+    last three complete periods (Overzicht hero, Potjes room, the tempo insight)."""
     complete = lg.complete_before(lg.current(), CHART_MONTHS)   # most recent first
     if len(complete) < 2:
         return None
@@ -379,6 +421,13 @@ def tempo(lg: Ledger) -> dict | None:
             since = run[-1]
     return {"avg_net_cents": avg, "periods": len(recent), "since": since.id,
             "months": [{"period": p.id, "net_cents": _net(lg, p)} for p in reversed(complete)]}
+
+
+def monthly_net(lg: Ledger) -> int | None:
+    """`tempo(lg)["avg_net_cents"]`: what is over (negative: short) per month, None with fewer
+    than two complete periods."""
+    t = tempo(lg)
+    return t["avg_net_cents"] if t else None
 
 
 def _projection(conn: sqlite3.Connection, lg: Ledger, items: list[dict], pay: date,
@@ -411,7 +460,7 @@ def _projection(conn: sqlite3.Connection, lg: Ledger, items: list[dict], pay: da
         due[card_day] = due.get(card_day, 0) - f["credit_cents"] - (card["cents"] if card else 0)
     per_day = daily_rate(lg)
     balance, low, low_day = float(acc["balance_cents"]), None, None
-    day = start
+    day = daily_start(start, lg.today)
     while day < pay:
         balance += due.get(day, 0) - per_day
         if day >= lg.today and (low is None or balance < low):
@@ -425,7 +474,9 @@ def _projection(conn: sqlite3.Connection, lg: Ledger, items: list[dict], pay: da
 
 def checking_warning(conn: sqlite3.Connection, lg: Ledger, items: list[dict], pay: date,
                      f: dict | None = None, proj: dict | None = None) -> dict | None:
-    """The projection's low point when it falls below the floor, with a transfer to suggest."""
+    """The projection's low point when it falls below the floor, with a transfer to suggest.
+    `short_cents` = how far below the floor: the same amount (and date) as the hero's Tekort
+    with one checking account (the floor only decides when this warning appears)."""
     proj = proj if proj is not None else _projection(conn, lg, items, pay, f)
     if proj is None or proj["low_cents"] >= proj["floor_cents"]:
         return None
@@ -434,6 +485,7 @@ def checking_warning(conn: sqlite3.Connection, lg: Ledger, items: list[dict], pa
     suggest = int(math.ceil(need / 5000) * 5000)
     savings = networth.balance_of_type(conn, "savings") or 0
     return {"date": low_day.isoformat(), "low_cents": low_cents, "floor_cents": floor,
+            "short_cents": need,
             "suggest_cents": suggest if savings >= suggest else None,
             "account_id": proj["account_id"], "payday": pay.isoformat()}
 
@@ -448,9 +500,10 @@ def _limit_to_low_point(lg: Ledger, f: dict, proj: dict | None) -> None:
     if not proj:
         return
     # other checking accounts (projected on the main one only) still count with their balance
-    margin = int(round(proj["low_exact"])) - proj["floor_cents"] + f["balances_cents"] - proj["balance_cents"]
-    if margin >= f["total_cents"] - LOW_POINT_MIN:
+    margin = proj["low_cents"] - proj["floor_cents"] + f["balances_cents"] - proj["balance_cents"]
+    if margin >= 0 and margin >= f["total_cents"] - LOW_POINT_MIN:
         return              # a few euros of daily rounding is no low point worth a row
+    # a shortfall is always the one at the low point: the checking warning's amount and date
     f["total_cents"] = margin
     f["low_date"] = proj["date"].isoformat()
     days = (proj["date"] - lg.today).days + 1

@@ -535,6 +535,10 @@
   overflow: hidden;
 }
 .tile-bar.is-empty { background: transparent; }
+.tile-bar { position: relative; overflow: visible; }
+.tile-bar > span { overflow: hidden; }
+.tile-bar.is-over > span { background: var(--orange); }
+.tile-mark { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--label-2); }
 .tile-bar span { display: block; height: 100%; border-radius: 2px; background: var(--c); transform-origin: left; }
 .tile-sub { font: 400 var(--fs-footnote)/1.2 var(--font); color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile-sub-line { display: block; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }

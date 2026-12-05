@@ -2,8 +2,8 @@
 //
 // < 1000 px: translucent nav bar + large title that collapses on scroll + content column.
 // ≥ 1000 px (DESIGN §5): a Mac toolbar instead — back chevron (pushed screens), the title,
-// `titleView` (e.g. the month switcher), the screen's own actions, the global search field
-// and the global `+` menu. No large title (the toolbar carries it).
+// `titleView` (e.g. the month switcher), the screen's own actions, the global (i) (Uitleg), the
+// global search field and the global `+` menu. No large title (the toolbar carries it).
 //
 //   html`<${Screen} title="Overzicht" trailing=${html`<${NavButton} icon="plus" label="Toevoegen" />`}>…</${Screen}>`
 //
@@ -19,7 +19,7 @@ import { html, useEffect, useRef, useState } from '../vendor/preact-htm.js';
 import { Icon } from '../icons.js';
 import { back as routerBack, match, previousEntry } from '../router.js';
 import { usePage, useLayout } from '../hooks.js';
-import { ToolbarSearch, AddButton } from './Toolbar.js';
+import { ToolbarSearch, AddButton, InfoButton } from './Toolbar.js';
 
 export function Screen({ title, large = true, header, back, leading, trailing, titleView, accessory, wide = false, add, toolbar, class: cls = '', children }) {
   const page = usePage();
@@ -65,6 +65,7 @@ export function Screen({ title, large = true, header, back, leading, trailing, t
             ${toolbar}
             ${leading}
             ${add === undefined && trailing}
+            <${InfoButton} />
             <${ToolbarSearch} />
             <${AddButton} items=${add || []} />
           </div>

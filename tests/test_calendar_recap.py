@@ -64,7 +64,10 @@ def test_calendar_current_period(client, book):
         ("2026-03-26", "Spaar"): ("expected", -50000),
         ("2026-03-30", "Opvang"): ("expected", -20000),
     }
-    assert cal["out"] == {"paid_cents": 122500, "expected_cents": 90000, "missed_cents": 4000}
+    # totals leave savings out; "Komt nog" runs until payday (the salary on the 25th), the same
+    # items as the Overzicht: Opvang on the 16th, not the one on the 30th (A6)
+    assert cal["out"] == {"paid_cents": 122500, "expected_cents": 20000, "missed_cents": 4000,
+                          "until": "2026-03-25"}
     assert cal["in"] == {"paid_cents": 0, "expected_cents": 300000}
     paid = items_by_day(cal)[("2026-03-01", "Huur")]
     assert paid["transaction_id"] and paid["direction"] == "out" and paid["key"].startswith("huur|out|monthly")
@@ -73,7 +76,7 @@ def test_calendar_current_period(client, book):
     o = client.get("/api/overview").json()
     left = lambda status: sum(-i["amount_cents"] for (d, n), i in items_by_day(cal).items()  # noqa: E731
                               if i["status"] == status and n in ("Polis", "Opvang"))
-    assert left("expected") == 40000 == o["fixed_upcoming_cents"]
+    assert left("expected") == 40000 and o["fixed_upcoming_cents"] == 20000 == cal["out"]["expected_cents"]
     # a missed payment is "achterstallig?", not still to come
     assert left("missed") == 4000 == o["fixed_overdue_cents"]
     assert [u["overdue"] for u in o["upcoming"] if u["name"] == "Polis"] == [True]
@@ -83,7 +86,7 @@ def test_calendar_past_and_future(client, book):
     calendar_household(book)
     feb = client.get("/api/calendar?period=2026-02").json()
     assert all(i["status"] == "paid" for d in feb["days"] for i in d["items"])
-    assert feb["out"]["paid_cents"] == 100000 + 4000 + 2500 + 50000 + 2 * 20000
+    assert feb["out"]["paid_cents"] == 100000 + 4000 + 2500 + 2 * 20000      # savings are no cost
     assert feb["in"]["paid_cents"] == 300000
     apr = client.get("/api/calendar?period=2026-04").json()
     got = {(d, n): i["status"] for (d, n), i in items_by_day(apr).items()}
@@ -115,7 +118,8 @@ def test_calendar_start_day_24(client, book, today):
 
 def test_calendar_empty(client, today):
     cal = client.get("/api/calendar").json()
-    assert cal["days"] == [] and cal["out"] == {"paid_cents": 0, "expected_cents": 0, "missed_cents": 0}
+    assert cal["days"] == [] and {k: v for k, v in cal["out"].items() if k != "until"} == {
+        "paid_cents": 0, "expected_cents": 0, "missed_cents": 0}
     assert cal["in"] == {"paid_cents": 0, "expected_cents": 0}
 
 

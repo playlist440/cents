@@ -126,8 +126,8 @@ export function CardTemplate() {
   };
   return html`<div class="im-card">
     <span class="im-card-icon" aria-hidden="true"><${Icon} name="creditcard" size=${20} stroke=${2} /></span>
-    <span class="im-card-text"><b>Creditcard met de hand bijhouden?</b>
-      <span>Download het invulbestand, zet er je aankopen in (datum, winkel, bedrag) en sleep het hierheen. De maandelijkse afschrijving telt niet dubbel.</span></span>
+    <span class="im-card-text"><b>Creditcard-invulbestand</b>
+      <span>Datum · winkel · bedrag</span></span>
     <${Button} size="small" variant="tinted" onClick=${get}>Download</${Button}>
   </div>`;
 }
@@ -184,7 +184,7 @@ function FileRow({ row, onChoose }) {
       <span class="row-main">
         <span class="row-title">${file.name}</span>
         <span class="row-sub">${sub}</span>
-        ${mismatch.length > 0 && html`<span class="row-sub im-note">Aantallen wijken af van Cents bij ${mismatch.map((m) => m.name).join(', ')}. Importeer ook je Transacties.csv.</span>`}
+        ${mismatch.length > 0 && html`<span class="row-sub im-note c-warn" aria-label=${`Aantallen wijken af bij ${mismatch.map((m) => m.name).join(', ')}. Importeer ook je Transacties.csv.`}><${Icon} name="warning" size=${12} stroke=${2.4} /> ${mismatch.map((m) => m.name).join(', ')} · Transacties.csv</span>`}
         ${state === 'choose' && html`<span class="im-choices">${(row.choices || []).map((c) => html`<${Button} key=${c.id} size="small" variant="tinted" onClick=${() => onChoose(c.id)}>${c.name}</${Button}>`)}</span>`}
       </span>
       ${state === 'done' && result.account_name && html`<span class="row-value im-acc">${result.account_name}</span>`}

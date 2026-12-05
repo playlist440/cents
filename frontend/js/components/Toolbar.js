@@ -3,6 +3,7 @@
 //   ToolbarSearch  searches payments from any screen. On Transacties it is that screen's
 //                  search (live, debounced into `q`); elsewhere Enter opens Transacties with
 //                  `q`. `/` or ⌘K focuses it (shell/keys.js), Esc clears and leaves it.
+//   InfoButton     the global (i): the glossary (Uitleg) as a sheet.
 //   AddButton      the global `+`: screen items first (Screen `add`), then
 //                  "Bankbestand importeren" and "Uitgave toevoegen".
 
@@ -71,6 +72,14 @@ export function ToolbarSearch() {
         </button>`
       : !focused && html`<kbd class="tb-kbd" aria-hidden="true">${isMac ? '⌘K' : '/'}</kbd>`}
   </label>`;
+}
+
+/** The ONE (i): the glossary (screens/uitleg.js) as a sheet. Loaded on click: no import cycle. */
+export function InfoButton() {
+  const open = () => import('../screens/uitleg.js').then((m) => m.openUitleg());
+  return html`<button class="navbtn tb-info" onClick=${open} aria-label="Uitleg: wat betekenen de woorden?" aria-haspopup="dialog" data-tip="Uitleg">
+    <${Icon} name="info" size=${19} stroke=${2} />
+  </button>`;
 }
 
 export function AddButton({ items = [] }) {

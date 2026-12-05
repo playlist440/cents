@@ -16,7 +16,9 @@ export function Card({ onClick, class: cls = '', children, label, ...rest }) {
   return html`<div class=${'card ' + cls} ...${rest}>${children}</div>`;
 }
 
-export function Tile({ label, icon, color = 'blue', cents, value, sub, progress = null, onClick, chevron = true }) {
+/** `mark` (0–1): a tick on the bar for a norm (e.g. normal spending until today); `aria`: the
+ *  full sentence for screen readers when the tile shows only numbers. */
+export function Tile({ label, icon, color = 'blue', cents, value, sub, progress = null, mark = null, aria = null, onClick, chevron = true }) {
   const style = { '--c': colorVar(color), '--ct': colorTextVar(color) };
   const draw = useDrawIn([{ transform: 'scaleX(0)' }, {}], { duration: 900 });
   const body = html`
@@ -27,10 +29,10 @@ export function Tile({ label, icon, color = 'blue', cents, value, sub, progress 
     </span>
     <span class="tile-value num">${value ?? euros(cents)}</span>
     ${progress != null
-      ? html`<span class="tile-bar" aria-hidden="true"><span ref=${draw} style=${{ transform: `scaleX(${Math.max(0, Math.min(1, progress))})` }}></span></span>`
+      ? html`<span class=${'tile-bar' + (progress > 1 ? ' is-over' : '')} aria-hidden="true"><span ref=${draw} style=${{ transform: `scaleX(${Math.max(0, Math.min(1, progress))})` }}></span>${mark != null && html`<i class="tile-mark" style=${{ left: `${Math.max(0, Math.min(1, mark)) * 100}%` }}></i>`}</span>`
       : html`<span class="tile-bar is-empty" aria-hidden="true"></span>`}
     <span class="tile-sub">${sub || ' '}</span>`;
   return onClick
-    ? html`<button class="tile card is-pressable" style=${style} onClick=${onClick}>${body}</button>`
-    : html`<div class="tile card" style=${style}>${body}</div>`;
+    ? html`<button class="tile card is-pressable" style=${style} onClick=${onClick} aria-label=${aria}>${body}</button>`
+    : html`<div class="tile card" style=${style} aria-label=${aria} role=${aria ? 'group' : null}>${body}</div>`;
 }

@@ -45,7 +45,7 @@ def sane(client) -> dict:
         for k in ("housing", "fixed"):
             share = h[k]["share"]
             assert share is None or 0 <= share <= 1.5, (k, share)
-        assert h["fixed"]["rest_cents"] == h["income_cents"] - h["fixed"]["cents"]
+        assert h["fixed"]["share"] is None or abs(h["fixed"]["share"] - h["fixed"]["cents"] / h["income_cents"]) <= 0.0006
     rec = get(client, "/recurring")
     assert rec["share_of_income"] == (h["fixed"]["share"] if h else None)
     return ov

@@ -155,3 +155,26 @@
 .bc-repaid { margin-top: 4px; font-size: var(--fs-footnote); white-space: normal; }
 .ov-where-note { margin: -4px 4px 10px; font: 400 var(--fs-footnote)/1.3 var(--font); color: var(--label-2); }
 .bc-room { margin-top: 4px; color: var(--label); font-weight: 600; }
+
+/* ---------- one visual language instead of sentences (audit 2026-12) ---------- */
+.hero-import { margin-left: 6px; padding: 1px 8px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--orange) 16%, transparent); color: var(--warn-text); font: 600 var(--fs-caption1)/1.5 var(--font); cursor: pointer; }
+.hero-spare .c-good { color: var(--green-text, var(--green)); display: inline-flex; vertical-align: -1px; }
+.overdue-mark { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.free-savings { color: var(--label-2); background: var(--fill-4, color-mix(in srgb, var(--label) 4%, transparent)); border-top: 0; border-radius: 10px; padding: 4px 10px; margin-top: 10px; }
+.free-savings .free-row dt { color: var(--label-2); }
+.chk-warn { align-items: center; }
+.chk-warn-chip { margin-left: auto; flex: none; }
+.ov-hl-span { color: var(--label-2); font-weight: 400; }
+.hl-sub { display: flex; align-items: center; gap: 10px; min-width: 0; margin-top: 3px; }
+.hl-sub-text { color: var(--label-2); font-size: var(--fs-footnote); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hl-bar { position: relative; flex: 0 0 72px; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--label) 10%, transparent); }
+.hl-fill { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--tint); }
+.hl-bar.is-over .hl-fill { background: var(--orange); }
+.hl-norm { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--label-2); }
+.hl-action { flex: none; margin-left: auto; }
+/* bakje: spending against a normal month, the normal month as a tick */
+.bc-normbar { position: relative; display: block; width: min(220px, 100%); height: 6px; margin-top: 8px; border-radius: 3px; background: color-mix(in srgb, var(--c, var(--tint)) 18%, transparent); }
+.bc-normbar > span { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--c, var(--tint)); }
+.bc-normbar.is-over > span { background: var(--orange); }
+.bc-normbar > i { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--label-2); }
+.uitleg-row .row-sub { white-space: normal; line-height: 1.4; -webkit-line-clamp: unset; line-clamp: unset; display: block; overflow: visible; text-overflow: clip; }

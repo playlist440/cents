@@ -254,7 +254,7 @@ def test_tempo_negative_gives_insight(client, book):
     assert t["since"] == "2025-10"                         # short every month
     ins = [i for i in o["insights"] if i["kind"] == "tempo"]
     assert len(ins) == 1 and ins[0]["id"] == "tempo:2025-10"
-    assert "€ 700 per maand meer uit" in ins[0]["title"].replace(" ", " ")
+    assert ins[0]["title"].replace("\xa0", " ") == "€ 700 per maand tekort sinds oktober"
     client.post("/api/insights/dismiss", json={"id": "tempo:2025-10"})
     assert not any(i["kind"] == "tempo" for i in overview(client)["insights"])
 
@@ -325,7 +325,7 @@ def test_left_over_with_withdrawal_does_not_suggest_a_potje(client, book, today)
     found = {i["kind"]: i for i in insights.candidates(book.conn, lg, p,
                                                         summary.build_overview(book.conn, lg, p))}
     title = found["left_over"]["title"]
-    assert "potje" not in title and "uit je spaargeld" in title
+    assert "potje" not in title
 
 
 def test_unfilled_buffer_never_makes_it_negative(client, book):
@@ -365,7 +365,7 @@ def test_health_card(client, book):
     h = overview(client)["health"]
     assert h["months"] == 5 and h["income_cents"] == 300000
     assert h["housing"] == {"cents": 100000, "share": 0.333}            # rent
-    assert h["fixed"] == {"cents": 110000, "share": 0.367, "rest_cents": 190000}
+    assert h["fixed"] == {"cents": 110000, "share": 0.367}
     assert h["saving"] == {"cents": 50000, "share": 0.167, "repaid_cents": 0}
     assert h["debts"] == {"known": False, "total_cents": 0, "items": [], "unlisted": [], "later": []}
     b = overview(client)["buffer"]

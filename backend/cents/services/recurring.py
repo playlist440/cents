@@ -609,12 +609,6 @@ def recurring_json(conn: sqlite3.Connection) -> dict:
                      and group_of(lg, i) == "income")
     subs = [i for i in live if i["direction"] == "out"
             and lg.categories.get(i["category_id"] or -1, {}).get("key") in SUBSCRIPTION_BAKJES]
-    from . import health                    # local import: health reads networth
-    inc = health.income(lg)
-    share = {"income_cents": inc["income_cents"] if inc else None,
-             "repaid_cents": inc["repaid_cents"] if inc else 0,
-             # the one "x % van je inkomen" (SPEC 9 Hoe staan we ervoor): real income, 12 months
-             "share_of_income": health.fixed_share(lg, monthly_out)}
     from . import assets, mortgage           # local import: both read ledger rows
     splits = assets.split_configs(conn)
     m_split = mortgage.split_config(conn)
@@ -622,6 +616,14 @@ def recurring_json(conn: sqlite3.Connection) -> dict:
         splits[m_split[0]] = m_split[1]
     all_items = [{**i, "repaid_per_month_cents": int(round(abs(i["per_month_cents"]) * splits[i["merchant_key"]]))}
                  if i["direction"] == "out" and i["merchant_key"] in splits else i for i in all_items]
+    from . import health                    # local import: health reads networth
+    inc = health.income(lg)
+    share = {"income_cents": inc["income_cents"] if inc else None,
+             # "waarvan aflossing": the same split as on each item (one source)
+             "repaid_cents": sum(i.get("repaid_per_month_cents") or 0 for i in all_items
+                                 if i["status"] != "ended" and group_of(lg, i) == "fixed"),
+             # the one "x % van je inkomen" (SPEC 9 Hoe staan we ervoor): real income, 12 months
+             "share_of_income": health.fixed_share(lg, monthly_out)}
     # subscriptions entered by hand: listed and in the subscriptions total, never in the
     # budget figures above (paid from pocket money or already in the credit-card file)
     from . import manual_subs

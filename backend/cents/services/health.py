@@ -1,5 +1,5 @@
 """Hoe staan we ervoor (Overzicht, SPEC 9): five calm read-outs for people without a financial
-background, each with one plain sentence in the UI. No traffic lights.
+background: a figure with a bar and a norm marker. No traffic lights.
 
 Income is the real income averaged over the last up to twelve complete periods (at least two),
 so holiday pay and a thirteenth month count. Without spread parts (one-off purchases are not a
@@ -9,7 +9,8 @@ monthly pattern):
 - `housing`: wonen + energie + belastingen & gemeente + the linked mortgage payment wherever it
   was sorted (the full payment, the repayment included), per month and as a share of income.
 - `fixed`: the one "vaste lasten per maand" (outlook.monthly_fixed, as on the Vaste lasten
-  screen), as a share of income, and what is left of the income for the rest.
+  screen, the mortgage repayment included), as a share of income. What is over per month is
+  outlook.tempo (one definition), not repeated here.
 - `saving`: what went to savings and investments, without the mortgage repayment (shown
   separately as `repaid_cents`), per month and as a share of income.
 - `debts`: the mortgage and the debts on Vermogen; `known` is false when there are none.
@@ -52,12 +53,12 @@ def income(lg: Ledger) -> dict | None:
 
 
 def fixed_share(lg: Ledger, monthly_fixed: float) -> float | None:
-    """The one "vaste lasten: x % van je inkomen" (Hoe staan we ervoor, Vaste lasten, insight).
-    Without the aflossing: like Over of tekort, the part of the mortgage payment that makes the
-    debt smaller is saving, not a cost (the buffer still counts the full payment)."""
+    """The one "vaste lasten: x % van je inkomen" (Hoe staan we ervoor, Vaste lasten, insight):
+    the one "vaste lasten per maand" (outlook.monthly_fixed, the full mortgage payment: it
+    leaves the checking account) over the one "inkomen per maand" (`income`). The same amount
+    as next to it, as the buffer and as woonlasten, so woonlasten can never exceed it."""
     inc = income(lg)
-    costs = monthly_fixed - (inc["repaid_cents"] if inc else 0)
-    return _share(costs, inc["income_cents"]) if inc and costs > 0 else None
+    return _share(monthly_fixed, inc["income_cents"]) if inc and monthly_fixed > 0 else None
 
 
 def compute(conn: sqlite3.Connection, lg: Ledger, buffer: dict | None,
@@ -120,8 +121,7 @@ def compute(conn: sqlite3.Connection, lg: Ledger, buffer: dict | None,
             "saved_cents": buffer["saved_cents"], "target_cents": buffer["target_cents"],
             "source": buffer["source"]},
         "housing": {"cents": rnd(housing), "share": _share(housing, inc)},
-        "fixed": {"cents": rnd(monthly_fixed), "share": fixed_share(lg, monthly_fixed),
-                  "rest_cents": rnd(inc - monthly_fixed)},
+        "fixed": {"cents": rnd(monthly_fixed), "share": fixed_share(lg, monthly_fixed)},
         "saving": {"cents": rnd(saved), "share": _share(saved, inc), "repaid_cents": rnd(repaid)},
         "debts": {"known": bool(debts), "total_cents": sum(d["cents"] for d in debts),
                   "items": debts, "unlisted": unlisted, "later": besparen.later_payments(lg)},

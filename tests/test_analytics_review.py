@@ -192,7 +192,7 @@ def test_passed_goal_is_overdue(client, book, today):
     assert g["status"] == "overdue" and g["months_left"] == 0
     assert g["monthly_advice_cents"] == 50000 and g["catch_up_cents"] is None
     found = {i["kind"]: i for i in candidates(book)}
-    assert found["goal_behind"]["title"] == f"De datum van Fiets is voorbij; nog {E}500 te gaan"
+    assert found["goal_behind"]["title"] == f"Fiets: datum voorbij, nog {E}500"
 
 
 # 15 -----------------------------------------------------------------------------------------

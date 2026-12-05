@@ -33,7 +33,6 @@ export function InstSplit({ active, children }) {
   const items = [
     { id: 'algemeen', label: 'Algemeen', icon: 'instellingen', iconColor: 'gray', onClick: () => go('/instellingen') },
     { id: 'bakjes', label: 'Bakjes', icon: 'bakjes', iconColor: 'yellow', onClick: () => go('/bakjes') },
-    { id: 'uitleg', label: 'Uitleg', icon: 'info', iconColor: 'blue', onClick: () => go('/uitleg') },
     { id: 'controle', label: 'Controle', icon: 'check', iconColor: 'green', onClick: () => go('/instellingen/controle') },
     { id: 'aannames', label: 'Slimme aannames', icon: 'sparkles', iconColor: 'indigo', onClick: () => go('/instellingen/aannames') },
     { id: 'regels', label: 'Geleerde regels', icon: 'sparkles', iconColor: 'purple', onClick: () => go('/instellingen/regels') },
@@ -70,7 +69,7 @@ export function Instellingen() {
       <${ListRow} icon="calendar" iconColor="blue" title="Maand begint op" value=${`de ${day}e`} chevron onClick=${openDay} />
     </${List}>
     ${!desk && html`<${List}>
-      <${ListRow} icon="check" iconColor="green" title="Controle" subtitle="Kloppen je gegevens?" chevron onClick=${() => navigate('/instellingen/controle')} />
+      <${ListRow} icon="check" iconColor="green" title="Controle" chevron onClick=${() => navigate('/instellingen/controle')} />
       <${ListRow} icon="sparkles" iconColor="indigo" title="Slimme aannames" chevron onClick=${() => navigate('/instellingen/aannames')} />
       <${ListRow} icon="sparkles" iconColor="purple" title="Geleerde regels" chevron onClick=${() => navigate('/instellingen/regels')} />
       <${ListRow} icon="clock" iconColor="blue" title="Importgeschiedenis" chevron onClick=${() => navigate('/instellingen/imports')} />
@@ -91,8 +90,8 @@ const BACK = { to: '/instellingen', label: 'Terug' };
 /* ---------- Maand begint op ---------- */
 
 function periodPreview(day) {
-  if (day === 1) return 'Een maand loopt van de 1e tot het eind van de maand.';
-  return `Een maand loopt van de ${day}e tot de ${day - 1}e van de volgende maand.`;
+  if (day === 1) return 'De 1e t/m het eind van de maand';
+  return `De ${day}e t/m de ${day - 1}e`;
 }
 
 /** Mac: the same choice as a popover anchored to the row. */
@@ -260,7 +259,7 @@ export function Regels() {
     ${error && !data && html`<${EmptyState} emoji="🧠" title="Regels laden niet" subtitle=${error.message} action=${{ label: 'Probeer opnieuw', variant: 'tinted', onClick: () => reload() }} />`}
     ${data && !all.length && html`<${EmptyState} emoji="🧠" title="Nog niets geleerd" />`}
     ${all.length > 8 && html`<div class="inst-search"><${SearchField} value=${q} onInput=${setQ} placeholder="Zoek winkel" /></div>`}
-    ${rows.length > 0 && html`<${List} footer=${`${plural(all.length, 'regel', 'regels')}. Cents onthoudt wat je sorteert.`}>
+    ${rows.length > 0 && html`<${List} header=${plural(all.length, 'regel', 'regels')}>
       ${rows.map((r) => {
         const cat = r.category_id != null ? categoryById(r.category_id) : null;
         const tag = r.tag_id != null ? tagById(r.tag_id) : null;
@@ -360,7 +359,7 @@ export function Imports() {
       title: 'Import ongedaan maken?',
       lines: [
         imp.filename,
-        `${plural(n, 'betaling', 'betalingen')}${imp.date_from ? ` van ${range(imp.date_from, imp.date_to)}` : ''} ${n === 1 ? 'gaat' : 'gaan'} uit Cents. Je kunt het bestand later opnieuw importeren.`,
+        `${plural(n, 'betaling', 'betalingen')}${imp.date_from ? ` · ${range(imp.date_from, imp.date_to)}` : ''}`,
       ],
       action: 'Maak ongedaan',
       destructive: true,
@@ -424,7 +423,7 @@ export function Backup() {
   const wrap = useInst('backup');
   const desk = useLayout() === 'wide';
   return html`<${Screen} title="Back-up en export" back=${desk ? false : BACK} class="inst">${wrap(html`
-    <${List} footer="Een back-up bevat alles: betalingen, bakjes, potjes en instellingen.">
+    <${List}>
       <${ListRow} icon="share" iconColor="teal" title="Download back-up" onClick=${() => dl('backup')} />
       <${ListRow} icon="doc" iconColor="green" title="Download als CSV" onClick=${() => dl('csv')} />
     </${List}>

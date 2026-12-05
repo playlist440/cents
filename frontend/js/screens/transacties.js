@@ -350,7 +350,7 @@ export function Transacties({ query }) {
               ? html`<${MultiInspector} ids=${selIds} byId=${byId} onClear=${clearMulti} />`
               : activeTx
                 ? html`<${TransactieDetail} key=${activeTx.id} id=${activeTx.id} tx=${activeTx} inline onDone=${() => { setActiveId(null); setSelected(new Set()); }} />`
-                : html`<div class="tx-pane-empty"><${Icon} name="transacties" size=${40} stroke=${1.4} /><span>Kies een betaling</span><span class="tx-pane-hint">↑ ↓ om te bladeren · ⌘-klik voor meer</span></div>`}
+                : html`<div class="tx-pane-empty"><${Icon} name="transacties" size=${40} stroke=${1.4} /><span>Kies een betaling</span><span class="tx-pane-hint" aria-hidden="true"><kbd>↑</kbd> <kbd>↓</kbd> · <kbd>⌘</kbd>-klik</span></div>`}
           </aside>
         </div>`
       : list}
