@@ -433,6 +433,26 @@ def seed_categories(conn: sqlite3.Connection) -> None:
             "key": cat["key"], "name": cat["name"], "emoji": cat["emoji"], "color": cat["color"],
             "grp": cat["grp"], "sort": (index + 1) * 10, "hidden": 0, "builtin": 1,
         })
+        if existing and cat["key"] == "betaalverzoeken":
+            _move_payment_requests(conn)
+
+
+def _move_payment_requests(conn: sqlite3.Connection) -> None:
+    """1.5: the new bakje Betaalverzoeken. Tikkies the user sorted into Overig (or never sorted)
+    move there once; their rules for Tikkie/Betaalverzoek that pointed to Overig go."""
+    new = value(conn, "SELECT id FROM categories WHERE key = 'betaalverzoeken'")
+    old = [r["id"] for r in rows(conn, "SELECT id FROM categories WHERE key IN ('overig', 'unsorted')")]
+    if not new or not old:
+        return
+    marks = ",".join("?" for _ in old)
+    conn.execute(
+        f"UPDATE transactions SET category_id = ?, category_source = 'heuristic', "
+        f"category_reason = 'heuristic:payment_request' WHERE category_id IN ({marks}) AND ("
+        f"merchant_key LIKE 'via:%' OR raw_description LIKE '%tikkie%' "
+        f"OR raw_description LIKE '%betaalverzoek%' OR counterparty_name LIKE '%tikkie%')",
+        (new, *old))
+    conn.execute(f"UPDATE rules SET category_id = NULL WHERE merchant_key LIKE 'via:%' AND category_id IN ({marks})",
+                 tuple(old))
 
 
 # ---------------------------------------------------------------- query helpers

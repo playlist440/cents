@@ -9,7 +9,7 @@
 import { generate } from './data.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.4.1-mock';
+const VERSION = '1.5.0-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -843,7 +843,7 @@ function outlook() {
       free.low_date = null;
       if (low != null) {
         const margin = Math.round(low) - floor + free.balances_cents - chk.balance_cents;
-        if (margin < free.total_cents) {
+        if (margin < free.total_cents - 2500) {
           const days = daysBetween(db.today, lowDay) + 1;
           free.total_cents = margin;
           free.low_date = lowDay;

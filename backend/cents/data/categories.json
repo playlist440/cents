@@ -168,6 +168,13 @@
   "color": "gray"
  },
  {
+  "key": "betaalverzoeken",
+  "name": "Betaalverzoeken",
+  "emoji": "📲",
+  "grp": "daily",
+  "color": "teal"
+ },
+ {
   "key": "overig",
   "name": "Overig",
   "emoji": "📦",

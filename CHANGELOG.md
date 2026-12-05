@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.0 — 2026-12-05
+
+- Nieuw bakje Betaalverzoeken (📲): Tikkies en betaalverzoeken van de bank, betaald of ontvangen, komen daar vanzelf in, ook als er een naam bij staat. Tikkies die je eerder in Overig had gezet, verhuizen één keer mee. Een ontvangen tikkie telt als minder uitgegeven, niet als inkomen.
+- Nog te besteden: een krapste dag die maar een paar euro onder het eindbedrag ligt, telt niet meer. Dan klopt het bedrag per dag weer met het grote getal.
+
 ## 1.4.1 — 2026-12-05
 
 - Nog te besteden en de waarschuwing voor de betaalrekening spreken elkaar niet meer tegen. Komt de betaalrekening voor je salaris op een dag lager uit (vaste lasten vroeg, een toeslag later), dan is dat krapste moment het grote getal, met dezelfde datum als de waarschuwing. In de opbouw staat het als "Krapste dag".

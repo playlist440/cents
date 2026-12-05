@@ -28,6 +28,7 @@ export const CATEGORY_TABLE = [
   ['huisdieren', 'Huisdieren', '🐾', 'daily', 'mint'],
   ['winkelen', 'Winkelen', '🛍️', 'daily', 'indigo'],
   ['contant', 'Contant', '💵', 'daily', 'gray'],
+  ['betaalverzoeken', 'Betaalverzoeken', '📲', 'daily', 'teal'],
   ['overig', 'Overig', '📦', 'daily', 'gray'],
   ['sparen', 'Sparen', '🐷', 'saving', 'teal'],
   ['beleggen', 'Beleggen', '📈', 'saving', 'indigo'],
@@ -330,7 +331,7 @@ export function generate({ today = todayISO(), empty = false } = {}) {
         const n = counts[0] - (off === -2 ? 1 : 0);
         for (let i = 0; i < n; i++) {
           const amount = key.startsWith('p:') && r() < 0.4 ? cents(min, max) : -cents(min, max);
-          add({ date: dateIn(period, 1 + Math.floor(r() * nDays)), amount, name, key, cat: 'unsorted', method, source: 'none', mcc: method === 'card' ? '5999' : null, description: key.startsWith('p:') || key.startsWith('via:') ? 'Tikkie ' + pick(['etentje', 'kado', 'uitje', 'bioscoop']) : name });
+          add({ date: dateIn(period, 1 + Math.floor(r() * nDays)), amount, name, key, cat: key.startsWith('via:') ? 'betaalverzoeken' : 'unsorted', method, source: key.startsWith('via:') ? 'heuristic' : 'none', mcc: method === 'card' ? '5999' : null, description: key.startsWith('p:') || key.startsWith('via:') ? 'Tikkie ' + pick(['etentje', 'kado', 'uitje', 'bioscoop']) : name });
         }
       }
     }

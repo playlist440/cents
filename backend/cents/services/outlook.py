@@ -43,7 +43,8 @@ STALE_DAYS = 5
 TEMPO_MONTHS = 3
 CHART_MONTHS = 12
 TYPICAL_MONTHS = 6
-PAYDAY_MAX_DAYS = 45    # a salary found further away than this is no salary: end of the period
+PAYDAY_MAX_DAYS = 45
+LOW_POINT_MIN = 2500     # the low point counts when it is at least € 25 below the end total    # a salary found further away than this is no salary: end of the period
 SETTLEMENTS = 3
 
 
@@ -448,8 +449,8 @@ def _limit_to_low_point(lg: Ledger, f: dict, proj: dict | None) -> None:
         return
     # other checking accounts (projected on the main one only) still count with their balance
     margin = int(round(proj["low_exact"])) - proj["floor_cents"] + f["balances_cents"] - proj["balance_cents"]
-    if margin >= f["total_cents"]:
-        return
+    if margin >= f["total_cents"] - LOW_POINT_MIN:
+        return              # a few euros of daily rounding is no low point worth a row
     f["total_cents"] = margin
     f["low_date"] = proj["date"].isoformat()
     days = (proj["date"] - lg.today).days + 1

@@ -62,6 +62,14 @@ def is_person(tx: dict) -> bool:
     return (tx.get("merchant_key") or "").startswith(PRIVATE_PREFIXES)
 
 
+PAYMENT_REQUEST_RE = re.compile(r"\b(tikkie|betaalverzoek)\b", re.I)
+
+
+def is_payment_request(tx: dict) -> bool:
+    return (tx.get("merchant_key") or "").startswith("via:") or any(
+        PAYMENT_REQUEST_RE.search(tx.get(k) or "") for k in ("counterparty_name", "raw_description"))
+
+
 def _small(entry: dict | None, tx: dict, ctx: Context) -> str | None:
     """The small-amount bakje of a library entry when the split applies, else None.
     abs(amount) < below_cents (equal is the main bakje); a refund follows the same split."""
@@ -164,6 +172,13 @@ def classify(tx: dict, ctx: Context) -> Result:
     # savings interest "Sparen", which would otherwise land in bakje sparen).
     if tx.get("method") == "interest":
         result = done(_heuristic(tx), "heuristic", "heuristic:interest")
+        if result:
+            return result
+
+    # Tikkie and bank payment requests (paid or received): their own bakje, also when the
+    # requester is a named person
+    if is_payment_request(tx):
+        result = done("betaalverzoeken", "heuristic", "heuristic:payment_request")
         if result:
             return result
 

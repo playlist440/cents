@@ -1,7 +1,7 @@
 """Short Dutch explanation of `transactions.category_reason` (shown in the transaction sheet).
 
 Reason strings: user, rule, rule:below, transfer, merchant:<key>[:small], mcc:<code>[:small],
-keyword:<word>, bank:<bank category>, heuristic:<atm|fee|interest|salary|other>, none.
+keyword:<word>, bank:<bank category>, heuristic:<atm|fee|interest|salary|payment_request|other>, none.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from .library import Library
 
 SMALL = " · klein bedrag"
 HEURISTICS = {"atm": "Geldopname", "fee": "Bankkosten", "interest": "Rente",
-              "salary": "Lijkt op salaris", "other": "Herkend aan de betaling"}
+              "salary": "Lijkt op salaris", "payment_request": "Betaalverzoek", "other": "Herkend aan de betaling"}
 BY_SOURCE = {"user": "user", "rule": "rule", "none": "none"}
 
 

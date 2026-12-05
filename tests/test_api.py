@@ -28,7 +28,7 @@ def test_import_endpoint_and_history(client):
     assert len(history) == 2 and history[0]["n_duplicate"] == 6
     boot = client.get("/api/bootstrap").json()
     assert boot["has_data"] and boot["periods"]["first"] == "2026-01" and len(boot["accounts"]) == 1
-    assert len(boot["categories"]) == 30
+    assert len(boot["categories"]) == 31
     # undo the first import: its transactions disappear
     first = [h for h in history if h["format"] == "asn_csv"][0]
     assert client.delete(f"/api/imports/{first['id']}").json()["deleted"] == 6

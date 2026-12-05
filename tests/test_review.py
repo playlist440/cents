@@ -253,7 +253,9 @@ def test_tikkie_is_not_one_merchant(conn, client=None):
     rows = {r["seq"]: r for r in db.rows(conn, "SELECT t.*, c.key FROM transactions t JOIN categories c ON c.id = t.category_id")}
     assert rows[1]["merchant_key"].startswith("p:") and rows[3]["merchant_key"].startswith("p:")
     assert rows[1]["merchant_key"] != rows[3]["merchant_key"]
-    assert rows[2]["merchant_key"].startswith("via:") and rows[2]["key"] == "unsorted"
+    assert rows[2]["merchant_key"].startswith("via:")
+    # every payment request lands in Betaalverzoeken, named requester or not (1.5)
+    assert {r["key"] for r in rows.values()} == {"betaalverzoeken"}
     from cents.services import learning
     unsorted = db.unsorted_id(conn)
     learning.set_merchant_category(conn, rows[2]["merchant_key"], db.category_ids(conn)["cadeaus"])
@@ -274,3 +276,19 @@ def test_nameless_payees_do_not_merge():
     d = normalize({"raw_description": "", "amount_cents": -200, "date": "2026-01-02"})
     keys = {a["merchant_key"], b["merchant_key"], c["merchant_key"], d["merchant_key"]}
     assert len(keys) == 4 and "onbekend" not in keys
+
+
+def test_existing_tikkies_in_overig_move_to_betaalverzoeken(conn):
+    """Update to 1.5: tikkies sorted into Overig by hand move to the new bakje once."""
+    acc = Account(CHECKING, 0, [tikkie(1, "Pizza, Van J de Vries"), tikkie(2, "Cadeau juf"),
+                                Tx(date(2026, 3, 4), 4, -2000, "9806", "IDE", "Gewone betaling", name="Bol",
+                                   counterparty="NL12ABNA0000000002")])
+    run(conn, asn_csv(acc))
+    ids = db.category_ids(conn)
+    conn.execute("UPDATE transactions SET category_id = ?, category_source = 'user'", (ids["overig"],))
+    conn.execute("DELETE FROM categories WHERE key = 'betaalverzoeken'")
+    db.seed_categories(conn)
+    ids = db.category_ids(conn)
+    got = {r["seq"]: r["category_id"] for r in db.rows(conn, "SELECT seq, category_id FROM transactions")}
+    assert got[1] == got[2] == ids["betaalverzoeken"]
+    assert got[4] == ids["overig"]
