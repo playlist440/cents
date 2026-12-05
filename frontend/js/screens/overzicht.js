@@ -90,6 +90,8 @@ const canNext = (p, periods) => (p.kind === 'year' ? !!p.next : p.id < periods.l
  *  Without a "normaal" there is nothing to be left of: cumulative spending as it is. */
 function leftPace(pace) {
   if (!pace) return null;
+  // a past month: the chart under "Over"/"Tekort" is that same number, day by day
+  if (pace.result) return { ...pace, actual: pace.result, typical: [], left: false, result: true };
   if (!pace.typical?.length) return { ...pace, left: false };
   const budget = pace.typical.at(-1) || 0;
   const left = (v) => budget - v;
@@ -282,9 +284,11 @@ function Hero({ o, canPrev, canNext, setPeriod, desk = false }) {
   const p = o.period;
   const pace = leftPace(o.pace);
   const status = p.is_current ? paceStatus(o.pace) : null;
-  const paceTitle = pace?.left ? 'Dagelijkse uitgaven – nog over' : 'Dagelijkse uitgaven';
-  const actualLabel = pace?.left ? 'Nog over' : 'Uitgegeven';
-  const paceLabel = !pace ? '' : pace.left
+  const paceTitle = pace?.result ? 'Over of tekort' : pace?.left ? 'Dagelijkse uitgaven – nog over' : 'Dagelijkse uitgaven';
+  const actualLabel = pace?.result ? 'Over' : pace?.left ? 'Nog over' : 'Uitgegeven';
+  const paceLabel = !pace ? '' : pace.result
+    ? `Over of tekort in ${monthLabel(p.id)}, dag voor dag: ${money(pace.actual.at(-1) || 0, { whole: true, negative: true })} aan het eind, laagste punt ${money(Math.min(0, ...pace.actual), { whole: true, negative: true })}`
+    : pace.left
     ? `Dagelijkse uitgaven, nog over van een normale maand ${monthLabel(p.id)}: ${money(pace.actual.at(-1) || 0, { whole: true, negative: true })} ${p.is_current ? 'nu' : 'aan het eind'}, normaal ${euros(pace.typical[pace.actual.length - 1] || 0)}`
     : `Dagelijkse uitgaven ${monthLabel(p.id)}: ${euros(pace.actual.at(-1) || 0)} uitgegeven`;
 

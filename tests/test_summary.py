@@ -227,3 +227,22 @@ def test_late_debit_counts_in_previous_month(client, book):
     assert spent("2026-03") == mar - 80000
     client.patch(f"/api/transactions/{late}", json={"book_date": None})
     assert spent("2026-03") == mar
+
+
+def test_past_month_chart_ends_at_its_result(client, book, today):
+    """A big bill early in the month and holiday pay later: the chart under "Over" dips below
+    zero and comes back to exactly the number above it."""
+    today("2026-12-05")
+    chk = book.account("Betaal", "checking")
+    for m in ("09", "10", "11"):
+        book.tx(chk, f"2026-{m}-01", 300000, "salaris", "Werkgever")
+        book.tx(chk, f"2026-{m}-02", -120000, "wonen", "Huur")
+        book.tx(chk, f"2026-{m}-10", -60000, "boodschappen", "Jumbo", method="card")
+    book.tx(chk, "2026-11-05", -350000, "huis-tuin", "Loodgieter")
+    book.tx(chk, "2026-11-20", 310000, "salaris", "Werkgever", description="Vakantiegeld")
+    book.commit()
+    ov = client.get("/api/overview?period=2026-11").json()
+    curve = ov["pace"]["result"]
+    assert curve[-1] == ov["result_cents"] == 300000 + 310000 - 120000 - 60000 - 350000
+    assert min(curve) == 300000 - 120000 - 60000 - 350000 < 0
+    assert client.get("/api/overview").json()["pace"]["result"] is None      # current month: unchanged

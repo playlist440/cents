@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.1 — 2026-12-05
+
+- Overzicht van een afgelopen maand: de grafiek onder "Over" of "Tekort" toont nu datzelfde getal dag voor dag (inkomen min vaste lasten min dagelijkse uitgaven). Een grote rekening zakt zichtbaar onder nul, extra inkomen zoals vakantiegeld trekt hem weer omhoog, en de lijn eindigt precies op het grote getal. De lopende maand blijft de dagelijkse uitgaven tegen normaal tonen.
+
 ## 1.7.0 — 2026-12-05
 
 Potjes

@@ -52,6 +52,7 @@ class Flows:
     income_by_cat: dict[int, int] = field(default_factory=dict)
     saved_by_cat: dict[int, int] = field(default_factory=dict)
     daily_by_day: list[int] = field(default_factory=list)
+    result_by_day: list[int] = field(default_factory=list)     # income − fixed − daily, per day
     rows: list[dict] = field(default_factory=list)
     real: int = 0                                              # rows that are no spread part
     spread_fixed: int = 0                                      # parts of spread costs / waardeverlies
@@ -64,6 +65,14 @@ class Flows:
     def daily_cumulative(self, days: int | None = None) -> list[int]:
         out, total = [], 0
         for value in self.daily_by_day[:days if days is not None else len(self.daily_by_day)]:
+            total += value
+            out.append(total)
+        return out
+
+    def result_cumulative(self, days: int | None = None) -> list[int]:
+        """Over of tekort through the period, day by day: ends at income − fixed − daily."""
+        out, total = [], 0
+        for value in self.result_by_day[:days if days is not None else len(self.result_by_day)]:
             total += value
             out.append(total)
         return out
@@ -108,7 +117,7 @@ class Ledger:
         found = self.flows.get(p.id)
         if found is not None:
             return found
-        return Flows(p, daily_by_day=[0] * p.days_total)
+        return Flows(p, daily_by_day=[0] * p.days_total, result_by_day=[0] * p.days_total)
 
     def first_complete(self) -> Period | None:
         """The first period fully covered by data (a quiet first week is allowed)."""
@@ -317,7 +326,7 @@ def build(conn: sqlite3.Connection) -> Ledger:
         b = r["bucket"]
         f = flows.get(p.id)
         if f is None:
-            f = flows[p.id] = Flows(p, daily_by_day=[0] * p.days_total)
+            f = flows[p.id] = Flows(p, daily_by_day=[0] * p.days_total, result_by_day=[0] * p.days_total)
         grp, cat, value = b
         f.rows.append(r)
         part = r.get("part")
@@ -329,18 +338,21 @@ def build(conn: sqlite3.Connection) -> Ledger:
             elif grp == DAILY:
                 f.spread_daily += value
         f.counts[cat] = f.counts.get(cat, 0) + 1
+        day = (date.fromisoformat(r["date"]) - p.start).days
         if grp == INCOME:
             f.income += value
             f.income_by_cat[cat] = f.income_by_cat.get(cat, 0) + value
+            f.result_by_day[day] += value
         elif grp == SAVING:
             f.saved += value
             f.saved_by_cat[cat] = f.saved_by_cat.get(cat, 0) + value
         else:
+            f.result_by_day[day] -= value
             if grp == FIXED:
                 f.fixed += value
             else:
                 f.daily += value
-                f.daily_by_day[(date.fromisoformat(r["date"]) - p.start).days] += value
+                f.daily_by_day[day] += value
             f.spent[cat] = f.spent.get(cat, 0) + value
         if r.get("repaid"):
             f.saved += r["repaid"]

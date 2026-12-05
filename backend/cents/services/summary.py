@@ -133,7 +133,9 @@ def build_overview(conn: sqlite3.Connection, lg: Ledger, p: Period) -> dict:
     if not is_future and (f.rows or history):
         pace = {"days": [(p.start + timedelta(days=i)).isoformat() for i in range(p.days_total)],
                 "actual": f.daily_cumulative(seen),
-                "typical": typical_cumulative(lg, history, p.days_total)}
+                "typical": typical_cumulative(lg, history, p.days_total),
+                # a past month: Over of tekort day by day, ending at result_cents (the hero)
+                "result": None if is_current else f.result_cumulative(seen)}
 
     cats = []
     for cid, cat in lg.categories.items():

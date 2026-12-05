@@ -1,3 +1,3 @@
 """Cents: a calm household-finance app for one Dutch family."""
 
-VERSION = "1.7.0"
+VERSION = "1.7.1"

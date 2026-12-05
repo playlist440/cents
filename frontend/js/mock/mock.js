@@ -9,7 +9,7 @@
 import { generate } from './data.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.7.0-mock';
+const VERSION = '1.7.1-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -288,7 +288,7 @@ function flows(pid) {
   return cached('flows:' + pid, () => {
     const { from, to } = periodBounds(pid);
     const splits = allSplits();
-    const res = { income: 0, fixed: 0, daily: 0, saved: 0, repaid: 0, card: 0, spreadFixed: 0, spreadDaily: 0, cats: new Map(), incomeCats: new Map(), dailyByDay: new Map(), repaidCats: new Map() };
+    const res = { income: 0, fixed: 0, daily: 0, saved: 0, repaid: 0, card: 0, spreadFixed: 0, spreadDaily: 0, cats: new Map(), incomeCats: new Map(), dailyByDay: new Map(), resultByDay: new Map(), repaidCats: new Map() };
     const unexplained = settlementUnexplained().map;
     const ccCat = catByKey('creditcard');
     const addCat = (map, id, cents) => {
@@ -296,7 +296,10 @@ function flows(pid) {
       e.cents += cents; e.count += 1; map.set(id, e);
     };
     const links = possessionLinks();
+    // income − fixed − daily per day (services/ledger.py result_by_day)
+    const res_ = (date, cents) => res.resultByDay.set(date, (res.resultByDay.get(date) || 0) + cents);
     for (const p of periodParts(pid)) {
+      res_(p.date, -p.cents);
       const c = catById(p.category_id);
       if (c.grp === 'fixed') { res.fixed += p.cents; res.spreadFixed += p.cents; } else { res.daily += p.cents; res.spreadDaily += p.cents; res.dailyByDay.set(p.date, (res.dailyByDay.get(p.date) || 0) + p.cents); }
       addCat(res.cats, c.id, p.cents);
@@ -308,7 +311,7 @@ function flows(pid) {
       if (acc && (acc.type === 'savings' || acc.type === 'investment') && !acc.hidden && t.method === 'interest' && t.amount_cents > 0) {
         const c = catById(t.category_id);
         const ic = c?.grp === 'income' ? c : catByKey('inkomen-overig');
-        res.income += t.amount_cents; addCat(res.incomeCats, ic.id, t.amount_cents);
+        res.income += t.amount_cents; addCat(res.incomeCats, ic.id, t.amount_cents); res_(t.date, t.amount_cents);
         continue;
       }
       if (!isCashflow(t)) continue;
@@ -316,24 +319,24 @@ function flows(pid) {
       const amt = t.amount_cents;
       if (t.kind === 'settlement') {
         const u = unexplained.get(t.id) || 0;
-        if (u > 0) { res.daily += u; res.card += u; addCat(res.cats, ccCat.id, u); res.dailyByDay.set(t.date, (res.dailyByDay.get(t.date) || 0) + u); }
+        if (u > 0) { res_(t.date, -u); res.daily += u; res.card += u; addCat(res.cats, ccCat.id, u); res.dailyByDay.set(t.date, (res.dailyByDay.get(t.date) || 0) + u); }
         continue;
       }
       const c = catById(t.category_id) || catByKey('unsorted');
       if (c.grp === 'internal') continue;
       // unsorted money in lowers daily spending (a tikkie); from € 500 it is income (services/ledger.py)
-      if (c.key === 'unsorted' && amt >= 50000) { res.income += amt; addCat(res.incomeCats, c.id, amt); continue; }
-      if (c.key === 'unsorted' && amt > 0) { res.daily -= amt; addCat(res.cats, c.id, -amt); res.dailyByDay.set(t.date, (res.dailyByDay.get(t.date) || 0) - amt); continue; }
-      if (c.grp === 'income') { res.income += amt; addCat(res.incomeCats, c.id, amt); }
+      if (c.key === 'unsorted' && amt >= 50000) { res_(t.date, amt); res.income += amt; addCat(res.incomeCats, c.id, amt); continue; }
+      if (c.key === 'unsorted' && amt > 0) { res_(t.date, amt); res.daily -= amt; addCat(res.cats, c.id, -amt); res.dailyByDay.set(t.date, (res.dailyByDay.get(t.date) || 0) - amt); continue; }
+      if (c.grp === 'income') { res.income += amt; addCat(res.incomeCats, c.id, amt); res_(t.date, amt); }
       else if (c.grp === 'fixed') {
         // Mortgage and linked debts (SPEC §7.2, §7.3): the repaid share of the linked payment counts as saved.
         const share = amt < 0 && accById(t.account_id)?.type === 'checking' ? splits.get(t.merchant_key) : 0;
         const rep = share ? Math.round(-amt * share) : 0;
-        res.fixed += -amt - rep; addCat(res.cats, c.id, -amt - rep);
+        res.fixed += -amt - rep; addCat(res.cats, c.id, -amt - rep); res_(t.date, amt + rep);
         if (rep) { res.saved += rep; res.repaid += rep; res.repaidCats.set(c.id, (res.repaidCats.get(c.id) || 0) + rep); }
       }
       else if (c.grp === 'daily') {
-        res.daily -= amt; addCat(res.cats, c.id, -amt);
+        res.daily -= amt; addCat(res.cats, c.id, -amt); res_(t.date, amt);
         res.dailyByDay.set(t.date, (res.dailyByDay.get(t.date) || 0) - amt);
       } else if (c.grp === 'saving') res.saved -= amt;
     }
@@ -349,6 +352,18 @@ function cumulativeDaily(pid, upToIndex = null) {
   const n = upToIndex ?? p.days_total;
   for (let i = 0; i < n; i++) {
     sum += f.dailyByDay.get(addDays(p.from, i)) || 0;
+    out.push(sum);
+  }
+  return out;
+}
+
+function cumulativeResult(pid) {
+  const p = periodObj(pid);
+  const f = flows(pid);
+  const out = [];
+  let sum = 0;
+  for (let i = 0; i < p.days_total; i++) {
+    sum += f.resultByDay.get(addDays(p.from, i)) || 0;
     out.push(sum);
   }
   return out;
@@ -553,6 +568,8 @@ function overview(pid) {
       days: Array.from({ length: p.days_total }, (_, i) => addDays(p.from, i)),
       actual: cumulativeDaily(pid, Math.min(upto, p.days_total)),
       typical,
+      // a past month: Over of tekort day by day, ending at result_cents (services/summary.py)
+      result: p.is_current ? null : cumulativeResult(pid),
     };
   }
 
