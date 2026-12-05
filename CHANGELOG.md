@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.1 — 2026-12-05
+
+- Nog te besteden: wat je uitgeeft in een bakje dat aan een potje gekoppeld is (zoals Boodschappen aan het boodschappenpotje), betaal je uit dat potje. Die uitgaven tellen niet meer mee als normale dagelijkse uitgaven van de betaalrekening, en het geld dat daarvoor van de spaarrekening terugkomt ook niet. Alleen het bakje bepaalt dit: overboekingen worden nooit aan een potje gekoppeld.
+- Brandstof blijft een uitgave van de betaalrekening, ook als Auto & vervoer aan een autopotje hangt.
+- In de opbouw heet de regel dan "Dagelijks, buiten potjes".
+
 ## 1.6.0 — 2026-12-05
 
 Potjes

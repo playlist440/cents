@@ -9,7 +9,7 @@
 import { generate } from './data.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.6.0-mock';
+const VERSION = '1.6.1-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -723,7 +723,10 @@ function outlook() {
   const due = (from, to, groups, dir = 'out') => rec.filter((it) => it.direction === dir && !it.own_account && groups.includes(grp(it)))
     .flatMap((it) => occurrences(it, from, to).map((d) => [it, d]));
   // sparen min opnemen (services/outlook.py _own_moves): own-account transfers, both ways
-  const ownMoves = (from, to) => rec.filter((it) => it.own_account).flatMap((it) => occurrences(it, from, to).map((d) => [it, d]));
+  // bakjes linked to a potje are paid from it: their spending and the money coming back from
+  // savings are both left out (services/outlook.py pot_categories)
+  const potCats = new Set(goalsData().goals.filter((g) => g.category_id && catById(g.category_id)?.grp === 'daily').map((g) => g.category_id));
+  const ownMoves = (from, to) => rec.filter((it) => it.own_account && !(potCats.size && it.amount_cents > 0)).flatMap((it) => occurrences(it, from, to).map((d) => [it, d]));
   const accs = db.accounts.filter((x) => !x.hidden && (x.type === 'checking' || x.type === 'savings'))
     .map((x) => ({ ...x, ...accountBalance(x) })).filter((x) => x.balance_cents != null);
   const hist = previousComplete(currentPeriod(), 12);
@@ -733,7 +736,8 @@ function outlook() {
     .sort((x, y) => db.transactions.filter((t) => t.account_id === y.id).length - db.transactions.filter((t) => t.account_id === x.id).length)[0];
   // typical daily spending per day: median per-day rate of the last six complete periods,
   // without credit-card settlement lumps (estimated separately)
-  const rates = hist.slice(0, 6).map((x) => (flows(x).daily - flows(x).spreadDaily - flows(x).card) / periodObj(x).days_total);
+  const fromPots = (f) => [...potCats].reduce((s, c) => s + Math.max(0, f.cats.get(c)?.cents || 0), 0);
+  const rates = hist.slice(0, 6).map((x) => Math.max(0, flows(x).daily - flows(x).spreadDaily - flows(x).card - fromPots(flows(x))) / periodObj(x).days_total);
   const rate = rates.length ? median(rates) : 0;
   const gd = goalsData();
   const goals = gd.goals;
@@ -800,7 +804,7 @@ function outlook() {
     free = {
       total_cents: total, balances_cents: balances, fixed_until_payday_cents: fixed, fixed_overdue_cents: overdueCents, fixed_overdue: overdue,
       saving_until_payday_cents: toSavings, income_until_payday_cents: incomeCents, income_until_payday: incoming, credit_cents: credit, start,
-      card_settlement: card, daily_until_payday_cents: daily, daily_rate_cents: Math.round(rate), daily_days: days, floor_cents: a.checking_floor_cents.cents,
+      card_settlement: card, daily_until_payday_cents: daily, daily_rate_cents: Math.round(rate), daily_days: days, daily_without_pots: potCats.size > 0, floor_cents: a.checking_floor_cents.cents,
       days_left: Math.max(0, daysLeft), per_day_cents: daysLeft > 0 ? Math.trunc(total / daysLeft) : null,
       day_budget_cents: daysLeft > 0 ? Math.max(0, Math.round(rate + total / daysLeft)) : null,
       payday: pay, payday_source: source, salary_pending: pay <= db.today, as_of, stale: stale(as_of),

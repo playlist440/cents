@@ -517,3 +517,46 @@ def test_no_dip_keeps_the_end_total(client, book):
     household(book)
     f = overview(client)["free"]
     assert f["total_cents"] == f["end_cents"] and f["low_date"] is None
+
+
+def test_bakje_paid_from_a_potje_is_not_checking_spending(client, book):
+    """Groceries paid from the boodschappen potje: a monthly deposit to savings, money back
+    every week. With the potje linked to the bakje, neither the grocery spending nor the money
+    coming back counts in Nog te besteden; the deposit still does. No transfer is matched to a
+    potje: only the bakje decides."""
+    chk, sav = household(book)
+    for m in MONTHS:
+        book.tx(chk, f"{m}-02", -40000, "sparen", "Spaar", kind="transfer", to=sav, method="internal")
+        book.tx(sav, f"{m}-02", 40000, "intern", "Betaal", kind="transfer", to=chk, method="internal")
+    from datetime import date as _d, timedelta as _td
+    day = _d(2025, 10, 3)
+    while day <= _d(2026, 3, 13):                          # every Friday: money back for groceries
+        book.tx(chk, day.isoformat(), 10000, "sparen", "Boodschappenpotje", kind="transfer", to=sav, method="transfer")
+        book.tx(sav, day.isoformat(), -10000, "sparen", "Betaal", kind="transfer", to=chk, method="transfer")
+        day += _td(days=7)
+    book.commit()
+    before = overview(client)["free"]
+    boodschappen = next(c["id"] for c in client.get("/api/categories").json() if c["key"] == "boodschappen")
+    r = client.post("/api/goals", json={"name": "Boodschappen", "kind": "pass", "category_id": boodschappen,
+                                        "monthly_cents": 40000})
+    assert r.status_code in (200, 201), r.text
+    f = overview(client)["free"]
+    assert f["daily_without_pots"] is True and before["daily_without_pots"] is False
+    assert f["daily_rate_cents"] == 0                     # groceries were all daily spending here
+    assert f["daily_until_payday_cents"] == 0
+    # the weekly money back (20 March) no longer counts; the deposit (2nd) was before the window
+    assert before["saving_until_payday_cents"] == -10000
+    assert f["saving_until_payday_cents"] == 0
+
+
+def test_fuel_stays_checking_spending_with_an_auto_potje(client, book):
+    """An auto potje linked to Auto & vervoer pays maintenance; fuel stays daily spending."""
+    chk, _ = household(book, groceries=-1000)
+    for m in MONTHS:
+        tid = book.tx(chk, f"{m}-12", -31000, "vervoer", "Shell", method="card")
+        book.conn.execute("UPDATE transactions SET mcc = '5541' WHERE id = ?", (tid,))
+    book.commit()
+    vervoer = next(c["id"] for c in client.get("/api/categories").json() if c["key"] == "vervoer")
+    before = overview(client)["free"]["daily_rate_cents"]
+    client.post("/api/goals", json={"name": "Auto", "kind": "season", "category_id": vervoer, "target_cents": 60000})
+    assert overview(client)["free"]["daily_rate_cents"] == before

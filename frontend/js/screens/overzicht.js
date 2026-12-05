@@ -177,7 +177,7 @@ function FreeBreakdown({ f }) {
     f.saving_until_payday_cents < 0 && ['Opnemen min sparen', -f.saving_until_payday_cents],
     f.credit_cents > 0 && ['Creditcard', -f.credit_cents],
     card && ['Creditcard-afrekening', -card.cents, shortDate(card.date)],
-    ['Dagelijkse uitgaven', -f.daily_until_payday_cents, `${f.daily_days} × ${money(f.daily_rate_cents)}`],
+    [f.daily_without_pots ? 'Dagelijks, buiten potjes' : 'Dagelijkse uitgaven', -f.daily_until_payday_cents, `${f.daily_days} × ${money(f.daily_rate_cents)}`],
     // lower on an earlier day (other income comes in later): that low point is what counts
     f.low_date && Math.abs(f.total_cents + floor - f.end_cents) >= 100 && [`Krapste dag ${shortDate(f.low_date)}`, f.total_cents + floor - f.end_cents],
     floor > 0 && ['Ondergrens', -floor],

@@ -37,6 +37,7 @@ from .. import db
 from . import assumptions as assumptions_mod
 from . import goals as goals_mod
 from . import networth, periods, recurring
+from . import ledger as ledger_mod
 from .ledger import DAILY, FIXED, INCOME, SAVING, Ledger
 
 STALE_DAYS = 5
@@ -142,11 +143,24 @@ def _spend_items(lg: Ledger, items: list[dict], start: date, end: date,
     return out
 
 
-def _own_moves(items: list[dict], start: date, end: date) -> list[tuple[dict, date]]:
+def _own_moves(items: list[dict], start: date, end: date,
+               pots: frozenset[int] = frozenset()) -> list[tuple[dict, date]]:
     """Transfers to and from your own accounts (potjes, terugstorten), both ways: together they
-    are "sparen min opnemen", never income or a fixed cost."""
+    are "sparen min opnemen", never income or a fixed cost. With bakjes linked to potjes
+    (`pots`) money coming back from savings is left out: it pays for those bakjes, which are
+    left out of the daily rate as well (pot_categories)."""
     return [(i, d) for i in items if i.get("own_account") and not i.get("via_card")
+            and not (pots and i["amount_cents"] > 0)
             for d in recurring.occurrences(i, start, end)]
+
+
+def pot_categories(conn: sqlite3.Connection) -> frozenset[int]:
+    """Bakjes linked to a potje: what is spent there is paid from that potje (money moved back
+    from the savings account), not from the checking budget. Only the bakje decides: transfers
+    between checking and savings are never matched to a potje."""
+    cats = ledger_mod.get(conn).categories
+    return frozenset(g["category_id"] for g in goals_mod.overview(conn)["goals"]
+                     if g.get("category_id") and cats.get(g["category_id"], {}).get("grp") == DAILY)
 
 
 def monthly_fixed(lg: Ledger, items: list[dict]) -> float:
@@ -226,13 +240,18 @@ def _card_lump(r: dict) -> int:
     return b[2] if b and b[0] == DAILY and r["category_key"] == "creditcard" else 0
 
 
-def daily_rate(lg: Ledger) -> float:
+def daily_rate(lg: Ledger, skip: frozenset[int] = frozenset(),
+               keep: frozenset[int] | set[int] = frozenset()) -> float:
     """Typical daily spending per day (cents): the median of the per-day rate of the last six
-    complete periods, without credit-card settlement lumps (estimated separately)."""
+    complete periods, without credit-card settlement lumps (estimated separately) and without
+    the bakjes in `skip` (paid from a potje, see pot_categories) except the payments in `keep`
+    (fuel: paid from the checking account, also when the bakje has an auto potje)."""
     rates = []
     for p in lg.complete_before(lg.current(), TYPICAL_MONTHS):
         f = lg.flows_for(p)
-        rates.append((f.daily - f.spread_daily - sum(_card_lump(r) for r in f.rows)) / p.days_total)
+        from_pots = sum(max(0, goals_mod.spent_in(lg, c, p, keep)) for c in skip)
+        rates.append(max(0, f.daily - f.spread_daily - sum(_card_lump(r) for r in f.rows) - from_pots)
+                     / p.days_total)
     return float(statistics.median(rates)) if rates else 0.0
 
 
@@ -308,7 +327,7 @@ def due_until_payday(conn: sqlite3.Connection, lg: Ledger, items: list[dict]) ->
              for i, d in sorted(_spend_items(lg, items, start, pay, (FIXED,)), key=lambda x: (x[1], x[0]["name"]))]
     overdue = overdue_fixed(lg, items, start)
     to_savings = -sum(i["amount_cents"] for i, _ in _spend_items(lg, items, start, pay, (SAVING,))
-                      + _own_moves(items, start, pay))
+                      + _own_moves(items, start, pay, pot_categories(conn)))
     return {"start": start, "payday": pay, "payday_source": source, "as_of": as_of,
             "fixed": fixed, "fixed_cents": sum(x["cents"] for x in fixed),
             "overdue": overdue, "overdue_cents": sum(x["cents"] for x in overdue),
@@ -352,7 +371,8 @@ def free(conn: sqlite3.Connection, lg: Ledger, items: list[dict], buf: dict | No
                 if (not main or i["key"] != main["key"]) and not recurring.is_extra_income(lg, i)]
     income_cents = sum(x["cents"] for x in incoming)
     card = expected_settlement(lg, start - timedelta(days=1), pay)
-    rate = daily_rate(lg)
+    pots = pot_categories(conn)
+    rate = daily_rate(lg, pots, goals_mod.fuel_ids(conn) if pots else frozenset())
     days = max(0, (pay - daily_start(start, lg.today)).days)
     daily = int(round(rate * days))
     total = (balances + income_cents - fixed - overdue_cents - to_savings - credit
@@ -386,7 +406,7 @@ def free(conn: sqlite3.Connection, lg: Ledger, items: list[dict], buf: dict | No
             "income_until_payday_cents": income_cents, "income_until_payday": incoming,
             "credit_cents": credit, "card_settlement": card,
             "daily_until_payday_cents": daily,
-            "daily_rate_cents": int(round(rate)), "daily_days": days,
+            "daily_rate_cents": int(round(rate)), "daily_days": days, "daily_without_pots": bool(pots),
             "floor_cents": assumptions_mod.get(conn)["checking_floor_cents"]["cents"],
             "start": start.isoformat(),
             "days_left": max(0, days_left),
@@ -458,7 +478,7 @@ def _projection(conn: sqlite3.Connection, lg: Ledger, items: list[dict], pay: da
              + [m for m in _spend_items(lg, items, start, pay, (INCOME,), direction="in")
                 if (not (salary := salary_item(lg, items)) or m[0]["key"] != salary["key"])
                 and not recurring.is_extra_income(lg, m[0])]
-             + _own_moves(items, start, pay))
+             + _own_moves(items, start, pay, pot_categories(conn)))
     for i, d in moves:
         due[d] = due.get(d, 0) + i["amount_cents"]
     if f:
@@ -467,7 +487,8 @@ def _projection(conn: sqlite3.Connection, lg: Ledger, items: list[dict], pay: da
         card_day = date.fromisoformat(card["date"]) if card else pay - timedelta(days=1)
         card_day = min(max(card_day, start), pay - timedelta(days=1))
         due[card_day] = due.get(card_day, 0) - f["credit_cents"] - (card["cents"] if card else 0)
-    per_day = daily_rate(lg)
+    pots = pot_categories(conn)
+    per_day = daily_rate(lg, pots, goals_mod.fuel_ids(conn) if pots else frozenset())
     balance, low, low_day = float(acc["balance_cents"]), None, None
     day = daily_start(start, lg.today)
     while day < pay:
