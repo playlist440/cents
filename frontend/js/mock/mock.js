@@ -10,7 +10,7 @@ import { generate } from './data.js';
 import { mortgagePlan } from './mortgage-plan.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.11.1-mock';
+const VERSION = '1.12.0-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -897,16 +897,17 @@ function outlook() {
   return { free, tempo, buffer, checking_warning, health: h };
 }
 
-/** Voorkom een tekort (services/outlook.py prevent): spend less until the low point, the easy
- *  bakjes first (up to 60 % of their normal), then a little of the necessities (up to 15 %). */
-const PREVENT_TIERS = [[['uit-eten', 'winkelen', 'kleding', 'vrije-tijd', 'overig', 'cadeaus', 'huis-tuin', 'contant', 'betaalverzoeken'], 0.6],
-  [['boodschappen', 'verzorging', 'vervoer', 'kinderen', 'huisdieren'], 0.15]];
+/** Voorkom een tekort (services/outlook.py prevent): spend less until the low point, in steps
+ *  from easy to hard (easy bakjes to 60 %, necessities to 15 %, easy to 100 %, necessities to 50 %). */
+const PREVENT_EASY = ['uit-eten', 'winkelen', 'kleding', 'vrije-tijd', 'overig', 'cadeaus', 'huis-tuin', 'contant', 'betaalverzoeken'];
+const PREVENT_BASIC = ['boodschappen', 'verzorging', 'vervoer', 'kinderen', 'huisdieren'];
+const PREVENT_STEPS = [[PREVENT_EASY, 0, 0.6], [PREVENT_BASIC, 0, 0.15], [PREVENT_EASY, 0.6, 1], [PREVENT_BASIC, 0.15, 0.5]];
 function preventAdvice(f, periods, skip) {
   if (!f || f.total_cents >= 0 || !f.low_date) return null;
   const days = daysBetween(db.today, f.low_date) + 1;
   if (days <= 0) return null;
   const short = -f.total_cents;
-  const keys = PREVENT_TIERS.flatMap(([k]) => k);
+  const keys = [...PREVENT_EASY, ...PREVENT_BASIC];
   const expected = new Map();
   for (const c of db.categories) {
     if (c.grp !== 'daily' || skip.has(c.id) || !keys.includes(c.key)) continue;
@@ -915,23 +916,30 @@ function preventAdvice(f, periods, skip) {
   }
   const cuts = new Map();
   let left = short;
-  for (const [ks, share] of PREVENT_TIERS) {
+  let stepUsed = 0;
+  PREVENT_STEPS.forEach(([ks, lo, hi], n) => {
+    if (left <= 0) return;
     const tier = [...expected].filter(([id]) => ks.includes(catById(id).key));
-    const room = tier.reduce((t, [, e]) => t + e * share, 0);
-    if (left <= 0 || room <= 0) continue;
+    const room = tier.reduce((t, [, e]) => t + e * (hi - lo), 0);
+    if (room <= 0) return;
     const part = Math.min(1, left / room);
-    for (const [id, e] of tier) cuts.set(id, e * share * part);
+    for (const [id, e] of tier) cuts.set(id, (cuts.get(id) || 0) + e * (hi - lo) * part);
     left -= Math.min(left, room);
-  }
+    stepUsed = n + 1;
+  });
   const step = (c) => { const st = c >= 2000 ? 500 : 100; return Math.ceil(c / st) * st; };
   const out = [...cuts].sort((x, y) => y[1] - x[1]).map(([id, c]) => {
     const cat = catById(id);
+    const basic = PREVENT_BASIC.includes(cat.key);
     const normal = Math.round(expected.get(id));
-    const cut = Math.min(step(c), Math.trunc(expected.get(id)));
-    return { category_id: id, name: cat.name, emoji: cat.emoji, color: cat.color, normal_cents: normal, cut_cents: cut, budget_cents: Math.max(0, normal - cut) };
+    const cut = Math.min(step(c), Math.trunc(expected.get(id) * (basic ? 0.5 : 1)));
+    const budget = Math.max(0, normal - cut);
+    return { category_id: id, name: cat.name, emoji: cat.emoji, color: cat.color, basic, normal_cents: normal, cut_cents: cut, budget_cents: budget,
+      share: normal ? Math.round((cut / normal) * 1000) / 1000 : null, week_budget_cents: days >= 7 ? Math.round((budget / days) * 7) : null };
   }).filter((x) => x.cut_cents >= 100);
   const total = out.reduce((t, x) => t + x.cut_cents, 0);
-  return { date: f.low_date, days, short_cents: short, cuts: out, cut_cents: total, covered: total >= short,
+  return { date: f.low_date, days, short_cents: short, cuts: out, cut_cents: total, covered: total >= short, rest_cents: Math.max(0, short - total),
+    step: stepUsed, normal_cents: [...expected.values()].reduce((t, e) => t + Math.round(e), 0), floor_cents: f.floor_cents || 0,
     day_budget_cents: f.day_budget_cents ?? null, normal_day_cents: f.daily_rate_cents };
 }
 

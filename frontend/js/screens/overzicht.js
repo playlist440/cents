@@ -26,7 +26,7 @@ import { StackedCapsule } from '../charts/StackedCapsule.js';
 import { RankedBars } from '../charts/RankedBars.js';
 import { colorVar } from '../colors.js';
 import { openAddMenu, openImport, openLink } from '../shell/actions.js';
-import { openMenu, openContextMenu, openPopover } from '../components/Menu.js';
+import { openMenu, openContextMenu, openPopover, closeMenu } from '../components/Menu.js';
 import { toast } from '../components/Toast.js';
 import { invalidate } from '../store.js';
 import { commitLater, usePending } from './_kit.js';
@@ -285,7 +285,10 @@ function CheckingWarning({ o, desk = false }) {
     cuts.length ? `Geef tot dan minder uit aan ${cuts.map((c) => `${c.name}: ${euros(c.cut_cents)} minder, hooguit ${euros(c.budget_cents)}`).join('; ')}.` : '',
     transfer ? `Of zet ${euros(transfer)} over van de spaarrekening.` : (!cuts.length && !w.suggest_cents ? 'Er staat niet genoeg op de spaarrekening om het aan te vullen.' : ''),
   ].filter(Boolean).join(' ');
-  return html`<div class=${'chk-warn card' + (desk ? ' dk-card' : '') + (cuts.length ? ' has-cuts' : '')} role="status" aria-label=${label}>
+  const Tag = cuts.length ? 'button' : 'div';
+  return html`<${Tag} class=${'chk-warn card' + (desk ? ' dk-card' : '') + (cuts.length ? ' has-cuts is-button' : '')}
+      role=${cuts.length ? null : 'status'} aria-label=${cuts.length ? `${label} Toon details` : label} aria-haspopup=${cuts.length ? 'dialog' : null}
+      onClick=${cuts.length ? (e) => openPopover(e.currentTarget, () => html`<${PreventDetail} p=${pv} w=${w} transfer=${transfer} />`, { width: 340, label: 'Minder uitgeven' }) : null}>
     <span class="chk-warn-icon" aria-hidden="true"><${Icon} name="warning" size=${18} stroke=${2.1} /></span>
     <span class="chk-warn-text" aria-hidden="true">
       <span class="chk-warn-title">${!cuts.length ? 'Betaalrekening' : pv.covered ? `Zo kom je zonder tekort tot ${shortDate(w.date)}` : `Minder uitgeven tot ${shortDate(w.date)} scheelt ${euros(pv.cut_cents)}`}</span>
@@ -298,6 +301,37 @@ function CheckingWarning({ o, desk = false }) {
         : html`<span class="chk-warn-sub num">Tekort op ${shortDate(w.date)} · <b class="c-warn">${euros(short)}</b></span>`}
     </span>
     ${transfer && html`<span class="mini-chip tone-warn chk-warn-chip num" aria-hidden="true">${euros(transfer)} overzetten</span>`}
+    ${cuts.length > 0 && html`<span class="chk-warn-chev" aria-hidden="true"><${Icon} name="chevron-right" size=${14} stroke=${2.6} /></span>`}
+  </${Tag}>`;
+}
+
+/** The popup behind the card: per bakje normal → at most, per week, and how it adds up. */
+function PreventDetail({ p, w, transfer }) {
+  const dayBudget = p.covered && p.day_budget_cents != null ? p.day_budget_cents : null;
+  const go = (id) => { closeMenu(); navigate(`/overzicht/bakje/${id}`); };
+  return html`<div class="free-pop prevent-pop">
+    <div class="prevent-head">
+      <div class="prevent-title">Minder uitgeven tot ${shortDate(p.date)}</div>
+      <div class="prevent-sub num">nog ${p.days} ${p.days === 1 ? 'dag' : 'dagen'} · normaal ${euros(p.normal_cents)} aan deze bakjes</div>
+    </div>
+    <ul class="prevent-list">
+      ${p.cuts.map((c) => html`<li key=${c.category_id}><button class="prevent-row" onClick=${() => go(c.category_id)}>
+        <span class="prevent-name">${c.emoji && html`<span class="chk-cut-emoji">${c.emoji}</span>`}${c.name}</span>
+        <span class="prevent-cut num c-warn">−${euros(c.cut_cents)}</span>
+        <span class="prevent-detail num">${c.budget_cents >= 100
+          ? `normaal ${euros(c.normal_cents)} → max ${euros(c.budget_cents)}${c.week_budget_cents != null ? ` · ${euros(c.week_budget_cents)} per week` : ''}`
+          : `normaal ${euros(c.normal_cents)} → even niets`}</span>
+        <span class="prevent-bar" aria-hidden="true"><i style=${{ width: `${Math.min(100, (c.share || 0) * 100)}%` }}></i></span>
+      </button></li>`)}
+    </ul>
+    <dl class="free-rows">
+      <div class="free-row"><dt>Minder uitgeven</dt><dd class="num">${euros(p.cut_cents)}</dd></div>
+      ${p.rest_cents > 0 && html`<div class="free-row"><dt>Bijvullen van spaarrekening</dt><dd class="num">${euros(transfer || p.rest_cents)}</dd></div>`}
+      <div class="free-row is-total"><dt>Tekort voorkomen</dt><dd class="num">${euros(p.short_cents)}</dd></div>
+    </dl>
+    ${dayBudget != null && html`<p class="prevent-note num">Samen hooguit ${euros(dayBudget)} per dag aan dagelijkse uitgaven (normaal ${euros(p.normal_day_cents)}).</p>`}
+    <p class="prevent-note">${p.floor_cents > 0 ? `Met je ondergrens van ${euros(p.floor_cents)}. ` : ''}Wat al is uitgegeven telt niet mee; ${p.rest_cents > 0 ? 'ook met veel minder uitgeven is het niet helemaal te halen.' : 'eerst wat makkelijk kan, boodschappen en vervoer zo min mogelijk.'}</p>
+    <button class="dk-link free-link" onClick=${() => { closeMenu(); navigate('/instellingen/aannames'); }}>Ondergrens aanpassen</button>
   </div>`;
 }
 

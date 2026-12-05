@@ -582,11 +582,18 @@ def test_prevent_shortfall_cuts_easy_bakjes_first(client, book):
     assert [c["name"] for c in p["cuts"]] == ["Uit eten & bezorgen"] and p["covered"]
     assert p["cuts"][0]["cut_cents"] >= p["short_cents"]
     assert p["cuts"][0]["normal_cents"] == round(1000 * days)          # 310 per 31 days
-    # a larger one: eating out up to 60 %, then groceries
+    # a larger one: eating out up to 60 %, groceries up to 15 %, then further, until covered
     set_assumption(client, "checking_floor_cents", {"cents": low + 12000})
     p = overview(client)["free"]["prevent"]
-    names = [c["name"] for c in p["cuts"]]
-    assert names[0] == "Uit eten & bezorgen" and "Boodschappen" in names
-    eat = p["cuts"][0]
-    assert eat["cut_cents"] <= round(eat["normal_cents"] * 0.6) + 500
-    assert p["covered"] == (p["cut_cents"] >= p["short_cents"])
+    by = {c["name"]: c for c in p["cuts"]}
+    eat, food = by["Uit eten & bezorgen"], by["Boodschappen"]
+    assert p["covered"] and p["rest_cents"] == 0 and p["step"] >= 2
+    assert eat["share"] >= 0.6 and food["share"] <= 0.5 and food["basic"] and not eat["basic"]
+    # beyond what can be cut (all eating out, half the groceries): the rest from savings
+    set_assumption(client, "checking_floor_cents", {"cents": low + 200000})
+    p = overview(client)["free"]["prevent"]
+    by = {c["name"]: c for c in p["cuts"]}
+    assert not p["covered"] and p["step"] == 4
+    assert by["Uit eten & bezorgen"]["budget_cents"] == 0
+    assert by["Boodschappen"]["cut_cents"] <= by["Boodschappen"]["normal_cents"] // 2
+    assert p["rest_cents"] == p["short_cents"] - p["cut_cents"]

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.0 — 2026-12-05
+
+Minder uitgeven
+- Cents probeert een dreigend tekort nu helemaal op te vangen met minder uitgeven, in stappen van makkelijk naar moeilijk: uit eten, winkelen, kleding en vrije tijd tot 60% minder, daarna boodschappen, verzorging en vervoer tot 15%, daarna de makkelijke bakjes helemaal en de noodzakelijke tot de helft. Alleen wat dan nog overblijft moet van de spaarrekening komen.
+- De kaart is klikbaar. De popup toont per bakje wat je normaal uitgeeft tot die dag, wat je hooguit nog kunt uitgeven en hoeveel per week, met een balk voor hoeveel minder dat is. Daaronder staat hoe het optelt (minder uitgeven, eventueel bijvullen, het tekort) en het maximum per dag. Tik op een bakje om het te openen.
+
 ## 1.11.1 — 2026-12-05
 
 - Beleggingen: het rendement over een periode kon rood zijn terwijl je in de plus stond. Dat gebeurde als er meer gekocht was dan Cents aan overboekingen naar je broker zag, bijvoorbeeld door een storting van vóór je bankexport of herbelegd dividend. Ingelegd is nu nooit minder dan wat je aankopen en kosten nodig hadden (min dividend). Grafiek, rendement en Ingelegd kloppen weer met elkaar.

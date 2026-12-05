@@ -542,13 +542,16 @@ def _limit_to_low_point(lg: Ledger, f: dict, proj: dict | None) -> None:
 
 
 # What to spend less on to keep the checking account above its floor (SPEC 9 "Voorkom een
-# tekort"): what is spent is spent, so only the days until the low point count. Cut first where
-# it is easiest (eating out, shopping, clothes, leisure: up to EASY_SHARE of their normal), then
-# a little from the necessities (groceries, care, transport: up to BASIC_SHARE).
+# tekort"): what is spent is spent, so only the days until the low point count. Cutting back
+# tries to cover the whole shortfall, in steps from easy to hard: eating out, shopping, clothes,
+# leisure up to 60 % of their normal; then a little of the necessities (groceries, care,
+# transport) up to 15 %; then the easy bakjes all the way; then the necessities up to half.
+# Only what even that leaves has to come from savings.
 EASY = ("uit-eten", "winkelen", "kleding", "vrije-tijd", "overig", "cadeaus", "huis-tuin", "contant",
         "betaalverzoeken")
 BASIC = ("boodschappen", "verzorging", "vervoer", "kinderen", "huisdieren")
-EASY_SHARE, BASIC_SHARE = 0.6, 0.15
+CUT_STEPS = ((EASY, 0.0, 0.6), (BASIC, 0.0, 0.15), (EASY, 0.6, 1.0), (BASIC, 0.15, 0.5))
+EASY_SHARE, BASIC_SHARE = 1.0, 0.5           # the most a cut takes of a bakje's normal
 
 
 def _bakje_rates(lg: Ledger, skip: frozenset[int]) -> dict[int, float]:
@@ -581,27 +584,38 @@ def prevent(conn: sqlite3.Connection, lg: Ledger, f: dict) -> dict | None:
     expected = {cid: r * days for cid, r in rates.items()}
     cuts: dict[int, float] = {}
     left = float(short)
-    for keys, share in ((EASY, EASY_SHARE), (BASIC, BASIC_SHARE)):
+    step_used = 0
+    for n, (keys, lo, hi) in enumerate(CUT_STEPS, 1):
         tier = {cid: e for cid, e in expected.items() if lg.categories[cid]["key"] in keys}
-        room = sum(e * share for e in tier.values())
-        if left <= 0 or room <= 0:
+        room = sum(e * (hi - lo) for e in tier.values())
+        if left <= 0:
+            break
+        if room <= 0:
             continue
         part = min(1.0, left / room)
         for cid, e in tier.items():
-            cuts[cid] = e * share * part
+            cuts[cid] = cuts.get(cid, 0.0) + e * (hi - lo) * part
         left -= min(left, room)
+        step_used = n
     out = []
     for cid, c in sorted(cuts.items(), key=lambda x: -x[1]):
-        cut = min(_cut_step(c), int(expected[cid]))
+        share = EASY_SHARE if lg.categories[cid]["key"] in EASY else BASIC_SHARE
+        cut = min(_cut_step(c), int(expected[cid] * share))
         if cut < 100:
             continue
         cat = lg.categories[cid]
         normal = int(round(expected[cid]))
+        budget = max(0, normal - cut)
         out.append({"category_id": cid, "name": cat["name"], "emoji": cat.get("emoji"), "color": cat.get("color"),
-                    "normal_cents": normal, "cut_cents": cut, "budget_cents": max(0, normal - cut)})
+                    "basic": cat["key"] in BASIC, "normal_cents": normal, "cut_cents": cut, "budget_cents": budget,
+                    "share": round(cut / normal, 3) if normal else None,
+                    "week_budget_cents": int(round(budget / days * 7)) if days >= 7 else None})
     total_cut = sum(x["cut_cents"] for x in out)
+    normal_total = sum(int(round(e)) for e in expected.values())
     return {"date": f["low_date"], "days": days, "short_cents": short, "cuts": out,
-            "cut_cents": total_cut, "covered": total_cut >= short,
+            "cut_cents": total_cut, "covered": total_cut >= short, "rest_cents": max(0, short - total_cut),
+            "step": step_used, "normal_cents": normal_total,
+            "floor_cents": f.get("floor_cents") or 0,
             "day_budget_cents": f.get("day_budget_cents"), "normal_day_cents": f.get("daily_rate_cents")}
 
 

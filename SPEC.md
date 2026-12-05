@@ -549,12 +549,14 @@ fly and cached until the next write:
 - **Voorkom een tekort** (`free.prevent`, `services/outlook.py prevent`): with a shortfall at the
   low point, what to spend less on until that day (what is already spent stays spent). Per daily
   bakje its typical spending per day (median of the last six complete periods) × the days until
-  the low point; cut first from eating out, shopping, clothes, leisure and the like (up to 60 %
-  of their normal), then from groceries, care, transport, children and pets (up to 15 %), in
-  proportion within a tier; bakjes paid from a potje stay out. `{date, days, short_cents, cuts:
-  [{category_id, name, emoji, color, normal_cents, cut_cents, budget_cents}], cut_cents, covered,
-  day_budget_cents, normal_day_cents}`. The UI says "Minder uitgeven tot …" when the cuts cover
-  it, else "Bijvullen vóór …" with only the rest to move from savings.
+  the low point; cutting back tries to cover all of it, in steps: eating out, shopping,
+  clothes, leisure and the like up to 60 % of their normal, then groceries, care, transport,
+  children and pets up to 15 %, then the easy ones up to 100 %, then the necessities up to
+  50 %; in proportion within a step; bakjes paid from a potje stay out. `{date, days,
+  short_cents, cuts: [{category_id, name, emoji, color, basic, normal_cents, cut_cents,
+  budget_cents, share, week_budget_cents}], cut_cents, covered, rest_cents, step, normal_cents,
+  floor_cents, day_budget_cents, normal_day_cents}`. The UI says "Minder uitgeven tot …" when the cuts cover
+  it, else "Bijvullen vóór …" with only the rest to move from savings; the card opens a popup per bakje.
 - `pace`: cumulative daily-spending series for this period and the typical series (median of
   the previous up to six complete periods at the same day index). The UI shows it as
   "Dagelijkse uitgaven – nog over" (normal month's total minus spending; may go below zero),
