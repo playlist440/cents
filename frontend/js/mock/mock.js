@@ -9,7 +9,7 @@
 import { generate } from './data.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.6.1-mock';
+const VERSION = '1.7.0-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -1391,7 +1391,6 @@ const roundUp5 = (c) => (c > 0 ? Math.ceil(c / 500) * 500 : 0);
 function goalsData() {
   return cached('goals', () => {
     const cur = currentPeriod();
-    const { from: lo, to: hiDay } = periodBounds(cur);
     const last3 = [1, 2, 3].map((i) => shiftPeriod(cur, -i));
     const all = db.goals.slice().sort((a, b) => a.sort - b.sort).map((g) => {
       const entries = db.goal_entries.filter((e) => e.goal_id === g.id).sort((a, b) => (a.date < b.date ? 1 : -1));
@@ -1402,7 +1401,7 @@ function goalsData() {
         id: g.id, name: g.name, emoji: g.emoji, color: g.color, kind: g.kind || 'goal', category_id: g.category_id ?? null,
         target_cents: g.target_cents ?? null, target_date: g.target_date, start_date: g.start_date || null,
         monthly_set_cents: g.monthly_cents ?? null, real_cents: g.real_cents ?? null, real_date: g.real_date ?? null,
-        repeat: g.repeat, code: g.code, keywords: g.keywords, saldo_cents: saldo,
+        repeat: g.repeat, saldo_cents: saldo,
         progress: target > 0 ? Math.min(1, Math.max(0, saldo / target)) : 0,
         monthly_advice_cents: 0, months_left: null, catch_up_cents: null, projected_date: null,
         status: saldo >= target && target > 0 ? 'reached' : 'on_track', avg_contribution_cents: avg,
@@ -1414,35 +1413,20 @@ function goalsData() {
     const archived_goals = all.filter((g) => g.archived);
     all.forEach((g) => { if (g.archived) delete g._entries; });
 
-    // recurring transfers to and from savings per potje (goals.py detected_flows)
-    const txGoal = new Map(db.goal_entries.filter((e) => e.transaction_id).map((e) => [e.transaction_id, e.goal_id]));
-    const flowsOf = new Map();
-    for (const it of recurringItems()) {
-      if (!it.own_account || it.status === 'ended') continue;
-      const votes = new Map();
-      for (const id of it.tx_ids || []) if (txGoal.has(id)) votes.set(txGoal.get(id), (votes.get(txGoal.get(id)) || 0) + 1);
-      if (!votes.size) continue;
-      const gid = [...votes.entries()].sort((a, b) => b[1] - a[1])[0][0];
-      const d = flowsOf.get(gid) || { in_cents: 0, out_cents: 0, next_in: null };
-      if (it.direction === 'out') { d.in_cents += -it.per_month_cents; d.next_in = d.next_in && d.next_in < it.next_date ? d.next_in : it.next_date; } else d.out_cents += it.per_month_cents;
-      flowsOf.set(gid, d);
-    }
     const bufferTarget = () => assumedBuffer()[0];
-    const since = addDays(db.today, -90);
     const month = Number(cur.slice(5, 7));
     for (const p of goals) {
-      const flow = flowsOf.get(p.id) || {};
       const kind = POT_KINDS.includes(p.kind) ? p.kind : 'goal';
       const cid = p.category_id != null && catById(p.category_id) ? p.category_id : null;
-      const detected = flow.in_cents || null;
-      Object.assign(p, { kind, category_id: cid, detected_cents: detected, used_cents: null, yearly_cents: null, peak: null, urgent: false, needed_per_month_cents: null });
+      Object.assign(p, { kind, category_id: cid, used_cents: null, yearly_cents: null, peak: null, urgent: false, needed_per_month_cents: null });
       const target = p.target_cents || 0;
       if (kind === 'pass') {
-        const deposit = p.monthly_set_cents || detected || 0;
-        const sendsBack = flow.out_cents || p._entries.some((e) => e.amount_cents < 0 && e.date >= since);
-        const used = sendsBack ? -p._entries.filter((e) => e.amount_cents < 0 && e.date >= lo && e.date <= hiDay).reduce((s, e) => s + e.amount_cents, 0)
-          : cid ? potSpent(cid, cur) : 0;
-        Object.assign(p, { advised_cents: Math.max(0, deposit - used), monthly_cents: deposit, used_cents: used, tier: 1, urgent: true });
+        // filled monthly, emptied during the month: never short; it should hold what it has
+        const learned = cid ? learnedPattern(cid) : null;
+        const deposit = p.monthly_set_cents || (learned ? Math.round(learned.reduce((s, x) => s + x, 0) / 12) : 0);
+        const used = cid ? potSpent(cid, cur) : null;
+        const left = Math.max(0, deposit - (used || 0));
+        Object.assign(p, { advised_cents: p.real_cents != null ? Math.max(0, p.real_cents) : left, monthly_cents: deposit, used_cents: used, tier: 1 });
       } else if (kind === 'season') {
         const learned = cid ? learnedPattern(cid) : null;
         const sum = learned ? learned.reduce((s, x) => s + x, 0) : 0;
@@ -1452,11 +1436,10 @@ function goalsData() {
         else if (learned) pattern = learned;
         else if (p.target_date) { pattern = Array(12).fill(0); pattern[Number(periodOf(p.target_date).slice(5, 7)) - 1] = yearly; }
         else pattern = Array(12).fill(yearly / 12);
-        const monthly = p.monthly_set_cents || (target ? Math.round(target / 12) : null) || detected || Math.round(yearly / 12);
+        const monthly = p.monthly_set_cents || (target ? Math.round(target / 12) : null) || Math.round(yearly / 12);
         const horizon = p.target_date ? Math.min(12, Math.max(1, monthsBetweenISO(cur, periodOf(p.target_date)) + 1)) : 12;
-        const due = !!(flow.next_in && db.today <= flow.next_in && flow.next_in <= hiDay);
         const spentNow = cid ? potSpent(cid, cur) : 0;
-        const [need, peakK] = seasonNeed(pattern, monthly, month, spentNow, due, horizon);
+        const [need, peakK] = seasonNeed(pattern, monthly, month, spentNow, false, horizon);
         const soon = need > 0 && peakK < 3;
         Object.assign(p, { advised_cents: need, monthly_cents: monthly, yearly_cents: Math.round(yearly), used_cents: cid ? spentNow : null,
           peak: need > 0 ? shiftPeriod(cur, peakK) : null, tier: soon ? 1 : 3, urgent: soon });
@@ -1468,9 +1451,9 @@ function goalsData() {
           const share = days <= 0 ? 1 : Math.min(1, Math.max(0, daysBetween(start, db.today) / days));
           advised = Math.round(target * share); tier = 3;
         }
-        Object.assign(p, { advised_cents: advised, monthly_cents: p.monthly_set_cents || detected || 0, tier });
+        Object.assign(p, { advised_cents: advised, monthly_cents: p.monthly_set_cents || 0, tier });
       } else {
-        Object.assign(p, { advised_cents: target || bufferTarget(), monthly_cents: p.monthly_set_cents || detected || 0, tier: 2 });
+        Object.assign(p, { advised_cents: target || bufferTarget(), monthly_cents: p.monthly_set_cents || 0, tier: 2 });
       }
     }
     const savingsAccs = db.accounts.filter((a) => a.type === 'savings' && !a.hidden);
@@ -1491,7 +1474,7 @@ function goalsData() {
       let status;
       if (p.kind === 'goal') {
         const reached = target > 0 && base >= target;
-        const deposit = p.monthly_set_cents || p.detected_cents || Math.max(0, p.avg_contribution_cents);
+        const deposit = p.monthly_set_cents || Math.max(0, p.avg_contribution_cents);
         if (p.target_date && !reached) {
           const left = Math.max(1, monthsBetweenISO(db.today, p.target_date));
           p.needed_per_month_cents = roundUp5((target - base) / left);
@@ -1506,6 +1489,9 @@ function goalsData() {
         else status = 'on_track';
         p.progress = target > 0 ? Math.min(1, Math.max(0, base / target)) : 0;
         p.catch_up_cents = status === 'behind' ? needed : null;
+      } else if (p.kind === 'pass') {
+        status = 'on_track';
+        p.progress = p.monthly_cents > 0 ? Math.min(1, Math.max(0, base / p.monthly_cents)) : 1;
       } else {
         const want = p.advised_cents;
         if (p.kind === 'buffer' && want > 0 && base >= want) status = 'reached';
@@ -1548,11 +1534,6 @@ function goalsData() {
       free_savings = { balance_cents: savings_balance_cents, pots_cents: potsCents, buffer_cents: buffer, buffer_target_cents: bt, free_cents: room - potsCents - buffer };
     }
 
-    const assigned = new Set(db.goal_entries.map((e) => e.transaction_id).filter(Boolean));
-    const unassigned = db.transactions
-      .filter((t) => t.account_id === 1 && t.kind === 'transfer' && catById(t.category_id)?.key === 'sparen' && !assigned.has(t.id) && t.date >= addDays(db.today, -120))
-      .sort((a, b) => (a.date < b.date ? 1 : -1))
-      .map((t) => ({ transaction_id: t.id, date: t.date, amount_cents: -t.amount_cents, description: t.description }));
     const total_advice_cents = goals.reduce((s, g) => s + g.monthly_advice_cents, 0);
     // room (goals.py room_for): the tempo of the Overzicht minus recurring investing
     const hist = previousComplete(cur, 12);
@@ -1589,7 +1570,7 @@ function goalsData() {
       const total = yearly.reduce((s, it) => s - it.amount_cents, 0);
       suggestions.push({ kind: 'yearly_bills', pot_kind: 'season', name: 'Jaarlijkse rekeningen', emoji: '📅', target_cents: total, target_date: null, per_month_cents: Math.round(total / 12) });
     }
-    return { goals, archived_goals, unassigned, total_advice_cents, room, savings_balance_cents, plan, free_savings,
+    return { goals, archived_goals, total_advice_cents, room, savings_balance_cents, plan, free_savings,
       unallocated_cents: free_savings ? free_savings.free_cents : null, suggestions };
   });
 }
@@ -2223,12 +2204,6 @@ function setTags(txId, ids) {
   db.tx_tags = db.tx_tags.filter(([t]) => t !== txId).concat(ids.map((g) => [txId, g]));
 }
 
-function syncGoalEntry(t, goal_id) {
-  db.goal_entries = db.goal_entries.filter((e) => e.transaction_id !== t.id);
-  t.goal_id = goal_id || null;
-  if (goal_id) db.goal_entries.push({ id: ++db.seq.entry, goal_id, date: t.date, amount_cents: -t.amount_cents, kind: 'auto', note: null, transaction_id: t.id });
-}
-
 const merchantKeyOf = (name) => name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
 /* ======================================================================================
@@ -2381,7 +2356,6 @@ const ROUTES = [
       }
     }
     if (body.note !== undefined) t.note = body.note || null;
-    if (body.goal_id !== undefined) syncGoalEntry(t, body.goal_id);
     if (t.manual) {
       for (const k of ['date', 'amount_cents', 'merchant_name', 'account_id']) if (body[k] !== undefined) t[k] = body[k];
       if (body.merchant_name) t.merchant_key = merchantKeyOf(body.merchant_name);
@@ -2619,10 +2593,6 @@ const ROUTES = [
   }],
   ['DELETE', /^\/recurring\/ignore$/, ({ body }) => { db.recurring_ignored = db.recurring_ignored.filter((k) => k !== String(body.key || '').trim()); return ok({ ok: true }); }],
   ['GET', /^\/assumptions$/, () => ok(assumptionsList())],
-  ['DELETE', /^\/goals\/links$/, ({ body }) => {
-    db.goal_links = goalLinks().filter((l) => !(l.goal_id === body.goal_id && l.description === body.description));
-    return ok({ ok: true });
-  }],
   ['POST', /^\/insights\/dismiss$/, ({ body }) => {
     const ids = (db.settings._dismissed_insights || []).filter((x) => x !== body.id);
     ids.push(body.id);
@@ -2644,10 +2614,8 @@ const ROUTES = [
     const defaultKind = body.target_date ? 'goal' : /buffer/i.test(body.name || '') ? 'buffer' : body.repeat === 'yearly' ? 'season' : 'goal';
     const kind = body.kind || defaultKind;
     if (!body.name || (kind === 'goal' && !body.target_cents)) fail(400, 'no_target', 'Vul een doelbedrag in.');
-    let code;
-    do code = String(10000 + Math.floor(Math.random() * 90000)); while (db.goals.some((g) => g.code === code));
     const g = { id: ++db.seq.goal, name: body.name, emoji: body.emoji || '🎯', color: body.color || 'teal', target_cents: body.target_cents ?? null, target_date: body.target_date || null,
-      repeat: kind === 'season' && body.target_date ? 'yearly' : body.repeat || 'none', code: body.code || code, keywords: body.keywords || [], archived: 0, sort: db.seq.goal, created_at: db.today,
+      repeat: kind === 'season' && body.target_date ? 'yearly' : body.repeat || 'none', archived: 0, sort: db.seq.goal, created_at: db.today,
       kind, category_id: body.category_id ?? null, monthly_cents: body.monthly_cents ?? null, start_date: body.start_date || db.today, real_cents: null, real_date: null };
     db.goals.push(g);
     touch();
@@ -2665,7 +2633,7 @@ const ROUTES = [
   }],
   ['PATCH', /^\/goals\/(\d+)$/, ({ params: [id], body }) => {
     const g = need(db.goals.find((x) => x.id === id));
-    for (const k of ['name', 'emoji', 'color', 'target_cents', 'target_date', 'repeat', 'keywords', 'archived', 'sort', 'kind', 'category_id', 'monthly_cents', 'start_date', 'code']) if (body[k] !== undefined) g[k] = body[k];
+    for (const k of ['name', 'emoji', 'color', 'target_cents', 'target_date', 'repeat', 'archived', 'sort', 'kind', 'category_id', 'monthly_cents', 'start_date']) if (body[k] !== undefined) g[k] = body[k];
     if (g.kind === 'goal' && !g.target_cents) fail(400, 'no_target', 'Vul een doelbedrag in.');
     if (g.kind === 'season' && g.target_date) g.repeat = 'yearly';
     touch();
@@ -2680,12 +2648,7 @@ const ROUTES = [
   }],
   ['POST', /^\/goals\/(\d+)\/entries$/, ({ params: [id], body }) => {
     need(db.goals.find((x) => x.id === id));
-    if (body.transaction_id) {
-      const t = need(db.transactions.find((x) => x.id === body.transaction_id));
-      syncGoalEntry(t, id);
-      touch();
-      return ok({ entry: db.goal_entries.at(-1), goal: goalOut(id) }, 201);
-    }
+    if (!body.amount_cents) fail(400, 'no_amount', 'Vul een bedrag in.');
     const e = { id: ++db.seq.entry, goal_id: id, date: body.date || db.today, amount_cents: body.amount_cents, kind: 'manual', note: body.note || null, transaction_id: null };
     db.goal_entries.push(e);
     touch();
@@ -2970,14 +2933,6 @@ function settingsOut() {
   };
 }
 
-/** Learned description → potje links (seeded with one, like a manual assignment would). */
-function goalLinks() {
-  if (!db.goal_links) {
-    const fiets = db.goals.find((g) => /fiets/i.test(g.name));
-    db.goal_links = fiets ? [{ goal_id: fiets.id, description: 'Fiets', count: db.goal_entries.filter((e) => e.goal_id === fiets.id && e.kind === 'auto').length }] : [];
-  }
-  return db.goal_links;
-}
 
 function assumptionsList() {
   const rec = recurringItems();
@@ -2993,7 +2948,6 @@ function assumptionsList() {
     recurring_ignored: db.recurring_ignored.map((key) => ({ key, name: nameOf(key) })),
     recurring_count: rec.filter((i) => i.status !== 'ended').length,
     rules_count: db.rules.length,
-    goal_links: goalLinks().map((l) => ({ ...l, goal_name: db.goals.find((g) => g.id === l.goal_id)?.name || 'Potje' })),
     month_start_day: startDay(),
     suggestion: { month_start_day: startDay() === 1 && rec.some((i) => i.category_id === salaris?.id) ? 24 : null },
     payday: (([date, source]) => ({ date, source }))(payday(rec)),

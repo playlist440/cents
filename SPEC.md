@@ -632,15 +632,15 @@ Overzicht shows only actionable kinds: `fixed_share`, `last_year`, `savings_rate
 Tone: `good`, `warn`, `info`. Never moralise.
 
 **Goals** (`services/goals.py`):
-- `saldo = sum(goal_entries)`. Entries come from (a) savings transfers matched to the goal,
-  (b) manual assignment of a transfer, (c) manual top-up, (d) "saldo aanpassen" (kind `adjust`,
-  stores the delta so that the saldo equals what the user typed).
-- Matching a transfer to/from a savings account to a goal, in order: the goal's 5-digit `code`
-  appears as a separate word in the description; the goal name or one of its `keywords`
-  appears in the description; a previous manual assignment of a transfer with the same
-  normalised description (learned). Money moving back out of savings with a match subtracts.
-- Unmatched savings transfers are returned as `unassigned` so the UI can offer one-tap
-  assignment ("verdeel").
+- `saldo = sum(goal_entries)`. Entries come from (a) manual top-up, (b) "saldo aanpassen" (kind
+  `adjust`, stores the delta so that the saldo equals what the user typed) and (c) transfers
+  linked before 1.7 (history only).
+- Transfers between checking and savings are never linked to a goal (since 1.7: no code, no
+  name or keyword matching, no learned links, no manual assignment). A potje is followed through
+  the balance typed over from the bank app and through the bakje it pays for.
+- A Maand potje (`pass`) is filled once a month and emptied during it: being under the month's
+  amount is never a shortfall and never a transfer between potjes. It should hold its typed
+  balance, else the month's amount minus what its bakje spent this period.
 - `monthly_advice = max(0, target − saldo) / months left` (rounded up to a multiple of €5, at
   least one month). When behind, also return `catch_up_cents`: the monthly amount that still
   reaches the target in time. `status`: `reached`, `on_track` (average contribution of the last three periods ≥

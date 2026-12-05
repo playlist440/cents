@@ -1,6 +1,6 @@
 // Transaction sheet (DESIGN §3): hero (emoji tile, merchant, amount, date), bakje tiles with
 // "Voor alle van <winkel>" (instant save, optimistic, undo toast), tags with inline add and
-// "Altijd voor <winkel>", note, potje for savings transfers, the merchant line with a sparkline,
+// "Altijd voor <winkel>", note, the merchant line with a sparkline,
 // collapsed details, and "Verwijder" for manual entries.
 //
 // TransactieSheet({ id, tx, close }) is opened by openTransaction(tx) (shell/actions.js).
@@ -176,22 +176,6 @@ export function TransactieDetail({ id, tx: listTx, onDone, inline = false }) {
     try { await api.updateTransaction(t.id, { note }); invalidate(); } catch (err) { toast({ text: err.message, icon: 'warning' }); }
   };
 
-  /* ---------- Potje ---------- */
-  const isSaving = cat?.grp === 'saving' || accountById(t.transfer_account_id)?.type === 'savings';
-  const goals = useQuery(isSaving ? 'goals' : null, () => api.goals());
-  const goalList = goals.data?.goals || [];
-  const goal = goalList.find((g) => g.id === t.goal_id);
-  const pickGoal = (e) => openMenu(e.currentTarget, [
-    ...goalList.map((g) => ({ label: `${g.emoji} ${g.name}`, checked: g.id === t.goal_id, onSelect: () => saveGoal(g.id) })),
-    '-',
-    { label: 'Geen potje', checked: !t.goal_id, onSelect: () => saveGoal(null) },
-  ]);
-  const saveGoal = async (goalId) => {
-    const prev = t.goal_id;
-    setOver((o) => ({ ...o, goal_id: goalId }));
-    try { await api.updateTransaction(t.id, { goal_id: goalId }); invalidate(); } catch (err) { setOver((o) => ({ ...o, goal_id: prev })); toast({ text: err.message, icon: 'warning' }); }
-  };
-
   /* ---------- Delete (manual) ---------- */
   const remove = async () => {
     try {
@@ -249,17 +233,6 @@ export function TransactieDetail({ id, tx: listTx, onDone, inline = false }) {
 
     ${costsOpen && html`<${CostSection} t=${t} info=${detail.data?.spread} account=${account} spreadable=${spreadable}
       anchor=${'td-costs-' + t.id} onTx=${onCostTx} />`}
-
-    ${isSaving && goalList.length > 0 && html`<section class="td-sec">
-      <h3 class="list-header">Potje</h3>
-      <ul class="inset"><li class="row-li">
-        <button class="row is-button td-goal" onClick=${pickGoal}>
-          ${goal ? html`<span class="row-lead"><${EmojiTile} emoji=${goal.emoji} color=${goal.color} size=${30} /></span>` : null}
-          <span class="row-main"><span class="row-title">${goal ? goal.name : 'Kies een potje'}</span></span>
-          <span class="row-chev"><${Icon} name="chevron-up-down" size=${16} stroke=${2.2} /></span>
-        </button>
-      </li></ul>
-    </section>`}
 
     <section class="td-sec">
       <h3 class="list-header">Tags</h3>

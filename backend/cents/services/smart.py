@@ -8,7 +8,7 @@ import statistics
 from datetime import date
 
 from .. import db
-from . import goals, ledger as ledger_mod, outlook, periods, recurring
+from . import ledger as ledger_mod, outlook, periods, recurring
 
 
 def _names(conn: sqlite3.Connection, keys: list[str]) -> dict[str, str]:
@@ -63,8 +63,6 @@ def assumptions(conn: sqlite3.Connection) -> dict:
         "recurring_ignored": [{"key": k, "name": names[k]} for k in ignored],
         "recurring_count": sum(1 for i in recurring.items(conn) if i["status"] != "ended"),
         "rules_count": db.value(conn, "SELECT COUNT(*) FROM rules") or 0,
-        "goal_links": [{k: link[k] for k in ("goal_id", "goal_name", "description", "count")}
-                       for link in goals.learned_links(conn)],
         "month_start_day": periods.start_day_of(conn),
         "suggestion": {"month_start_day": suggested_start_day(conn)},
         "payday": _payday_json(conn),

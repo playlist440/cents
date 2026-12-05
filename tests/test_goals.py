@@ -1,12 +1,12 @@
-"""Savings goals: matching, entries, saldo, advice, status, roll-over, room, suggestions."""
+"""Savings goals: no transfer linking, entries, saldo, advice, status, roll-over, room, suggestions."""
 
 from __future__ import annotations
 
-from datetime import date
+
 
 from book import book, today  # noqa: F401  (fixtures)
-from conftest import upload
-from helpers import CHECKING, SAVINGS, Account, Tx, asn_csv
+
+from helpers import CHECKING, SAVINGS
 
 
 def goal_by_name(client, name):
@@ -38,59 +38,36 @@ def setup_transfers(book):
     return chk, sav, potje, later
 
 
-def test_matching_by_code_name_keyword_and_learned(client, book):
+def test_savings_transfers_are_never_linked_to_a_potje(client, book):
     chk, sav, potje, later = setup_transfers(book)
-    auto = client.post("/api/goals", json={"name": "Nieuwe auto", "emoji": "🚗", "target_cents": 600000,
-                                           "target_date": "2026-09-01", "code": "41827"}).json()
-    assert auto["saldo_cents"] == 50000 + 50000 + 7000            # code; mirror counted once
-    assert [e["kind"] for e in auto["entries"]] == ["auto"] * 3
-    vak = client.post("/api/goals", json={"name": "Vakantie", "target_cents": 100000,
-                                          "target_date": "2026-08-01", "repeat": "yearly",
-                                          "keywords": ["Zomer"]}).json()
-    assert vak["saldo_cents"] == 25000 + 25000 - 30000            # name, keyword, withdrawal
-    g = client.get("/api/goals").json()
-    assert [u["transaction_id"] for u in g["unassigned"]] == [later, potje]
-    assert g["unassigned"][0]["amount_cents"] == 10000 and g["unassigned"][0]["description"] == "potje"
-
-    # manual assignment through PATCH /transactions creates the entry...
-    r = client.patch(f"/api/transactions/{potje}", json={"goal_id": auto["id"]})
-    assert r.status_code == 200 and r.json()["transaction"]["goal_id"] == auto["id"]
-    auto_now = goal_by_name(client, "Nieuwe auto")
-    assert auto_now["saldo_cents"] == 117000
-    assert [e["kind"] for e in auto_now["entries"] if e["transaction_id"] == potje] == ["manual"]
-    # ...and is learned: the next transfer with the same description follows
-    client.post("/api/goals", json={"name": "Iets anders", "target_cents": 1000})
-    assert goal_by_name(client, "Nieuwe auto")["saldo_cents"] == 127000
-    assert client.get("/api/goals").json()["unassigned"] == []
-
-
-def test_patch_moves_and_removes_entry(client, book):
-    setup_transfers(book)
-    auto = client.post("/api/goals", json={"name": "Auto", "target_cents": 600000, "code": "41827"}).json()
+    auto = client.post("/api/goals", json={"name": "Nieuwe auto", "target_cents": 600000}).json()
     vak = client.post("/api/goals", json={"name": "Vakantie", "target_cents": 100000}).json()
-    tx = next(t for t in client.get("/api/transactions?q=vakantie").json()["items"] if t["amount_cents"] < 0)
-    assert tx["goal_id"] == vak["id"]
-    client.patch(f"/api/transactions/{tx['id']}", json={"goal_id": auto["id"]})
-    assert goal_by_name(client, "Vakantie")["saldo_cents"] == -30000
-    assert goal_by_name(client, "Auto")["saldo_cents"] == 107000 + 25000
-    client.patch(f"/api/transactions/{tx['id']}", json={"goal_id": None})
-    assert goal_by_name(client, "Auto")["saldo_cents"] == 107000
-    assert tx["id"] in [u["transaction_id"] for u in client.get("/api/goals").json()["unassigned"]]
-    assert client.patch(f"/api/transactions/{tx['id']}", json={"goal_id": 999}).status_code == 400
+    # not by the bank's goal number, not by the potje's name
+    assert auto["saldo_cents"] == vak["saldo_cents"] == 0 and auto["entries"] == []
+    assert "code" not in auto and "keywords" not in auto
+    g = client.get("/api/goals").json()
+    assert "unassigned" not in g
+    # a transfer cannot be assigned to a potje (PATCH ignores goal_id, entries take no transfer)
+    client.patch(f"/api/transactions/{potje}", json={"goal_id": auto["id"]})
+    assert client.get(f"/api/transactions/{potje}").json()["goal_id"] is None
+    r = client.post(f"/api/goals/{auto['id']}/entries", json={"transaction_id": potje})
+    assert r.status_code == 400
+    assert goal_by_name(client, "Nieuwe auto")["saldo_cents"] == 0
+    assert client.request("DELETE", "/api/goals/links", json={"goal_id": auto["id"], "description": "x"}).status_code in (404, 405, 422)
 
 
 def test_advice_status_room(client, book):
     setup_transfers(book)
     client.post("/api/goals", json={"name": "Nieuwe auto", "target_cents": 600000, "start_date": "2026-01-01",
-                                    "target_date": "2026-09-01", "code": "41827"})
+                                    "target_date": "2026-09-01", "monthly_cents": 50000})
     client.post("/api/goals", json={"name": "Vakantie", "target_cents": 100000, "start_date": "2025-08-01",
-                                    "target_date": "2026-08-01", "keywords": ["zomer"]})
+                                    "target_date": "2026-08-01"})
     client.post("/api/goals", json={"name": "Buffer", "target_cents": 1000000})
     g = client.get("/api/goals").json()
     auto, vak, buf = g["goals"]
     assert (auto["kind"], vak["kind"], buf["kind"]) == ("goal", "goal", "buffer")
-    # the tracked saldo stays (matching by code, name, keyword)
-    assert (auto["saldo_cents"], vak["saldo_cents"]) == (107000, 20000)
+    # no transfer is linked: the tracked saldo stays empty
+    assert (auto["saldo_cents"], vak["saldo_cents"]) == (0, 0)
     # hoort nu: target x elapsed share (73 of 243 days, 226 of 365 days); buffer: its target
     assert auto["advised_cents"] == round(600000 * 73 / 243)
     assert vak["advised_cents"] == round(100000 * 226 / 365)
@@ -104,7 +81,7 @@ def test_advice_status_room(client, book):
     assert plan["allocated_cents"] == 1234500
     assert plan["shortfall_cents"] == auto["advised_cents"] + vak["advised_cents"] - 234500
     assert g["free_savings"]["free_cents"] == g["unallocated_cents"] == 0
-    # needed per month from the share it got; 50000 a month goes in, less than needed: behind
+    # needed per month from the share it got; 50000 a month is set, less than needed: behind
     assert auto["months_left"] == 6
     assert auto["needed_per_month_cents"] == -(-(600000 - auto["allocated_cents"]) // 6 // 500) * 500
     assert auto["status"] == "behind" and auto["catch_up_cents"] == auto["needed_per_month_cents"]
@@ -124,7 +101,6 @@ def test_entries_saldo_and_delete(client, book, today):
     book.account("Betaal", "checking")
     book.commit()
     goal = client.post("/api/goals", json={"name": "Fiets", "target_cents": 50000}).json()
-    assert len(goal["code"]) == 5 and goal["code"][0] != "0"
     r = client.post(f"/api/goals/{goal['id']}/entries", json={"amount_cents": 12000, "note": "Verjaardag"}).json()
     assert r["entry"]["kind"] == "manual" and r["entry"]["date"] == "2026-03-15"
     assert r["goal"]["saldo_cents"] == 12000
@@ -137,9 +113,6 @@ def test_entries_saldo_and_delete(client, book, today):
     assert goal_by_name(client, "Fiets")["saldo_cents"] == 8000
     assert client.post(f"/api/goals/{goal['id']}/entries", json={}).status_code == 400
     assert client.delete("/api/goal-entries/9999").status_code == 404
-    # codes
-    assert client.post("/api/goals", json={"name": "X", "target_cents": 1, "code": goal["code"]}).status_code == 409
-    assert client.post("/api/goals", json={"name": "X", "target_cents": 1, "code": "01234"}).status_code == 400
     # archive and delete
     client.patch(f"/api/goals/{goal['id']}", json={"archived": True})
     g = client.get("/api/goals").json()
@@ -182,18 +155,3 @@ def test_suggestions(client, book, today):
     assert s[1]["kind"] == "yearly_bills" and s[1]["target_cents"] == 9450
     assert s[1]["pot_kind"] == "season" and s[1]["per_month_cents"] == 788
     assert s[0]["pot_kind"] == "buffer" and not any("reason" in x for x in s)   # numbers, no sentences
-
-
-def test_goal_matched_on_import(client, today):
-    today("2026-01-31")
-    client.post("/api/accounts", json={"name": "Spaar", "type": "savings", "iban": SAVINGS})
-    goal = client.post("/api/goals", json={"name": "Auto", "target_cents": 100000}).json()
-    acc = Account(CHECKING, 100000, [
-        Tx(date(2026, 1, 6), 2001, -10000, "3724", "NGI",
-           f"Spaardoel {goal['code']} Referentie: 0f0e0d0c-1111-2222-3333-444455556666",
-           name="Test Gezin", counterparty=SAVINGS, category="Sparen")])
-    upload(client, ("checking.csv", asn_csv(acc)))
-    g = goal_by_name(client, "Auto")
-    assert g["saldo_cents"] == 10000 and g["entries"][0]["kind"] == "auto"
-    tx = client.get("/api/transactions").json()["items"][0]
-    assert tx["goal_id"] == goal["id"] and tx["kind"] == "transfer"

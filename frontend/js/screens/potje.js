@@ -1,7 +1,7 @@
 // Potje detail (push from Potjes): large ring, what the potje has (the typed balance, else its
 // share of the savings) against what it should hold, the kind's numbers ("€ 250/mnd → mrt 2027"),
-// Saldo invoeren, a split-off potje (Hond → Hond later), the 5-digit code with a copy button,
-// history of matched transfers, edit, archive, delete with undo.
+// Saldo invoeren, a split-off potje (Hond → Hond later), the history of its entries, edit,
+// archive, delete with undo. A Maand potje runs down every month: no "hoort", no warning.
 // Reaching 100 % gets a quiet celebration.
 
 import { html, useEffect, useRef, useState } from '../vendor/preact-htm.js';
@@ -20,7 +20,7 @@ import { toast } from '../components/Toast.js';
 import { Icon } from '../icons.js';
 import { reducedMotion, useLayout } from '../hooks.js';
 import { goalsQuery, goalMonth, StatusChip, GoalSheet, BalancesSheet, kindLine, KINDS } from './potjes.js';
-import { commitLater, usePending, copyText } from './_kit.js';
+import { commitLater, usePending } from './_kit.js';
 
 export function Potje({ params }) {
   const id = Number(params.id);
@@ -53,7 +53,7 @@ export function Potje({ params }) {
     </div>
     <h1 class="pjd-name">${g.name}</h1>
     <div class="pjd-saldo rounded"><${Amount} cents=${has} whole animate negative /></div>
-    ${!archived && (g.kind === 'goal' || g.kind === 'buffer' || g.real_cents != null || g.shortfall_cents > 0) && html`<div class="pjd-target num">${g.kind === 'goal' || g.kind === 'buffer' ? 'van' : 'hoort'} ${euros(target || 0)}${g.kind === 'goal' && g.target_date ? ` · ${goalMonth(g.target_date)}` : ''}${g.repeat === 'yearly' && g.kind === 'goal' ? ' · elk jaar' : ''}</div>`}
+    ${!archived && (g.kind === 'goal' || g.kind === 'buffer' || (g.kind === 'season' && (g.real_cents != null || g.shortfall_cents > 0))) && html`<div class="pjd-target num">${g.kind === 'goal' || g.kind === 'buffer' ? 'van' : 'hoort'} ${euros(target || 0)}${g.kind === 'goal' && g.target_date ? ` · ${goalMonth(g.target_date)}` : ''}${g.repeat === 'yearly' && g.kind === 'goal' ? ' · elk jaar' : ''}</div>`}
     <div class="pjd-status">${kindName && html`<span class="mini-chip tone-info">${kindName}</span>`}<${StatusChip} status=${g.status} />${archived && html`<span class="mini-chip tone-info">Gearchiveerd</span>`}</div>
     ${!archived && html`<p class="pjd-advice">${kindLine(g)}</p>`}
   </header>`;
@@ -77,7 +77,6 @@ export function Potje({ params }) {
         <div class="dk-col-5 dk-stack">
           <div class="dk-card pjd-left">${header}${actions}</div>
           <${Numbers} g=${g} archived=${!!archived} />
-          <${CodeCard} code=${g.code} />
           ${manage}
         </div>
         <div class="dk-col-7"><${History} g=${g} desk /></div>
@@ -88,7 +87,6 @@ export function Potje({ params }) {
   return html`<${Screen} title=${g.name} header=${header} class="pjd" trailing=${editBtn}>
     ${actions}
     <${Numbers} g=${g} archived=${!!archived} />
-    <${CodeCard} code=${g.code} />
     <${History} g=${g} />
     ${manage}
   </${Screen}>`;
@@ -104,11 +102,10 @@ function Numbers({ g, archived }) {
   if (archived) return null;
   const cat = g.category_id != null ? categoryById(g.category_id) : null;
   const rows = [
-    ['Hoort nu', euros(g.advised_cents || 0)],
+    g.kind !== 'pass' && ['Hoort nu', euros(g.advised_cents || 0)],
     g.shortfall_cents > 0 && ['Krijgt', html`${euros(g.allocated_cents)} <span class="c-warn">−${euros(g.shortfall_cents)}</span>`],
     g.real_cents != null && [`Staat · ${shortDate(g.real_date)}`, euros(g.real_cents)],
-    g.kind === 'pass' && g.used_cents > 0 && ['Eraf deze maand', euros(g.used_cents)],
-    g.kind === 'season' && g.used_cents > 0 && ['Uitgegeven deze maand', euros(g.used_cents)],
+    g.used_cents > 0 && ['Uitgegeven deze maand', euros(g.used_cents)],
     g.monthly_cents > 0 && ['Per maand', euros(g.monthly_cents)],
     g.kind === 'goal' && g.needed_per_month_cents > 0 && ['Nodig per maand', html`<span class=${g.status === 'behind' ? 'c-warn' : ''}>${euros(g.needed_per_month_cents)}</span>`],
     cat && ['Bakje', `${cat.emoji} ${cat.name}`],
@@ -134,23 +131,6 @@ function useCelebration(g) {
     prev.current = reached;
   }, [g?.id, reached]);
   return on;
-}
-
-/* ---------- Spaaropdracht ---------- */
-
-function CodeCard({ code }) {
-  if (!code) return null;
-  const copy = async () => {
-    const ok = await copyText(code);
-    toast(ok ? { text: `${code} gekopieerd`, icon: 'copy' } : { text: 'Kopiëren lukt hier niet', icon: 'warning' });
-  };
-  return html`<${Card} class="pjd-code">
-    <div class="pjd-code-row">
-      <span class="pjd-code-label">Code</span>
-      <span class="pjd-code-pill num" aria-label=${'Code ' + code.split('').join(' ')}>${code}</span>
-      <${Button} variant="tinted" size="small" icon="copy" onClick=${copy} aria-label=${'Kopieer code ' + code}>Kopieer</${Button}>
-    </div>
-  </${Card}>`;
 }
 
 /* ---------- History ---------- */

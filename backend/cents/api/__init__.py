@@ -26,7 +26,7 @@ PROTECTED_ROUTERS: list[APIRouter] = [
     overview.router,
     recurring.router,
     manual_subs.router,
-    smart.router,           # before goals: DELETE /goals/links vs /goals/{id}
+    smart.router,
     goals.router,
     networth.router,
     mortgage.router,

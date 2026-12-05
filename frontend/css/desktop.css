@@ -660,12 +660,6 @@
   .pj-card-top { margin-bottom: 12px; }
   .pj-card-name { font-size: var(--fs-headline); }
   .pj .section { margin-top: 32px; }
-  .pj-ua-list { columns: 2; column-gap: 0; }
-  .pj-ua { break-inside: avoid; padding: 10px 0 10px 14px; }
-  .pj-ua-title, .pj-ua-amount { font-size: var(--fs-body); }
-  .pj-ua-sub { font-size: var(--fs-footnote); }
-  .pj-ua-chips { flex-wrap: wrap; overflow: visible; margin-top: 8px; padding: 2px 14px 4px 0; margin-bottom: 0; gap: 6px; }
-  .pj-ua-chips .chip { height: 28px; padding: 0 10px; border-radius: 14px; }
 
   .pjd-grid { margin-top: 4px; }
   .pjd-left { padding: 26px 22px 20px; }
@@ -674,8 +668,6 @@
   .pjd-actions .btn { height: 36px; font-size: var(--fs-body); }
   .pjd-grid .section { margin-top: 0; }
   .pjd-grid .pjd-manage { margin: 0; }
-  .pjd-grid .pjd-code { padding: 16px 18px; }
-  .pjd-code-pill { height: 36px; font-size: 1.125rem; }
   .pjd-saldo { font-size: 2.25rem; }
 
   /* ---------- Vermogen ---------- */

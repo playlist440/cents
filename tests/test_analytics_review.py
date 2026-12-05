@@ -197,26 +197,6 @@ def test_passed_goal_is_overdue(client, book, today):
 
 # 15 -----------------------------------------------------------------------------------------
 
-def test_split_cannot_exceed_the_transfer(client, book, today):
-    chk = book.account("Betaal", "checking")
-    sav = book.account("Spaar", "savings")
-    tx = book.tx(chk, "2026-03-02", -10000, "sparen", "Spaar", kind="transfer", to=sav)
-    book.commit()
-    a = client.post("/api/goals", json={"name": "A", "target_cents": 50000}).json()
-    b = client.post("/api/goals", json={"name": "B", "target_cents": 50000}).json()
-    ok = client.post(f"/api/goals/{a['id']}/entries", json={"transaction_id": tx, "amount_cents": 6000})
-    assert ok.status_code == 200
-    too_much = client.post(f"/api/goals/{b['id']}/entries", json={"transaction_id": tx, "amount_cents": 5000})
-    assert too_much.status_code == 400
-    assert client.post(f"/api/goals/{b['id']}/entries",
-                       json={"transaction_id": tx, "amount_cents": 4000}).status_code == 200
-    # replacing A's own share is measured without A's old share
-    assert client.post(f"/api/goals/{a['id']}/entries",
-                       json={"transaction_id": tx, "amount_cents": 6000}).status_code == 200
-    assert client.post(f"/api/goals/{a['id']}/entries",
-                       json={"transaction_id": tx, "amount_cents": -100}).status_code == 400
-
-
 # early salary --------------------------------------------------------------------------------
 
 def test_salary_a_day_early_counts_in_the_period_it_is_for(client, book, today):
@@ -291,18 +271,13 @@ def test_dismissed_list_is_capped(client, book):
 def test_assumptions(client, book, today):
     today("2026-06-10")
     chk = book.account("Betaal", "checking")
-    sav = book.account("Spaar", "savings")
+    book.account("Spaar", "savings")
     for d in ("2026-01-24", "2026-02-24", "2026-03-23", "2026-04-24", "2026-05-24"):
         book.tx(chk, d, 278000, "salaris", "Werkgever")
     for d in months("2026-01-01", 6):
         book.tx(chk, d, -2999, "abonnementen", "Netflix", method="card")
-    t1 = book.tx(chk, "2026-03-02", -5000, "sparen", "Spaar", kind="transfer", to=sav,
-                 description="potje fiets")
-    book.tx(chk, "2026-04-02", -5000, "sparen", "Spaar", kind="transfer", to=sav, description="potje fiets")
     book.commit()
     client.post("/api/accounts", json={"name": "Creditcard", "type": "credit"})
-    goal = client.post("/api/goals", json={"name": "Fiets", "target_cents": 50000}).json()
-    client.patch(f"/api/transactions/{t1}", json={"goal_id": goal["id"]})
     client.post("/api/recurring/ignore", json={"key": "netflix|out|monthly|30"})
 
     a = client.get("/api/assumptions").json()
@@ -312,16 +287,9 @@ def test_assumptions(client, book, today):
         ("Betaal", "user"), ("Spaar", "user"), ("Creditcard", "user")]   # book rows are manual=0
     assert a["recurring_ignored"] == [{"key": "netflix|out|monthly|30", "name": "Netflix"}]
     assert a["rules_count"] == 0 and a["recurring_count"] == 1
-    assert a["goal_links"] == [{"goal_id": goal["id"], "goal_name": "Fiets",
-                                "description": "potje fiets", "count": 1}]
+    assert "goal_links" not in a
     assert a["month_start_day"] == 1 and a["suggestion"] == {"month_start_day": 24}
 
-    # remove the learned link: a new goal no longer pulls in the second transfer
-    r = client.request("DELETE", "/api/goals/links", json={"goal_id": goal["id"], "description": "potje fiets"})
-    assert r.json() == {"ok": True}
-    assert client.get("/api/assumptions").json()["goal_links"] == []
-    client.post("/api/goals", json={"name": "Iets", "target_cents": 1000})
-    assert client.get("/api/goals").json()["goals"][0]["saldo_cents"] == 5000
 
     # un-ignore
     client.request("DELETE", "/api/recurring/ignore", json={"key": "netflix|out|monthly|30"})

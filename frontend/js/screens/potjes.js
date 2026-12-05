@@ -1,8 +1,7 @@
 // Potjes (DESIGN §3): the savings balance and how it is divided over the potjes (what each
 // should hold now, "vrij", a shortfall), the monthly saving against "over per maand", the
 // transfers between potjes when balances from the bank app are typed in, a grid of ring cards,
-// "Nog te verdelen" (savings transfers without a potje), suggestions as ghost cards, archived
-// potjes. Also exports the "Nieuw potje" / edit sheet and the sheet to type in all balances.
+// suggestions as ghost cards, archived potjes. Savings transfers are never linked to a potje. Also exports the "Nieuw potje" / edit sheet and the sheet to type in all balances.
 
 import { html, useState } from '../vendor/preact-htm.js';
 import { api } from '../api.js';
@@ -88,7 +87,6 @@ export function Potjes() {
       ${suggestions.map((s) => html`<${SuggestionCard} key=${'s' + s.kind + (s.category_id || '')} s=${s} onClick=${() => add(fromSuggestion(s))} />`)}
       <${GhostCard} key="new" onClick=${() => add()} />
     </div>`}
-    <${Unassigned} items=${data.unassigned || []} goals=${goals} onNew=${(u) => add(prefillFrom(u))} />
     <${Archived} goals=${archived} />
   </${Screen}>`;
 }
@@ -154,9 +152,10 @@ function GoalCard({ g }) {
   const pct = Math.round(g.progress * 100);
   const real = g.real_cents != null;
   const target = g.kind === 'goal' ? g.target_cents : g.advised_cents;
-  // goal and buffer: "van" the target; maand/jaar: what it should hold, next to a typed balance
-  const right = g.kind === 'goal' || g.kind === 'buffer' ? `van ${euros(target || 0)}` : real ? `hoort ${euros(target || 0)}` : '';
-  const off = real && g.kind !== 'goal' && Math.abs(g.real_cents - g.advised_cents) >= 1000;
+  // goal and buffer: "van" the target; jaar: what it should hold, next to a typed balance;
+  // maand runs down every month (the ring is what is left of the month's amount)
+  const right = g.kind === 'goal' || g.kind === 'buffer' ? `van ${euros(target || 0)}` : real && g.kind === 'season' ? `hoort ${euros(target || 0)}` : '';
+  const off = real && g.kind === 'season' && Math.abs(g.real_cents - g.advised_cents) >= 1000;
   return html`<div role="listitem" class="pj-cell">
     <${Card} class=${'pj-card' + (g.status === 'reached' ? ' is-reached' : '')} onClick=${() => navigate(`/potjes/${g.id}`)}
       label=${`${g.name}, ${euros(g.balance_cents)} ${right}, ${pct} procent`}>
@@ -200,68 +199,6 @@ function GhostCard({ onClick }) {
 }
 
 const fromSuggestion = (s) => ({ name: s.name, emoji: s.emoji, kind: s.pot_kind || 'goal', target_cents: s.target_cents, category_id: s.category_id ?? null });
-
-/* ---------- Nog te verdelen ---------- */
-
-function Unassigned({ items, goals, onNew }) {
-  const [done, setDone] = useState(() => new Set());
-  const [all, setAll] = useState(false);
-  const open = items.filter((u) => !done.has(u.transaction_id));
-  if (!open.length) return null;
-  const shown = all ? open : open.slice(0, 4);
-  const choose = async (u, g) => {
-    setDone((s) => new Set(s).add(u.transaction_id));
-    try {
-      const res = await api.addGoalEntry(g.id, { transaction_id: u.transaction_id });
-      const entryId = res?.entry?.id ?? res?.id;
-      invalidate();
-      toast({
-        emoji: g.emoji,
-        text: `${euros(Math.abs(u.amount_cents))} naar ${g.name}`,
-        action: entryId != null && {
-          label: 'Herstel',
-          onClick: async () => {
-            await api.deleteGoalEntry(entryId).catch((e) => toast({ text: e.message, icon: 'warning' }));
-            setDone((s) => { const n = new Set(s); n.delete(u.transaction_id); return n; });
-            invalidate();
-          },
-        },
-      });
-    } catch (err) {
-      setDone((s) => { const n = new Set(s); n.delete(u.transaction_id); return n; });
-      toast({ text: err.message, icon: 'warning' });
-    }
-  };
-  return html`<${Section} title="Nog te verdelen" trailing=${html`<span class="section-value num">${open.length}</span>`}>
-    <ul class="inset pj-ua-list">
-      ${shown.map((u) => html`<li key=${u.transaction_id} class="pj-ua">
-        <div class="pj-ua-top">
-          <span class="pj-ua-title">${cleanDescription(u.description)}</span>
-          <span class=${'pj-ua-amount num' + (u.amount_cents > 0 ? ' is-income' : '')}>${money(u.amount_cents, { signed: true, negative: true })}</span>
-        </div>
-        <div class="pj-ua-sub">${shortDate(u.date)}</div>
-        <div class="pj-ua-chips" role="group" aria-label=${'Kies een potje voor ' + money(u.amount_cents)}>
-          ${goals.map((g) => html`<${Chip} key=${g.id} emoji=${g.emoji} color=${g.color} onClick=${() => choose(u, g)}>${g.name}</${Chip}>`)}
-        </div>
-      </li>`)}
-    </ul>
-    ${shown.length < open.length && html`<button class="show-all" onClick=${() => setAll(true)}>Toon alle ${open.length}</button>`}
-    <button class="show-all pj-ua-new" onClick=${() => onNew(open[0])}><${Icon} name="plus" size=${14} stroke=${2.6} /> Nieuw potje</button>
-  </${Section}>`;
-}
-
-/** A new potje from a transfer: its 5-digit code (so history matches at once) or its words as name. */
-function prefillFrom(u) {
-  const text = cleanDescription(u.description);
-  const code = (text.match(/(?:^|\D)([1-9]\d{4})(?!\d)/) || [])[1] || null;
-  const words = text.replace(/[1-9]\d{4}/g, '').replace(/\b(spaardoel|sparen|naar|spaarrekening|overboeking)\b/gi, '').replace(/\s+/g, ' ').trim();
-  return { name: words ? words[0].toUpperCase() + words.slice(1) : '', code, emoji: '🎯' };
-}
-
-function cleanDescription(d) {
-  const s = (d || '').replace(/\s+/g, ' ').trim();
-  return s || 'Naar spaarrekening';
-}
 
 /* ---------- Archived ---------- */
 
@@ -352,12 +289,10 @@ export function GoalSheet({ close, goal = null, prefill = null, used = [] }) {
   const [start, setStart] = useState(src.start_date || null);
   const [yearly, setYearly] = useState(src.repeat === 'yearly');
   const [catId, setCatId] = useState(src.category_id ?? null);
-  const [code, setCode] = useState(src.code || '');
   const [color, setColor] = useState(goal?.color || COLORS.find((c) => !used.includes(c)) || 'teal');
   const [busy, setBusy] = useState(false);
   const cat = catId != null ? categoryById(catId) : null;
-  const codeOk = !code || /^[1-9]\d{4}$/.test(code);
-  const valid = name.trim() && codeOk && (kind !== 'goal' || target > 0) && (kind !== 'pass' || monthly > 0 || catId != null);
+  const valid = name.trim() && (kind !== 'goal' || target > 0) && (kind !== 'pass' || monthly > 0 || catId != null);
 
   const useTemplate = (t) => {
     setKind(t.kind); setName(t.name); setEmoji(t.emoji);
@@ -377,7 +312,6 @@ export function GoalSheet({ close, goal = null, prefill = null, used = [] }) {
       category_id: kind === 'pass' || kind === 'season' ? catId : null,
     };
     if (kind === 'goal' && start) body.start_date = start;
-    if (code && code !== goal?.code) body.code = code;
     try {
       if (edit) {
         await api.updateGoal(goal.id, body);
@@ -432,9 +366,6 @@ export function GoalSheet({ close, goal = null, prefill = null, used = [] }) {
       </${List}>`}
       ${kind === 'buffer' && html`<${List}>
         <${AmountField} label="Doelbedrag" cents=${target} onChange=${setTarget} placeholder="auto" />
-      </${List}>`}
-      ${(edit || src.code) && html`<${List}>
-        <${TextField} label="Code" value=${code} onInput=${(v) => setCode(v.replace(/\D/g, '').slice(0, 5))} inputmode="numeric" maxLength=${5} invalid=${!codeOk} placeholder="12345" />
       </${List}>`}
       ${edit && html`<${List} header="Kleur"><li class="field-row is-block"><${ColorPicker} value=${color} onChange=${setColor} /></li></${List}>`}
     </div>

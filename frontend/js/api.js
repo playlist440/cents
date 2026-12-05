@@ -101,7 +101,7 @@ export const api = {
   transactions: (params = {}) => get('/transactions', params),
   transaction: (id) => get(`/transactions/${id}`),
   /* changes: category_id, apply_scope ('one' | 'merchant' | 'merchant_below') + below_cents,
-     apply_to_merchant (older form), tag_ids, tag_always, note, goal_id, manual fields */
+     apply_to_merchant (older form), tag_ids, tag_always, note, manual fields */
   updateTransaction: (id, changes) => patch(`/transactions/${id}`, changes),
   createTransaction: (tx) => post('/transactions', tx),
   deleteTransaction: (id) => del(`/transactions/${id}`),
@@ -153,7 +153,6 @@ export const api = {
 
   /* Slimme aannames and insight preferences (SPEC §13) */
   assumptions: () => get('/assumptions'),
-  forgetGoalLink: (goal_id, description) => del('/goals/links', undefined, { goal_id, description }),
   dismissInsight: (id) => post('/insights/dismiss', { id }),
   muteInsight: (kind, muted = true) => post('/insights/mute', { kind, muted }),
 
@@ -162,8 +161,8 @@ export const api = {
   createGoal: (goal) => post('/goals', goal),
   updateGoal: (id, changes) => patch(`/goals/${id}`, changes),
   deleteGoal: (id) => del(`/goals/${id}`),
-  addGoalEntry: (id, { amount_cents, date, note, transaction_id }) =>
-    post(`/goals/${id}/entries`, { amount_cents, date, note, transaction_id }),
+  addGoalEntry: (id, { amount_cents, date, note }) =>
+    post(`/goals/${id}/entries`, { amount_cents, date, note }),
   setGoalSaldo: (id, saldo_cents) => post(`/goals/${id}/saldo`, { saldo_cents }),
   /* the balances per potje from the bank app: [{goal_id, real_cents or null}] */
   setGoalBalances: ({ date, balances }) => put('/goals/balances', { date, balances }),

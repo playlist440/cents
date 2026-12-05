@@ -142,14 +142,11 @@ or "€ 85 meer dan je meestal overhoudt" in orange).
 Grid of potje cards: Fitness-style ring with the emoji in the centre, name,
 "€ 1.250 van € 3.000", "€ 175 per maand · juli 2027", state chip (Op schema, Loopt achter in
 orange, Gehaald).
-"Nog te verdelen": savings transfers without a potje, each with the potjes as one-tap chips.
 Suggestions as dashed ghost cards ("Buffer · € 9.300", "Jaarlijkse rekeningen · € 96 per
 maand") with a `+`.
 **Nieuw potje** sheet: emoji, naam, doelbedrag, datum (optional), switch "Elk jaar".
 **Potje detail** (push): large ring, saldo, advice sentence ("Met € 175 per maand haal je dit
-in juli 2027"; when behind "Met € 210 per maand haal je het nog"), a card "Koppel je
-spaaropdracht" with the 5-digit code in a pill and a copy button and the one line "Zet dit
-nummer in de omschrijving", the history of entries, and buttons "Geld toevoegen",
+in juli 2027"; when behind "Met € 210 per maand haal je het nog"), the history of entries, and buttons "Geld toevoegen",
 "Saldo aanpassen", edit, archive.
 
 ### Vermogen

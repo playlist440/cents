@@ -47,7 +47,6 @@ class TxPatch(BaseModel):
     tag_ids: list[int] | None = None
     tag_always: bool = False
     note: str | None = Field(default=None, max_length=2000)
-    goal_id: int | None = None
     # boekdatum: the day the overviews count this payment on ("" or null = its own date)
     book_date: str | None = None
     # uitsmeren: count this payment in equal parts over this many months (null or 1 = at once)
@@ -177,8 +176,6 @@ class GoalCreate(BaseModel):
     target_cents: PositiveMoney | None = None
     target_date: str | None = None
     repeat: Literal["none", "yearly"] = "none"
-    keywords: list[str] = Field(default=[], max_length=20)
-    code: str | None = Field(default=None, max_length=5)
     kind: GoalKind | None = None
     category_id: int | None = None
     monthly_cents: PositiveMoney | None = None
@@ -192,8 +189,6 @@ class GoalPatch(BaseModel):
     target_cents: PositiveMoney | None = None
     target_date: str | None = None
     repeat: Literal["none", "yearly"] | None = None
-    keywords: list[str] | None = Field(default=None, max_length=20)
-    code: str | None = Field(default=None, max_length=5)
     archived: bool | None = None
     sort: int | None = None
     kind: GoalKind | None = None
@@ -216,7 +211,6 @@ class GoalEntryBody(BaseModel):
     amount_cents: Money | None = None
     date: str | None = None
     note: str | None = Field(default=None, max_length=500)
-    transaction_id: int | None = None
 
 
 class GoalSaldoBody(BaseModel):
@@ -230,11 +224,6 @@ class InsightDismissBody(BaseModel):
 class InsightMuteBody(BaseModel):
     kind: str = Field(min_length=1, max_length=40)
     muted: bool = True
-
-
-class GoalLinkBody(BaseModel):
-    goal_id: int
-    description: str = Field(min_length=1, max_length=500)
 
 
 class MortgagePartName(BaseModel):

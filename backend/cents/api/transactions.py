@@ -179,10 +179,6 @@ def patch_transaction(tx_id: int, body: TxPatch, conn: sqlite3.Connection = Depe
         if months is not None:
             spread.check_spreadable(conn, tx)
         updates["spread_months"] = months
-    if "goal_id" in sent:
-        if body.goal_id is not None and not db.value(conn, "SELECT 1 FROM goals WHERE id = ?", (body.goal_id,)):
-            raise bad_request("Dit potje bestaat niet.", "unknown_goal")
-        updates["goal_id"] = body.goal_id
     if updates:
         updates["updated_at"] = db.now_iso()
         db.update(conn, "transactions", tx_id, updates)

@@ -315,14 +315,14 @@ def _busy_between(pair: list[dict], txs: list[dict]) -> bool:
     return sum(1 for t in txs if lo < t["date"] < hi and t["id"] not in ids) >= 2
 
 
-GOAL_CODE = re.compile(r"\b[1-9]\d{4}\b")          # a potje code (services/goals.py)
+GOAL_CODE = re.compile(r"\b[1-9]\d{4}\b")          # a savings goal number of the bank
 MONTHS_RE = re.compile(r"\b(jan(uari)?|feb(ruari)?|maart|mrt|apr(il)?|mei|jun(i)?|jul(i)?|aug(ustus)?|"
                        r"sep(t(ember)?)?|okt(ober)?|nov(ember)?|dec(ember)?)\b", re.I)
 POTJE_NOISE = re.compile(r"referentie.*$|kenmerk.*$|\d+|[^\w\s]", re.I)
 
 
 def _potje(description: str | None) -> str:
-    """What a savings order is for: the potje code when there is one, else the description
+    """What a savings order is for: the savings goal number when there is one, else the description
     without dates, months, numbers and references."""
     text = description or ""
     code = GOAL_CODE.search(text)
@@ -457,12 +457,11 @@ def detect_full(rows: list[dict], data_today: date, ignored: set[str] = frozense
                     tail = (flat[-1].get("counterparty_iban") or acc_part)[-4:]
                     account = flat[-1].get("transfer_account_name")
                     if account:                       # own account: "Spaarrekening · Vakantie"
-                        # the stable part of the text (no months, dates or numbers); a code: the potje
+                        # the stable part of the text (no months, dates or numbers), without a goal number
                         nice = (what if not what.startswith("#")
                                 else GOAL_CODE.sub("", flat[-1].get("description") or "").strip(" -·:") or "potje")
                         nice = nice[:40]
                         item["name"] = f"{account} · {nice[:1].upper()}{nice[1:]}" if what else account
-                        item["_potje_code"] = what[1:] if what.startswith("#") else None
                     elif what and sum(1 for d in split.get((flat[-1]["merchant_key"], flat[-1]["amount_cents"] < 0), ())
                                       if d.partition("|")[0] == acc_part) > 1:   # one person, by description: "Kind · Zakgeld"
                         item["name"] = f"{item['name']} · {what[:1].upper()}{what[1:40]}"
@@ -557,11 +556,6 @@ def _computed(conn: sqlite3.Connection) -> dict:
                 pinned.append(item)
                 taken.update(item["_ids"])
         full = pinned + detect_full([r for r in rows if r["id"] not in taken], lg.data_today, ignored)
-        codes = {g["code"]: g["name"] for g in db.rows(conn, "SELECT code, name FROM goals WHERE code IS NOT NULL")}
-        for i in full:
-            code = i.pop("_potje_code", None)
-            if code and code in codes:
-                i["name"] = f"{i['name'].split(' · ')[0]} · {codes[code]}"
         return {"items": [public(i) for i in full],
                 "full": full,
                 "groups": {i["key"]: i["_group"] for i in full},

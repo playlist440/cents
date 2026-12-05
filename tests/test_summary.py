@@ -189,7 +189,7 @@ def test_empty_database_every_endpoint(client, today):
                                                                      "per_year_cents": 0, "count": 0}}
     g = client.get("/api/goals").json()
     assert g["goals"] == [] and g["room"] is None and g["savings_balance_cents"] is None
-    assert g["suggestions"] == [] and g["unassigned"] == []
+    assert g["suggestions"] == [] and "unassigned" not in g
     assert client.get("/api/networth").json() == {"total_cents": 0, "accounts": [], "series": [],
                                                   "home": None, "assets": [],
                                                   "pension_excluded_cents": None}

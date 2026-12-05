@@ -86,7 +86,7 @@ Set `PYTHONDONTWRITEBYTECODE=1` (the folder is cloud-synced).
 Analytics routers: `api/overview.py` (`/overview`, `/trends`, `/categories/{id}/summary`,
 `/tags/{id}/summary`), `api/recurring.py`, `api/goals.py` (`/goals*`, `/goal-entries/{id}`),
 `api/networth.py`, `api/mortgage.py` (`/mortgage*`), `api/assets.py` (`/assets*`), `api/smart.py` (`/assumptions`, `DELETE /recurring/ignore`,
-`DELETE /goals/links`, `/insights/dismiss`, `/insights/mute`; registered before `goals`).
+`/insights/dismiss`, `/insights/mute`).
 `api/calendar.py` (`/calendar`), `api/recap.py` (`/recap`, `/recap/index`).
 `api/settings.py` adds `muted_insight_kinds` and `insight_kinds` to the settings JSON. Sign conventions and every interpretation of SPEC 9 are in DECISIONS.md
 ("Analytics").

@@ -38,17 +38,6 @@
 .pj-ghost-ring { position: relative; display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; border: 8px solid var(--fill-3); font-size: 20px; }
 .pj-ghost-ring i { position: absolute; right: -10px; bottom: -10px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--tint); color: var(--on-tint); box-shadow: 0 0 0 3px var(--bg-grouped); }
 
-/* Nog te verdelen */
-.pj-ua { padding: 12px 0 12px 16px; }
-.pj-ua-top { display: flex; align-items: baseline; gap: 12px; padding-right: 16px; }
-.pj-ua-title { flex: 1; min-width: 0; font: 400 var(--fs-body)/1.25 var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pj-ua-amount { flex: none; font: 400 var(--fs-body)/1.25 var(--font); }
-.pj-ua-sub { font: 400 var(--fs-subhead)/1.3 var(--font); color: var(--label-2); margin-top: 1px; }
-.pj-ua-chips { display: flex; gap: 8px; overflow-x: auto; margin-top: 10px; padding: 6px 16px 6px 0; margin-bottom: -6px; scrollbar-width: none; }
-.pj-ua-chips::-webkit-scrollbar { display: none; }
-.pj-ua-chips .chip { flex: none; height: 36px; padding: 0 14px; border-radius: 18px; }
-.pj-ua-chips .chip::after { content: ""; position: absolute; inset: -4px 0; }
-.pj-ua-chips .chip { position: relative; }
 
 .pj-archived { margin-top: 24px; }
 .pj-archived .list-group { margin-top: 8px; }
@@ -79,10 +68,6 @@
 .pjd-actions .btn { height: 48px; padding: 0 10px; font-size: var(--fs-callout); }
 @media (max-width: 359px) { .pjd-actions .btn { font-size: var(--fs-subhead); } .pjd-actions .btn svg { display: none; } }
 
-.pjd-code { border-radius: var(--r-list); }
-.pjd-code-row { display: flex; align-items: center; gap: 12px; }
-.pjd-code-label { flex: 1; font: 600 var(--fs-headline)/1.25 var(--font); letter-spacing: -.02em; }
-.pjd-code-pill { display: inline-flex; align-items: center; height: 44px; padding: 0 18px; border-radius: 22px; background: var(--fill-4); box-shadow: inset 0 0 0 var(--hair) var(--sep);
   font: 600 1.375rem/1 var(--font-rounded); letter-spacing: .14em; -webkit-user-select: all; user-select: all; }
 
 .pjd-kind { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--fill-4); color: var(--label-2); }
@@ -108,7 +93,6 @@
 .pj-sugg { background: transparent; box-shadow: inset 0 0 0 1px var(--sep); }
 .pj-sugg .pj-card-name, .pj-sugg .pj-card-amount b { color: var(--label-2); }
 .pj-sugg-btn { align-self: flex-start; margin-top: 10px; }
-.pj-ua-new { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
 
 /* Savings divided: numbers side by side, wrapping */
 .pj-split { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 14px; row-gap: 2px; }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.0 — 2026-12-05
+
+Potjes
+- Cents koppelt geen overboekingen tussen betaal- en spaarrekening meer aan potjes. De potjescode, het herkennen op naam of trefwoord, geleerde koppelingen, "Nog te verdelen" en de potjeskeuze bij een overboeking zijn weg. Een potje volgt het saldo dat je uit de bank-app invoert en het bakje waaruit het betaalt. Oude boekingen blijven als geschiedenis staan.
+- Een Maand-potje (zoals boodschappen) loopt elke maand leeg: geen "hoort", geen Tekort en nooit een overboeking van een ander potje. De ring toont wat er van het maandbedrag over is.
+- Zonder ingevoerd saldo rekent een Maand-potje met het maandbedrag min wat het bakje deze maand uitgaf; zonder maandbedrag met wat het bakje gemiddeld per maand kost.
+
 ## 1.6.1 — 2026-12-05
 
 - Nog te besteden: wat je uitgeeft in een bakje dat aan een potje gekoppeld is (zoals Boodschappen aan het boodschappenpotje), betaal je uit dat potje. Die uitgaven tellen niet meer mee als normale dagelijkse uitgaven van de betaalrekening, en het geld dat daarvoor van de spaarrekening terugkomt ook niet. Alleen het bakje bepaalt dit: overboekingen worden nooit aan een potje gekoppeld.

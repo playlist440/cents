@@ -369,10 +369,8 @@
 - 2026-11-14 · **Assumptions.** `GET /assumptions` (module `services/smart.py`; the core's
   `services/assumptions.py` holds engine thresholds). `salary` = live recurring income items in
   bakje `salaris`; `accounts[].type_source` = `import` when an import created/filled the
-  account, else `user` (a later type change by the user is not tracked); `goal_links` = learned
-  description → goal links from manual assignments; `DELETE /goals/links {goal_id,
-  description}` stores the link in the private setting `_forgotten_goal_links` so it is no
-  longer used. `suggestion.month_start_day` = usual day of the largest monthly salary when the
+  account, else `user` (a later type change by the user is not tracked). (`goal_links` and
+  `DELETE /goals/links` were removed in 1.7 with transfer linking.) `suggestion.month_start_day` = usual day of the largest monthly salary when the
   last six days lie within 4 days, 2–28, and differ from the setting.
 - 2026-11-14 · **Calculation review (core).** CAMT `RvslInd` no longer flips the sign
   (`CdtDbtInd` is the real direction; SPEC §5 was wrong); the flag is kept as `reversal` in the
@@ -695,3 +693,8 @@
   backwards before the first entry (like the mortgage); pension and other count 0 before their
   first entry (like accounts), so adding crypto today does not rewrite past months.
 - **Calm by default.** Nothing appears without an item; mock data has none (the `+` flow works).
+- 2026-12-05 · **No transfer linking for potjes (1.7).** Transfers between checking and savings
+  are never linked to a potje: the 5-digit code, name/keyword matching, learned links, "Nog te
+  verdelen" and the potje picker on a transfer are gone. Potjes follow the balance typed over
+  from the bank app and the bakje they pay for. Old entries stay as history. A Maand potje runs
+  down every month by design: no "hoort", no Tekort, never part of the transfers between potjes.

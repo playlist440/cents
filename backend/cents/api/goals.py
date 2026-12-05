@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import json
 import sqlite3
 
 from fastapi import APIRouter, Depends
 
 from .. import db
-from ..errors import ApiError, bad_request, not_found
+from ..errors import bad_request, not_found
 from ..schemas import GoalBalancesBody, GoalCreate, GoalEntryBody, GoalPatch, GoalSaldoBody, iso_date
 from ..services import goals, periods
 from .deps import get_conn
@@ -21,22 +20,6 @@ def load_goal(conn: sqlite3.Connection, goal_id: int) -> dict:
     if not goal:
         raise not_found("Dit potje bestaat niet (meer).")
     return goal
-
-
-def _code(conn: sqlite3.Connection, code: str | None, own_id: int | None = None) -> str:
-    if code is None:
-        return goals.new_code(conn)
-    code = code.strip()
-    if not goals.valid_code(code):
-        raise bad_request("Een code is 5 cijfers en begint niet met 0.", "bad_code")
-    other = db.value(conn, "SELECT id FROM goals WHERE code = ?", (code,))
-    if other and other != own_id:
-        raise ApiError(409, "code_exists", "Deze code hoort al bij een ander potje.")
-    return code
-
-
-def _keywords(words: list[str]) -> str:
-    return json.dumps([w.strip().lower() for w in words if w and w.strip()], ensure_ascii=False)
 
 
 @router.get("/goals")
@@ -66,12 +49,10 @@ def create_goal(body: GoalCreate, conn: sqlite3.Connection = Depends(get_conn)) 
         "target_cents": body.target_cents, "target_date": target_date,
         # a yearly potje starts over after its date (roll_over)
         "repeat": "yearly" if kind == "season" and target_date else body.repeat,
-        "code": _code(conn, body.code), "keywords": _keywords(body.keywords),
         "archived": 0, "sort": sort, "created_at": db.now_iso(),
         "kind": kind, "category_id": _category(conn, body.category_id),
         "monthly_cents": body.monthly_cents,
         "start_date": iso_date(body.start_date) or periods.today().isoformat()})
-    goals.match_transfers(conn)
     return goals.one_goal(conn, goal_id)
 
 
@@ -98,10 +79,6 @@ def patch_goal(goal_id: int, body: GoalPatch, conn: sqlite3.Connection = Depends
         updates["name"] = body.name.strip()
     if "target_date" in sent:
         updates["target_date"] = iso_date(body.target_date)
-    if "keywords" in sent:
-        updates["keywords"] = _keywords(body.keywords or [])
-    if "code" in sent and body.code:
-        updates["code"] = _code(conn, body.code, goal_id)
     if "archived" in sent and body.archived is not None:
         updates["archived"] = int(body.archived)
     if "kind" in sent and body.kind:
@@ -119,8 +96,6 @@ def patch_goal(goal_id: int, body: GoalPatch, conn: sqlite3.Connection = Depends
     if goal["kind"] == "season" and goal["target_date"]:
         updates["repeat"] = "yearly"
     db.update(conn, "goals", goal_id, updates)
-    if {"name", "keywords", "code"} & updates.keys() or updates.get("archived") == 0:
-        goals.match_transfers(conn)
     return goals.one_goal(conn, goal_id)
 
 
@@ -136,37 +111,12 @@ def delete_goal(goal_id: int, conn: sqlite3.Connection = Depends(get_conn)) -> d
 @router.post("/goals/{goal_id}/entries")
 def add_entry(goal_id: int, body: GoalEntryBody, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
     load_goal(conn, goal_id)
-    if body.transaction_id is not None:
-        tx = db.row(conn, """SELECT t.*, a.type AS account_type FROM transactions t
-                             JOIN accounts a ON a.id = t.account_id WHERE t.id = ?""",
-                    (body.transaction_id,))
-        if not tx:
-            raise not_found("Deze betaling bestaat niet (meer).")
-        if body.amount_cents:
-            # part of a transfer: replace this goal's share, keep the other goals' shares
-            whole = goals.goal_amount(tx, tx["account_type"])
-            others = db.value(conn, "SELECT COALESCE(SUM(amount_cents), 0) FROM goal_entries "
-                                    "WHERE transaction_id = ? AND goal_id != ?", (tx["id"], goal_id))
-            same_sign = (body.amount_cents > 0) == (whole > 0)
-            if not same_sign or abs(others + body.amount_cents) > abs(whole):
-                raise bad_request("Samen is dit meer dan het bedrag van de overboeking.", "split_too_large")
-            conn.execute("DELETE FROM goal_entries WHERE transaction_id = ? AND goal_id = ?",
-                         (tx["id"], goal_id))
-            if tx["goal_id"] is None:
-                conn.execute("UPDATE transactions SET goal_id = ? WHERE id = ?", (goal_id, tx["id"]))
-            entry_id = db.insert(conn, "goal_entries", {
-                "goal_id": goal_id, "date": tx["date"], "amount_cents": body.amount_cents,
-                "transaction_id": tx["id"], "kind": "manual", "note": body.note})
-        else:
-            conn.execute("DELETE FROM goal_entries WHERE transaction_id = ?", (tx["id"],))
-            entry_id = goals.assign(conn, tx, goal_id, "manual")
-    else:
-        if not body.amount_cents:
-            raise bad_request("Vul een bedrag in.", "no_amount")
-        entry_id = db.insert(conn, "goal_entries", {
-            "goal_id": goal_id, "date": iso_date(body.date) or periods.today().isoformat(),
-            "amount_cents": body.amount_cents, "transaction_id": None, "kind": "manual",
-            "note": (body.note or "").strip() or None})
+    if not body.amount_cents:
+        raise bad_request("Vul een bedrag in.", "no_amount")
+    entry_id = db.insert(conn, "goal_entries", {
+        "goal_id": goal_id, "date": iso_date(body.date) or periods.today().isoformat(),
+        "amount_cents": body.amount_cents, "transaction_id": None, "kind": "manual",
+        "note": (body.note or "").strip() or None})
     entry = db.row(conn, "SELECT * FROM goal_entries WHERE id = ?", (entry_id,))
     return {"entry": goals.entry_json(entry), "goal": goals.one_goal(conn, goal_id)}
 

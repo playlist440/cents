@@ -1,5 +1,5 @@
 """Smart assumptions and insight preferences: GET /assumptions, DELETE /recurring/ignore,
-DELETE /goals/links, POST /insights/dismiss, POST /insights/mute."""
+POST /insights/dismiss, POST /insights/mute."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ import sqlite3
 from fastapi import APIRouter, Depends
 
 from ..errors import bad_request
-from ..schemas import GoalLinkBody, InsightDismissBody, InsightMuteBody, RecurringIgnoreBody
-from ..services import goals, insights, smart
+from ..schemas import InsightDismissBody, InsightMuteBody, RecurringIgnoreBody
+from ..services import insights, smart
 from .deps import get_conn
 
 router = APIRouter()
@@ -23,12 +23,6 @@ def get_assumptions(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
 @router.delete("/recurring/ignore")
 def unignore_recurring(body: RecurringIgnoreBody, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
     conn.execute("DELETE FROM recurring_ignored WHERE key = ?", (body.key.strip(),))
-    return {"ok": True}
-
-
-@router.delete("/goals/links")
-def forget_goal_link(body: GoalLinkBody, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
-    goals.forget_link(conn, body.goal_id, body.description)
     return {"ok": True}
 
 

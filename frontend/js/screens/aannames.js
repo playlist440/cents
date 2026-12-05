@@ -2,14 +2,14 @@
 // row with a switch or an undo action. Salary series, account soorten (import or own choice),
 // suggested month start day, Nog te besteden (salarisdag, buffer, ondergrens betaalrekening), the
 // small-amount split at fuel stations, ignored vaste lasten,
-// learned potje links, insight kinds, automatic prices of funds, and a link to Geleerde regels.
+// insight kinds, automatic prices of funds, and a link to Geleerde regels.
 // iPhone: a pushed screen; Mac: a section of the Instellingen split.
 
 import { html, useState } from '../vendor/preact-htm.js';
 import { api } from '../api.js';
 import { useQuery, useStore, invalidate } from '../store.js';
 import { navigate } from '../router.js';
-import { money, euros, freqLabel, plural, shortDate } from '../format.js';
+import { money, euros, freqLabel, shortDate } from '../format.js';
 import { Screen } from '../components/Screen.js';
 import { List, ListRow } from '../components/List.js';
 import { Button, Switch } from '../components/Controls.js';
@@ -18,7 +18,6 @@ import { openMenu } from '../components/Menu.js';
 import { toast } from '../components/Toast.js';
 import { Icon } from '../icons.js';
 import { useLayout } from '../hooks.js';
-import { commitLater, usePending } from './_kit.js';
 import { InstSplit } from './instellingen.js';
 import { Iban } from '../components/Iban.js';
 
@@ -37,17 +36,16 @@ export function Aannames() {
   const desk = useLayout() === 'wide';
   const a = useQuery('assumptions', () => api.assumptions());
   const st = useQuery('settings', () => api.settings());
-  const pending = usePending();
   const body = !a.data
     ? (a.error ? html`<${EmptyState} emoji="🧠" title="Laadt niet" subtitle=${a.error.message} action=${{ label: 'Probeer opnieuw', variant: 'tinted', onClick: () => a.reload() }} />`
       : html`<div class="inset" aria-busy="true" aria-label="Laden">${[0, 1, 2, 3].map(() => html`<div class="row"><span class="row-main"><${Skeleton} w="50%" h=${15} /></span></div>`)}</div>`)
-    : html`<${Content} a=${a.data} settings=${st.data} pending=${pending} />`;
+    : html`<${Content} a=${a.data} settings=${st.data} />`;
   return html`<${Screen} title="Slimme aannames" back=${desk ? false : { to: '/instellingen', label: 'Terug' }} class="inst sa">
     ${desk ? html`<${InstSplit} active="aannames">${body}</${InstSplit}>` : body}
   </${Screen}>`;
 }
 
-function Content({ a, settings, pending }) {
+function Content({ a, settings }) {
   const boot = useStore((s) => s.boot);
   const fuel = settings?.assumptions?.small_amount_at_fuel || boot?.settings?.assumptions?.small_amount_at_fuel || null;
   const as = settings?.assumptions || boot?.settings?.assumptions || {};
@@ -59,7 +57,6 @@ function Content({ a, settings, pending }) {
   const kinds = settings?.insight_kinds || [];
   const suggested = a.suggestion?.month_start_day;
   const [showKinds, setShowKinds] = useState(false);
-  const links = (a.goal_links || []).filter((l) => !pending.has(`link:${l.goal_id}:${l.description}`));
 
   const setType = (acc, type) => async () => {
     const before = acc.type;
@@ -112,10 +109,6 @@ function Content({ a, settings, pending }) {
       invalidate();
       toast({ text: `${it.name} is weer een vaste last`, icon: 'check', action: { label: 'Herstel', onClick: async () => { try { await api.ignoreRecurring(it.key); invalidate(); } catch (err) { fail(err); } } } });
     } catch (err) { fail(err); }
-  };
-  const forget = (l) => {
-    const undo = commitLater(`link:${l.goal_id}:${l.description}`, () => api.forgetGoalLink(l.goal_id, l.description));
-    toast({ text: `„${l.description}” vergeten`, icon: 'check', action: { label: 'Herstel', onClick: undo } });
   };
   const toggleKind = async (kind, on) => {
     try { await api.muteInsight(kind, !on); invalidate(); } catch (err) { fail(err); }
@@ -185,12 +178,6 @@ function Content({ a, settings, pending }) {
       ${(a.recurring_ignored || []).map((it) => html`<${ListRow} key=${it.key} title=${it.name} subtitle="Geen vaste last"
         accessory=${html`<${Button} size="small" variant="gray" onClick=${() => unignore(it)}>Zet terug</${Button}>`} />`)}
     </${List}>
-
-    ${links.length > 0 && html`<${List} header="Potjes herkennen">
-      ${links.map((l) => html`<${ListRow} key=${l.goal_id + l.description} icon="potjes" iconColor="teal" title=${`„${l.description}”`}
-        subtitle=${`${l.goal_name}${l.count ? ' · ' + plural(l.count, 'keer', 'keer') : ''}`}
-        accessory=${html`<${Button} size="small" variant="gray" onClick=${() => forget(l)}>Vergeet</${Button}>`} />`)}
-    </${List}>`}
 
     ${kinds.length > 0 && html`<${List}>
       <li class="row-li"><button type="button" class="row has-lead is-button" aria-expanded=${showKinds ? 'true' : 'false'} onClick=${() => setShowKinds(!showKinds)}>

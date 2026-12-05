@@ -146,7 +146,7 @@ def test_season_without_bakje_saves_towards_its_date(client, book, today):
     assert after["advised_cents"] == 20000 and after["target_date"] == "2027-07-15"   # rolled over
 
 
-def test_pass_potje_minus_what_went_back_or_was_spent(client, book, today):
+def test_pass_potje_runs_down_without_a_shortfall(client, book, today):
     chk, sav = household(book, savings=1000000)
     today("2026-11-20")
     cats = {c["key"]: c["id"] for c in client.get("/api/categories").json()}
@@ -155,16 +155,29 @@ def test_pass_potje_minus_what_went_back_or_was_spent(client, book, today):
     pot = client.post("/api/goals", json={"name": "Boodschappen", "kind": "pass", "monthly_cents": 60000,
                                           "category_id": cats["boodschappen"]}).json()
     assert (pot["advised_cents"], pot["used_cents"], pot["monthly_cents"]) == (45000, 15000, 60000)
-    # weekly transfers back from the potje: those count, not the bakje
+    assert pot["status"] == "on_track" and pot["progress"] == 0.75
+    # weekly transfers back to checking are no spending of the potje (never linked to it)
     for day in ("2026-11-02", "2026-11-09", "2026-11-16"):
         book.tx(chk, day, 10000, "sparen", "Spaar", kind="transfer", to=sav, description="boodschappen")
     book.commit()
-    client.patch(f"/api/goals/{pot['id']}", json={"keywords": ["boodschappen"]})
     pot = by_name(client.get("/api/goals").json())["Boodschappen"]
-    assert (pot["advised_cents"], pot["used_cents"]) == (30000, 30000)
+    assert (pot["advised_cents"], pot["used_cents"]) == (45000, 15000)
     # never below zero
-    client.patch(f"/api/goals/{pot['id']}", json={"monthly_cents": 20000})
+    client.patch(f"/api/goals/{pot['id']}", json={"monthly_cents": 10000})
     assert by_name(client.get("/api/goals").json())["Boodschappen"]["advised_cents"] == 0
+    client.patch(f"/api/goals/{pot['id']}", json={"monthly_cents": 60000})
+    # the bank app shows € 120 left halfway the month: that is what it should hold, no shortfall
+    # and no transfer from another potje
+    client.post("/api/goals", json={"name": "Spulletjes", "kind": "goal", "target_cents": 50000})
+    g = client.get("/api/goals").json()
+    ids = {x["name"]: x["id"] for x in g["goals"]}
+    g = client.put("/api/goals/balances", json={"balances": [
+        {"goal_id": ids["Boodschappen"], "real_cents": 12000},
+        {"goal_id": ids["Spulletjes"], "real_cents": 50000}]}).json()
+    pot = by_name(g)["Boodschappen"]
+    assert pot["advised_cents"] == 12000 and pot["status"] == "on_track" and pot["progress"] == 0.2
+    assert not any(m["to_id"] == ids["Boodschappen"] or m["from_id"] == ids["Boodschappen"]
+                   for m in g["plan"]["moves"])
 
 
 def test_fuel_is_no_car_maintenance(client, book, today):

@@ -172,7 +172,7 @@ export function TagEditor({ tagIds = [], onChange, label = 'Tags' }) {
 
 /* ---------- Change channel ---------- */
 // Lists subscribe so an edit shows immediately, before invalidate()'s refetch lands.
-// change = { ids?: number[], merchant_key?: string, set: { category_id?, tag_ids?, note?, goal_id? }, removed?: true }
+// change = { ids?: number[], merchant_key?: string, set: { category_id?, tag_ids?, note? }, removed?: true }
 
 const txListeners = new Set();
 export function emitTxChange(change) { txListeners.forEach((fn) => fn(change)); }

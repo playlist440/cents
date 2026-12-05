@@ -108,14 +108,10 @@ def test_demo_household(tmp_path, real_library, frozen):
         kinds = {i["kind"] for i in ov["insights"]}
         assert {"duplicate", "new_recurring"} <= kinds and len(ov["insights"]) <= 5
 
-        # goals by code and by name; a withdrawal subtracts
-        code = client.post("/api/goals", json={"name": "Auto", "target_cents": 1500000,
-                                               "code": "41827"}).json()
+        # savings transfers are never linked to a potje (not by number, not by name)
         vak = client.post("/api/goals", json={"name": "Vakantie", "target_cents": 300000,
                                               "target_date": "2027-07-15", "repeat": "yearly"}).json()
-        assert code["saldo_cents"] == 17 * 50000          # June 2025 - October 2026
-        assert any(e["amount_cents"] < 0 for e in vak["entries"])
-        assert 0 < vak["saldo_cents"] < 17 * 25000
+        assert vak["saldo_cents"] == 0 and vak["entries"] == [] and "code" not in vak
 
         # calendar, recap and trends agree
         fixed_keys = {i["key"] for i in rec["items"]
