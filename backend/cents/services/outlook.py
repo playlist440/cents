@@ -186,7 +186,7 @@ def buffer_target(conn: sqlite3.Connection, lg: Ledger, items: list[dict],
                   pots: list[dict] | None = None) -> tuple[int, str]:
     """The one buffer target (SPEC 9): the target of the buffer potje when it has one, else
     the assumption. Returns (cents, source) with source `potje` or `assumption`."""
-    pots = pots if pots is not None else [g for g in goals_mod.overview(conn)["goals"] if is_buffer(g["name"])]
+    pots = pots if pots is not None else [g for g in goals_mod.overview(conn)["goals"] if g.get("kind") == "buffer"]
     pot_target = sum(g["target_cents"] or 0 for g in pots)
     if pot_target > 0:
         return pot_target, "potje"
@@ -198,10 +198,15 @@ def buffer_status(conn: sqlite3.Connection, lg: Ledger, items: list[dict]) -> di
     not in potjes (at most the target). `months` = how many months of fixed costs it covers."""
     savings = sum(a["balance_cents"] for a in balance_accounts(conn) if a["type"] == "savings")
     active = goals_mod.overview(conn)["goals"]
-    pots = [g for g in active if is_buffer(g["name"])]
+    # the buffer potje (kind buffer) with the same balance Potjes shows; without one the
+    # savings set aside for it in goals.free_savings (one definition, audit A3)
+    pots = [g for g in active if g.get("kind") == "buffer"]
     target, target_source = buffer_target(conn, lg, items, pots)
+    fs = goals_mod.free_savings(conn)
     if pots:
-        saved, source = sum(max(0, g["saldo_cents"]) for g in pots), "potje"
+        saved, source = sum(max(0, g.get("balance_cents", g["saldo_cents"])) for g in pots), "potje"
+    elif fs:
+        saved, source = fs["buffer_cents"], "savings"
     else:
         free_savings = max(0, savings - sum(max(0, g["saldo_cents"]) for g in active))
         saved, source = (min(free_savings, target) if target else free_savings), "savings"
@@ -365,10 +370,14 @@ def free(conn: sqlite3.Connection, lg: Ledger, items: list[dict], buf: dict | No
     stale_of = lambda d: bool(d) and (lg.today - date.fromisoformat(d)).days > STALE_DAYS  # noqa: E731
     acc_json = lambda a: {"name": a["name"], "type": a["type"], "balance_cents": a["balance_cents"],  # noqa: E731
                           "as_of": a["as_of"], "stale": stale_of(a["as_of"])}
+    fs = goals_mod.free_savings(conn)
+    if fs:                      # the one vrij spaargeld, the same as on Potjes (audit A3)
+        goals_cents, reserved = fs["pots_cents"], fs["buffer_cents"]
     savings_out = None
     if saving_accounts:
         savings_out = {"balance_cents": savings, "goals_cents": goals_cents,
-                       "buffer_cents": reserved, "free_cents": max(0, savings - goals_cents - reserved),
+                       "buffer_cents": reserved,
+                       "free_cents": fs["free_cents"] if fs else max(0, savings - goals_cents - reserved),
                        "accounts": [acc_json(a) for a in saving_accounts]}
     return {"total_cents": total, "balances_cents": balances,
             "fixed_until_payday_cents": fixed, "fixed_overdue_cents": overdue_cents,

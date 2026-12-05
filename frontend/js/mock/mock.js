@@ -9,7 +9,7 @@
 import { generate } from './data.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.5.0-mock';
+const VERSION = '1.6.0-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -735,10 +735,12 @@ function outlook() {
   // without credit-card settlement lumps (estimated separately)
   const rates = hist.slice(0, 6).map((x) => (flows(x).daily - flows(x).spreadDaily - flows(x).card) / periodObj(x).days_total);
   const rate = rates.length ? median(rates) : 0;
-  const goals = goalsData().goals;
+  const gd = goalsData();
+  const goals = gd.goals;
+  const fs = gd.free_savings;      // the one vrij spaargeld (goals.free_savings, audit A3)
   const monthlyFixed = monthlyFixedCosts();
   // one buffer (SPEC 9): the target of the buffer potje when it has one, else the assumption
-  const pots = goals.filter((g) => /buffer/i.test(g.name));
+  const pots = goals.filter((g) => g.kind === 'buffer');
   const potTarget = pots.reduce((s, g) => s + (g.target_cents || 0), 0);
   const target = potTarget > 0 ? potTarget : assumedBuffer()[0];
 
@@ -748,7 +750,7 @@ function outlook() {
   const savingsTotal = savingAccs.reduce((s, x) => s + x.balance_cents, 0);
   {
     const freeSav = Math.max(0, savingsTotal - goals.reduce((s, g) => s + Math.max(0, g.saldo_cents), 0));
-    const saved = pots.length ? pots.reduce((s, g) => s + Math.max(0, g.saldo_cents), 0) : target ? Math.min(freeSav, target) : freeSav;
+    const saved = pots.length ? pots.reduce((s, g) => s + Math.max(0, g.balance_cents ?? g.saldo_cents), 0) : fs ? fs.buffer_cents : target ? Math.min(freeSav, target) : freeSav;
     if (target || saved) {
       buffer = { saved_cents: saved, target_cents: target, source: pots.length ? 'potje' : 'savings',
         target_source: potTarget > 0 ? 'potje' : 'assumption', goal_id: pots[0]?.id ?? null, monthly_fixed_cents: Math.round(monthlyFixed),
@@ -792,8 +794,8 @@ function outlook() {
     const total = balances + incomeCents - fixed - overdueCents - toSavings - credit - (card ? card.cents : 0) - daily;
     const daysLeft = daysBetween(db.today, pay);
     const inGoals = goals.reduce((s, g) => s + Math.max(0, g.saldo_cents), 0);
-    const goalsCents = savingsTotal > 0 ? Math.min(inGoals, savingsTotal) : 0;
-    const reserved = buffer && buffer.source === 'savings' ? Math.min(buffer.saved_cents, buffer.target_cents || 0, Math.max(0, savingsTotal - goalsCents)) : 0;
+    const goalsCents = fs ? fs.pots_cents : savingsTotal > 0 ? Math.min(inGoals, savingsTotal) : 0;
+    const reserved = fs ? fs.buffer_cents : buffer && buffer.source === 'savings' ? Math.min(buffer.saved_cents, buffer.target_cents || 0, Math.max(0, savingsTotal - goalsCents)) : 0;
     const accJson = (x) => ({ name: x.name, type: x.type, balance_cents: x.balance_cents, as_of: x.as_of, stale: stale(x.as_of) });
     free = {
       total_cents: total, balances_cents: balances, fixed_until_payday_cents: fixed, fixed_overdue_cents: overdueCents, fixed_overdue: overdue,
@@ -803,7 +805,7 @@ function outlook() {
       day_budget_cents: daysLeft > 0 ? Math.max(0, Math.round(rate + total / daysLeft)) : null,
       payday: pay, payday_source: source, salary_pending: pay <= db.today, as_of, stale: stale(as_of),
       accounts: checking.map(accJson),
-      savings: savingAccs.length ? { balance_cents: savingsTotal, goals_cents: goalsCents, buffer_cents: reserved, free_cents: Math.max(0, savingsTotal - goalsCents - reserved), accounts: savingAccs.map(accJson) } : null,
+      savings: savingAccs.length ? { balance_cents: savingsTotal, goals_cents: goalsCents, buffer_cents: reserved, free_cents: fs ? fs.free_cents : Math.max(0, savingsTotal - goalsCents - reserved), accounts: savingAccs.map(accJson) } : null,
     };
   }
 

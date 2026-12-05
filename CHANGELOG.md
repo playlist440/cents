@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.6.0 — 2026-12-05
+
+Potjes
+- Potjes hebben een soort: Maand (zoals boodschappen), Jaar met seizoen (zoals cadeaus en vakantie), Doel (bedrag en datum) of Buffer, met sjablonen en een optioneel bakje.
+- Cents rekent per potje uit wat er nu hoort te staan en verdeelt je echte spaarsaldo over de potjes. Is er te weinig, dan gaat eerst wat binnenkort nodig is, dan de buffer, dan de rest naar verhouding.
+- Saldi uit je bank-app invoeren in één scherm geeft een lijst overboekingen tussen potjes.
+- "Splits af" maakt van één potje twee, bijvoorbeeld Hond en Hond later.
+
+Vermogen
+- Tik op een rekening, belegging, fonds, woning of pensioen voor het verloop in de tijd (3M · 1J · 5J · Alles).
+- Beleggingen: waarde en inleg als twee lijnen, per fonds, per rekening en alles samen. Verkochte fondsen stoppen bij de verkoop.
+
+Eén definitie per begrip
+- Het Tekort en de waarschuwing voor de betaalrekening tonen hetzelfde bedrag en dezelfde dag, ook met een ondergrens.
+- "Komt nog" loopt overal tot je salaris: Overzicht, Vaste lasten-tegel, Binnenkort en Kalender. Sparen telt in de Kalender niet meer als kosten.
+- "Nog niet afgeschreven" is overal hetzelfde: een oranje klokje met de datum.
+- Vaste lasten als % van je inkomen rekent met de hele hypotheekbetaling, net als het bedrag ernaast en de woonlasten.
+- Eén "over per maand" en één vrij spaargeld voor Overzicht en Potjes. Geen buffer-voorstel meer als de buffer al gevuld is. Geen "zet in een potje" meer naast een tekort.
+
+Minder tekst
+- Eén (i)-knop opent de uitleg van alle woorden. Uitlegzinnen op de schermen zijn vervangen door balken, streepjes, grijs en labels.
+
 ## 1.5.0 — 2026-12-05
 
 - Nieuw bakje Betaalverzoeken (📲): Tikkies en betaalverzoeken van de bank, betaald of ontvangen, komen daar vanzelf in, ook als er een naam bij staat. Tikkies die je eerder in Overig had gezet, verhuizen één keer mee. Een ontvangen tikkie telt als minder uitgegeven, niet als inkomen.

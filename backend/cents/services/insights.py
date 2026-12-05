@@ -457,7 +457,7 @@ def goal_news(conn: sqlite3.Connection, lg: Ledger, p: Period, ov: dict) -> list
     for g in goals_mod.overview(conn)["goals"]:
         emoji = g["emoji"] or "🎯"
         if g["status"] == "overdue":
-            rest = max(0, (g["target_cents"] or 0) - g["saldo_cents"])
+            rest = max(0, (g["target_cents"] or 0) - g.get("balance_cents", g["saldo_cents"]))
             out.append(make("goal_behind", f"goal_behind:{g['id']}:{g['target_date']}", "info", emoji,
                             f"{g['name']}: datum voorbij, nog {euro(rest)}",
                             "goal", {"id": g["id"]}, rest))
@@ -467,7 +467,7 @@ def goal_news(conn: sqlite3.Connection, lg: Ledger, p: Period, ov: dict) -> list
                             "goal", {"id": g["id"]}, g["catch_up_cents"]))
         elif g["status"] == "reached" and g["entries"] and g["entries"][0]["date"] >= recent:
             out.append(make("goal_reached", f"goal_reached:{g['id']}", "good", emoji,
-                            f"{g['name']} is gehaald", "goal", {"id": g["id"]}, g["saldo_cents"]))
+                            f"{g['name']} is gehaald", "goal", {"id": g["id"]}, g.get("balance_cents", g["saldo_cents"])))
     return out[:2]
 
 

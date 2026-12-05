@@ -131,11 +131,10 @@ def test_savings_add_up(demo):
     goals = get(demo, "/goals")
     s = ov["free"]["savings"]
     assert s["balance_cents"] == goals["savings_balance_cents"]
-    in_pots = sum(max(0, g["saldo_cents"]) for g in goals["goals"])
-    assert s["goals_cents"] == min(in_pots, max(0, s["balance_cents"]))
-    assert s["free_cents"] == max(0, s["balance_cents"] - s["goals_cents"] - s["buffer_cents"])
-    # Potjes "vrij" is the one vrij spaargeld (goals.free_savings, audit A3)
+    # Overzicht and Potjes show the one vrij spaargeld (goals.free_savings, audit A3)
     fs = goals["free_savings"]
+    assert (s["goals_cents"], s["buffer_cents"], s["free_cents"]) == (
+        fs["pots_cents"], fs["buffer_cents"], fs["free_cents"])
     assert goals["unallocated_cents"] == fs["free_cents"]
     assert fs["free_cents"] == max(0, fs["balance_cents"]) - fs["pots_cents"] - fs["buffer_cents"] >= 0
 

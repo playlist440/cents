@@ -85,33 +85,32 @@ def test_transfer_between_own_accounts_moves_between_free_and_savings(client, bo
 
 
 def test_potjes_and_buffer_are_savings_not_free(client, book):
+    """Potjes and the buffer live on the savings account: never in Nog te besteden. The
+    Overzicht shows the one vrij spaargeld of Potjes (goals.free_savings, audit A3)."""
     household(book)
     set_assumption(client, "buffer", {"amount_cents": 0})
     base = 200000 - 10000 - round(10 * RATE)
     assert overview(client)["free"]["total_cents"] == base
-    g = client.post("/api/goals", json={"name": "Vakantie", "target_cents": 300000}).json()
-    client.post(f"/api/goals/{g['id']}/saldo", json={"saldo_cents": 120000})
+    client.post("/api/goals", json={"name": "Vakantie", "target_cents": 300000})
     set_assumption(client, "buffer", {"amount_cents": 200000})
     o = overview(client)
     assert o["free"]["total_cents"] == base                # potjes live on the savings account
     s = o["free"]["savings"]
-    assert s["goals_cents"] == 120000
-    # only savings that form the buffer are set aside, never the unfilled part of the target
-    assert s["buffer_cents"] == 200000 and s["free_cents"] == 500000 - 120000 - 200000
-    # buffer bar: savings outside potjes (€ 3.800), capped at the target
+    fs = client.get("/api/goals").json()["free_savings"]
+    assert (s["goals_cents"], s["buffer_cents"], s["free_cents"]) == (
+        fs["pots_cents"], fs["buffer_cents"], fs["free_cents"])
+    assert s["goals_cents"] + s["buffer_cents"] + s["free_cents"] == 500000
     b = o["buffer"]
     assert (b["saved_cents"], b["target_cents"], b["source"], b["target_source"]) == (
-        200000, 200000, "savings", "assumption")
-    assert b["months"] == round(200000 / 110000, 1) and b["target_months"] == 1.8
-    # a potje named "Buffer" is the buffer, and its target is the one buffer target
-    pot = client.post("/api/goals", json={"name": "Buffer", "target_cents": 500000}).json()
-    client.post(f"/api/goals/{pot['id']}/saldo", json={"saldo_cents": 50000})
+        s["buffer_cents"], 200000, "savings", "assumption")
+    # a buffer potje is the buffer, with the balance Potjes shows and its target
+    pot = client.post("/api/goals", json={"name": "Buffer", "kind": "buffer", "target_cents": 500000}).json()
     o = overview(client)
-    assert o["free"]["total_cents"] == base and o["free"]["savings"]["goals_cents"] == 170000
-    assert o["free"]["savings"]["buffer_cents"] == 0       # already in the potje
+    assert o["free"]["total_cents"] == base
+    shown = next(g for g in client.get("/api/goals").json()["goals"] if g["id"] == pot["id"])
     b = o["buffer"]
     assert (b["saved_cents"], b["source"], b["target_cents"], b["target_source"], b["goal_id"]) == (
-        50000, "potje", 500000, "potje", pot["id"])
+        max(0, shown["balance_cents"]), "potje", 500000, "potje", pot["id"])
     set_assumption(client, "buffer", {"months": 3, "amount_cents": None})
     assert overview(client)["buffer"]["target_cents"] == 500000
     # a buffer potje without a target follows the assumption
