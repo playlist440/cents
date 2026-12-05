@@ -418,10 +418,12 @@ def test_income_before_payday_and_one_prediction(client, book):
     o = overview(client)
     f, w = o["free"], o["checking_warning"]
     assert f["income_until_payday"] == [{"name": "Belastingdienst", "date": "2026-03-20", "cents": 30000}]
-    assert f["total_cents"] == 200000 + 30000 - 10000 - round(10 * RATE)
+    assert f["end_cents"] == 200000 + 30000 - 10000 - round(10 * RATE)
     # lowest on the 19th, just before the toeslag; from there the same items lead to the total
     assert w["date"] == "2026-03-19"
-    assert abs(w["low_cents"] + 30000 - 10000 - 5 * RATE - f["total_cents"]) <= 2
+    assert abs(w["low_cents"] + 30000 - 10000 - 5 * RATE - f["end_cents"]) <= 2
+    # Nog te besteden is that low point above the floor: the hero and the warning agree
+    assert f["low_date"] == "2026-03-19" and abs(f["total_cents"] - (w["low_cents"] - 500000)) <= 1
 
 
 def test_loans_not_on_vermogen_are_named(client, book):
@@ -493,3 +495,24 @@ def test_quarterly_child_benefit_stays_fixed_income(client, book, today):
     rec = client.get("/api/recurring").json()
     svb = next(i for i in rec["items"] if i["name"] == "SVB")
     assert svb["frequency"] == "quarterly" and not svb.get("extra_income")
+
+
+def test_dip_before_payday_is_the_shortfall(client, book):
+    """Fine on the day before payday thanks to a toeslag on the 20th, but below zero on the
+    19th: Nog te besteden shows that shortfall, the same as the checking warning."""
+    chk, _ = household(book)
+    for m in MONTHS:
+        book.tx(chk, f"{m}-20", 120000, "toeslagen", "Belastingdienst")
+    book.tx(chk, "2026-03-14", -195000, "huis-tuin", "Aannemer", method="debit", balance=5000)
+    book.commit()
+    o = overview(client)
+    f, w = o["free"], o["checking_warning"]
+    assert f["end_cents"] > 0 and w is not None
+    assert f["total_cents"] < 0 and abs(f["total_cents"] - w["low_cents"]) <= 1
+    assert f["low_date"] == w["date"] == "2026-03-19"
+
+
+def test_no_dip_keeps_the_end_total(client, book):
+    household(book)
+    f = overview(client)["free"]
+    assert f["total_cents"] == f["end_cents"] and f["low_date"] is None

@@ -133,11 +133,12 @@ function heroModel(o) {
     else if (spare > 0) sub.push(`${euros(spare)} vrij spaargeld`);
     return {
       // a negative "te besteden" reads as nonsense: call it what it is
-      label: short ? `Tekort tot ${shortDate(f.payday)}` : `Nog te besteden tot ${shortDate(f.payday)}`,
+      // a shortfall is dated at its low point (the same day as the checking warning)
+      label: short ? `Tekort op ${shortDate(f.low_date || o.checking_warning?.date || f.payday)}` : `Nog te besteden tot ${shortDate(f.payday)}`,
       cents: short ? -f.total_cents : f.total_cents,
       warn: short,
-      // the whole day budget for daily spending (normal pace + what is left), not the extra
-      perDay: f.day_budget_cents ?? null,
+      // what is left per day on top of the normal pace: the same thing as the big number
+      perDay: f.per_day_cents ?? null,
       normalDay: f.daily_rate_cents,
       sub: sub.join(' · '),
       free: f,
@@ -169,6 +170,8 @@ function FreeBreakdown({ f }) {
     f.credit_cents > 0 && ['Creditcard', -f.credit_cents, 'aankopen nog niet afgerekend'],
     card && ['Creditcard-afrekening', -card.cents, `verwacht ${shortDate(card.date)}`],
     ['Dagelijkse uitgaven', -f.daily_until_payday_cents, `${plural(f.daily_days, 'dag', 'dagen')} × ${money(f.daily_rate_cents)} normaal`],
+    // lower on an earlier day (other income comes in later): that low point is what counts
+    f.low_date && [`Krapste dag ${shortDate(f.low_date)}`, f.total_cents - f.end_cents, `op ${shortDate(f.payday)} weer ${money(f.end_cents, { whole: true, negative: true })}`],
   ].filter(Boolean);
   const s = f.savings;
   const savingRows = s && [
@@ -184,10 +187,8 @@ function FreeBreakdown({ f }) {
   return html`<div class="free-pop">
     <dl class="free-rows">
       ${rows.map(Row)}
-      <div class="free-row is-total"><dt>${neg ? 'Tekort tot het salaris' : 'Nog te besteden'}</dt><dd class=${'num' + (neg ? ' is-warn' : '')}>${money(f.total_cents, { whole: true, negative: true })}</dd></div>
+      <div class="free-row is-total"><dt>${neg ? 'Tekort' : 'Nog te besteden'}</dt><dd class=${'num' + (neg ? ' is-warn' : '')}>${money(f.total_cents, { whole: true, negative: true })}</dd></div>
     </dl>
-    ${f.day_budget_cents > 0 && html`<p class="free-foot">Tot ${shortDate(f.payday)} is dat ongeveer ${euros(f.day_budget_cents)} per dag voor dagelijkse uitgaven. Normaal geven jullie ${euros(f.daily_rate_cents)} per dag uit.</p>`}
-    ${neg && html`<p class="free-foot">Bij een normaal tempo reikt het geld op de betaalrekening niet tot ${shortDate(f.payday)}. De waarschuwing hieronder rekent met dezelfde posten.</p>`}
     ${f.salary_pending && html`<p class="free-foot c-warn">Salaris van ${shortDate(f.payday)} nog niet verwerkt — importeer.</p>`}
     ${f.payday_source === 'period' && html`<p class="free-foot">Salaris niet herkend: tot het einde van de maand.</p>`}
     ${savingRows && html`<dl class="free-rows free-savings" aria-label="Spaargeld">
@@ -314,9 +315,8 @@ function Hero({ o, canPrev, canNext, setPeriod, desk = false }) {
             <${Amount} key=${p.id} cents=${m.cents} whole animate negative />
             <span class="hero-info" aria-hidden="true"><${Icon} name="info" size=${18} stroke=${2} /></span>
           </button>
-          ${m.perDay > 0 && html`<span class=${'hero-perday num' + (m.perDay < m.normalDay ? ' is-low' : '')}
-            title=${`Normaal geven jullie ${euros(m.normalDay)} per dag uit`}
-            aria-label=${`Ongeveer ${euros(m.perDay)} per dag voor dagelijkse uitgaven, normaal ${euros(m.normalDay)}`}>≈ ${euros(m.perDay)} per dag<span class="hero-perday-norm">normaal ${euros(m.normalDay)}</span></span>`}
+          ${m.perDay > 0 && html`<span class="hero-perday num"
+            aria-label=${`Ongeveer ${euros(m.perDay)} per dag extra, bovenop normaal ${euros(m.normalDay)} per dag`}>+ ${euros(m.perDay)} per dag<span class="hero-perday-norm">bovenop ${euros(m.normalDay)} normaal</span></span>`}
         </div>`
         : html`<div class=${'hero-amount rounded' + (m.warn ? ' is-warn' : '')}>
             <${Amount} key=${p.id} cents=${m.cents} whole animate negative />

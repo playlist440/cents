@@ -9,7 +9,7 @@
 import { generate } from './data.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.4.0-mock';
+const VERSION = '1.4.1-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -814,6 +814,7 @@ function outlook() {
   }
 
   let checking_warning = null;
+  if (free) { free.end_cents = free.total_cents; free.low_date = null; }
   if (chk && hist.length) {
     const floor = a.checking_floor_cents.cents;
     const start = chk.as_of ? addDays(chk.as_of, 1) : db.today;
@@ -834,6 +835,22 @@ function outlook() {
     for (let d = start; d < pay; d = addDays(d, 1)) {
       bal += (dueBy.get(d) || 0) - rate;
       if (d >= db.today && (low == null || bal < low)) { low = bal; lowDay = d; }
+    }
+    if (free) {
+      // Nog te besteden is the low point above the floor when that is lower than the end total
+      // (services/outlook.py _limit_to_low_point): the hero and this warning agree
+      free.end_cents = free.total_cents;
+      free.low_date = null;
+      if (low != null) {
+        const margin = Math.round(low) - floor + free.balances_cents - chk.balance_cents;
+        if (margin < free.total_cents) {
+          const days = daysBetween(db.today, lowDay) + 1;
+          free.total_cents = margin;
+          free.low_date = lowDay;
+          free.per_day_cents = days > 0 ? Math.trunc(margin / days) : null;
+          free.day_budget_cents = days > 0 ? Math.max(0, Math.round(rate + margin / days)) : null;
+        }
+      }
     }
     if (low != null && low < floor) {
       const lowC = Math.floor(low);

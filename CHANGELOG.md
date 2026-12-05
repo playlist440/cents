@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.1 — 2026-12-05
+
+- Nog te besteden en de waarschuwing voor de betaalrekening spreken elkaar niet meer tegen. Komt de betaalrekening voor je salaris op een dag lager uit (vaste lasten vroeg, een toeslag later), dan is dat krapste moment het grote getal, met dezelfde datum als de waarschuwing. In de opbouw staat het als "Krapste dag".
+- Het bedrag per dag onder Nog te besteden is nu wat je per dag extra hebt, bovenop je normale uitgaven. Daarmee meet het hetzelfde als het grote getal.
+
 ## 1.4.0 — 2026-12-05
 
 - Extra inkomen: vakantiegeld, een dertiende maand of een bonus (in het bakje Salaris, per kwartaal, half jaar of jaar) staat op Vaste lasten onder een eigen kopje en telt niet meer mee in het vaste inkomen per maand.

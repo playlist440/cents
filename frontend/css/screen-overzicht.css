@@ -130,7 +130,6 @@
 .hero-row { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 14px; row-gap: 2px; }
 .hero-perday { font: 600 var(--fs-headline)/1.3 var(--font-rounded); color: var(--label-2); white-space: nowrap; }
 .hero-perday.is-warn { color: var(--warn-text); }
-.hero-perday.is-low { color: var(--warn-text); }
 .hero-perday-norm { margin-left: 8px; font: 400 var(--fs-footnote)/1.3 var(--font); color: var(--label-2); }
 .buffer { display: flex; flex-direction: column; gap: 6px; width: 100%; margin-top: 12px; padding: 12px 0 0; border: 0; border-top: .5px solid var(--sep); background: none; color: inherit; text-align: left; cursor: pointer; }
 .buffer-text { font: 400 var(--fs-footnote)/1.3 var(--font); color: var(--label-2); }

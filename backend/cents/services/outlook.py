@@ -380,8 +380,8 @@ def tempo(lg: Ledger) -> dict | None:
             "months": [{"period": p.id, "net_cents": _net(lg, p)} for p in reversed(complete)]}
 
 
-def checking_warning(conn: sqlite3.Connection, lg: Ledger, items: list[dict], pay: date,
-                     f: dict | None = None) -> dict | None:
+def _projection(conn: sqlite3.Connection, lg: Ledger, items: list[dict], pay: date,
+                f: dict | None = None) -> dict | None:
     """Day-by-day projection of the main checking account until the day before payday, with the
     same items as Nog te besteden (`f`): fixed costs (and overdue ones, on the first day),
     savings transfers and other income on their dates, the credit card (outstanding purchases
@@ -416,15 +416,45 @@ def checking_warning(conn: sqlite3.Connection, lg: Ledger, items: list[dict], pa
         if day >= lg.today and (low is None or balance < low):
             low, low_day = balance, day
         day += timedelta(days=1)
-    if low is None or low >= floor:
+    if low is None:
         return None
-    low_cents = int(math.floor(low))
+    return {"low_cents": int(math.floor(low)), "low_exact": low, "date": low_day, "floor_cents": floor, "account_id": acc["id"],
+            "balance_cents": acc["balance_cents"]}
+
+
+def checking_warning(conn: sqlite3.Connection, lg: Ledger, items: list[dict], pay: date,
+                     f: dict | None = None, proj: dict | None = None) -> dict | None:
+    """The projection's low point when it falls below the floor, with a transfer to suggest."""
+    proj = proj if proj is not None else _projection(conn, lg, items, pay, f)
+    if proj is None or proj["low_cents"] >= proj["floor_cents"]:
+        return None
+    low_cents, low_day, floor = proj["low_cents"], proj["date"], proj["floor_cents"]
     need = floor - low_cents
     suggest = int(math.ceil(need / 5000) * 5000)
     savings = networth.balance_of_type(conn, "savings") or 0
     return {"date": low_day.isoformat(), "low_cents": low_cents, "floor_cents": floor,
             "suggest_cents": suggest if savings >= suggest else None,
-            "account_id": acc["id"], "payday": pay.isoformat()}
+            "account_id": proj["account_id"], "payday": pay.isoformat()}
+
+
+def _limit_to_low_point(lg: Ledger, f: dict, proj: dict | None) -> None:
+    """Nog te besteden is what can be spent on top of the normal pace without the checking
+    account dropping below the floor on any day before payday: the end total, or less when the
+    account runs lower before payday (fixed costs early, other income late). Then the hero and
+    the checking warning tell the same story. `end_cents` keeps the total at payday."""
+    f["end_cents"] = f["total_cents"]
+    f["low_date"] = None
+    if not proj:
+        return
+    # other checking accounts (projected on the main one only) still count with their balance
+    margin = int(round(proj["low_exact"])) - proj["floor_cents"] + f["balances_cents"] - proj["balance_cents"]
+    if margin >= f["total_cents"]:
+        return
+    f["total_cents"] = margin
+    f["low_date"] = proj["date"].isoformat()
+    days = (proj["date"] - lg.today).days + 1
+    f["per_day_cents"] = int(margin / days) if days > 0 else None
+    f["day_budget_cents"] = max(0, int(round(f["daily_rate_cents"] + margin / days))) if days > 0 else None
 
 
 def compute(conn: sqlite3.Connection, lg: Ledger) -> dict:
@@ -439,5 +469,8 @@ def compute(conn: sqlite3.Connection, lg: Ledger) -> dict:
         cov = checks.coverage(lg)          # "kunnen we al onze uitgaven verantwoorden?"
         h["accounted"] = cov and {"share": cov["share"], "unknown_cents": cov["unknown_cents"],
                                   "months": cov["months"]}
+    proj = _projection(conn, lg, items, pay, f)
+    if f:
+        _limit_to_low_point(lg, f, proj)
     return {"free": f, "tempo": tempo(lg), "buffer": buf,
-            "checking_warning": checking_warning(conn, lg, items, pay, f), "health": h}
+            "checking_warning": checking_warning(conn, lg, items, pay, f, proj), "health": h}
