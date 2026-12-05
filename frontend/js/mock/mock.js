@@ -1262,94 +1262,283 @@ function categoryReason(t) {
    Goals (SPEC §9)
    ====================================================================================== */
 
-function monthsUntil(date) {
-  const a = parseISO(db.today);
-  const b = parseISO(date);
-  const m = (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + (b.getUTCMonth() - a.getUTCMonth());
-  return Math.max(1, m);
+/* Potjes advice (services/goals.py "advice"): what each potje should hold now by its kind, the
+   real savings balance divided over them, transfers between potjes from typed balances. */
+const POT_KINDS = ['pass', 'season', 'goal', 'buffer'];
+const MOVE_MIN = 1000;
+const FUEL_MCC = ['5541', '5542'];
+
+/** Spending in a bakje in a period, without fuel (goals.py spent_in / fuel_ids). */
+function potSpent(cid, pid) {
+  const { from, to } = periodBounds(pid);
+  const fuel = db.transactions.filter((t) => t.category_id === cid && t.date >= from && t.date <= to && FUEL_MCC.includes(String(t.mcc || '')))
+    .reduce((s, t) => s - t.amount_cents, 0);
+  return Math.max(0, (flows(pid).cats.get(cid)?.cents || 0) - fuel);
 }
+
+function learnedPattern(cid) {
+  const byMonth = new Map(previousComplete(currentPeriod(), 12).map((p) => [Number(p.slice(5, 7)), potSpent(cid, p)]));
+  const vals = [...byMonth.values()];
+  if (!vals.some((v) => v > 0)) return null;
+  const mean = vals.reduce((s, v) => s + v, 0) / vals.length;
+  return Array.from({ length: 12 }, (_, i) => Math.round(byMonth.has(i + 1) ? byMonth.get(i + 1) : mean));
+}
+
+/** Sinking fund (goals.py season_need): [cents, periods until the tightest moment]. */
+function seasonNeed(pattern, monthly, month, spentNow = 0, due = false, horizon = 12) {
+  let need = 0; let cum = 0; let peak = 0;
+  for (let k = 0; k < Math.max(1, horizon); k++) {
+    const m = (month - 1 + k) % 12;
+    const spend = k ? pattern[m] : Math.max(0, pattern[m] - spentNow);
+    cum += spend - (k || due ? monthly : 0);
+    if (cum > need) { need = cum; peak = k; }
+  }
+  return [Math.round(need), peak];
+}
+
+/** Tier by tier; a tier that does not fit shares in proportion (goals.py allocate). */
+function allocatePots(balance, wants) {
+  let left = Math.max(0, balance);
+  const out = wants.map(() => 0);
+  for (const tier of [...new Set(wants.map((w) => w[0]))].sort((a, b) => a - b)) {
+    const idx = wants.map((w, i) => i).filter((i) => wants[i][0] === tier && wants[i][1] > 0);
+    const need = idx.reduce((s, i) => s + wants[i][1], 0);
+    if (need <= left) { idx.forEach((i) => { out[i] = wants[i][1]; }); left -= need; continue; }
+    idx.forEach((i) => { out[i] = Math.floor((wants[i][1] * left) / need); });
+    let rest = left - idx.reduce((s, i) => s + out[i], 0);
+    for (const i of [...idx].sort((a, b) => wants[b][1] - wants[a][1])) { if (rest <= 0) break; out[i] += 1; rest -= 1; }
+    left = 0;
+  }
+  return out;
+}
+
+function potMoves(pots) {
+  const round = (c) => { const step = c >= 10000 ? 1000 : 500; return Math.floor(c / step) * step; };
+  const give = pots.filter((p) => p.real_cents - p.target_cents >= MOVE_MIN).map((p) => [p, p.real_cents - p.target_cents]).sort((a, b) => b[1] - a[1]);
+  // potjes first; the savings in no potje (id null) only take what is left
+  const take = pots.filter((p) => p.target_cents - p.real_cents >= MOVE_MIN).map((p) => [p, p.target_cents - p.real_cents]).sort((a, b) => (a[0].id == null) - (b[0].id == null) || b[1] - a[1]);
+  const out = [];
+  let gi = 0; let ti = 0;
+  while (gi < give.length && ti < take.length) {
+    const amount = Math.min(give[gi][1], take[ti][1]);
+    const cents = round(amount);
+    if (cents >= MOVE_MIN) {
+      const [src, dst] = [give[gi][0], take[ti][0]];
+      out.push({ from_id: src.id, from_name: src.name, from_emoji: src.emoji, to_id: dst.id, to_name: dst.name, to_emoji: dst.emoji, cents });
+    }
+    give[gi][1] -= amount; take[ti][1] -= amount;
+    if (give[gi][1] < MOVE_MIN) gi++;
+    if (take[ti][1] < MOVE_MIN) ti++;
+  }
+  return out;
+}
+
+const monthsBetweenISO = (a, b) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7));
+const roundUp5 = (c) => (c > 0 ? Math.ceil(c / 500) * 500 : 0);
 
 function goalsData() {
   return cached('goals', () => {
     const cur = currentPeriod();
+    const { from: lo, to: hiDay } = periodBounds(cur);
     const last3 = [1, 2, 3].map((i) => shiftPeriod(cur, -i));
     const all = db.goals.slice().sort((a, b) => a.sort - b.sort).map((g) => {
       const entries = db.goal_entries.filter((e) => e.goal_id === g.id).sort((a, b) => (a.date < b.date ? 1 : -1));
       const saldo = entries.reduce((s, e) => s + e.amount_cents, 0);
       const avg = Math.round(entries.filter((e) => last3.includes(periodOf(e.date)) && e.kind !== 'adjust').reduce((s, e) => s + e.amount_cents, 0) / 3);
-      const months_left = g.target_date ? monthsUntil(g.target_date) : null;
-      const remaining = Math.max(0, g.target_cents - saldo);
-      const advice = g.target_date ? Math.ceil(remaining / months_left / 500) * 500 : 0;
-      let status = 'no_date';
-      if (saldo >= g.target_cents) status = 'reached';
-      else if (g.target_date && g.target_date < db.today && g.repeat !== 'yearly') status = 'overdue';
-      else if (g.target_date) status = avg >= advice * 0.9 ? 'on_track' : 'behind';
-      const projected = avg > 0 && remaining > 0 ? shiftPeriod(cur, Math.ceil(remaining / avg)) + '-01' : null;
+      const target = g.target_cents || 0;
       return {
-        id: g.id, name: g.name, emoji: g.emoji, color: g.color, target_cents: g.target_cents, target_date: g.target_date,
+        id: g.id, name: g.name, emoji: g.emoji, color: g.color, kind: g.kind || 'goal', category_id: g.category_id ?? null,
+        target_cents: g.target_cents ?? null, target_date: g.target_date, start_date: g.start_date || null,
+        monthly_set_cents: g.monthly_cents ?? null, real_cents: g.real_cents ?? null, real_date: g.real_date ?? null,
         repeat: g.repeat, code: g.code, keywords: g.keywords, saldo_cents: saldo,
-        progress: g.target_cents > 0 ? Math.min(1, Math.max(0, saldo / g.target_cents)) : 0,
-        monthly_advice_cents: status === 'overdue' ? remaining : advice, months_left: status === 'overdue' ? 0 : months_left, catch_up_cents: status === 'behind' ? advice : null,
-        projected_date: projected, status, avg_contribution_cents: avg,
+        progress: target > 0 ? Math.min(1, Math.max(0, saldo / target)) : 0,
+        monthly_advice_cents: 0, months_left: null, catch_up_cents: null, projected_date: null,
+        status: saldo >= target && target > 0 ? 'reached' : 'on_track', avg_contribution_cents: avg,
         entries: entries.slice(0, 20).map(({ goal_id, ...e }) => e), archived: !!g.archived, sort: g.sort,
+        created_at: g.created_at, _entries: entries,
       };
     });
     const goals = all.filter((g) => !g.archived);
     const archived_goals = all.filter((g) => g.archived);
+    all.forEach((g) => { if (g.archived) delete g._entries; });
+
+    // recurring transfers to and from savings per potje (goals.py detected_flows)
+    const txGoal = new Map(db.goal_entries.filter((e) => e.transaction_id).map((e) => [e.transaction_id, e.goal_id]));
+    const flowsOf = new Map();
+    for (const it of recurringItems()) {
+      if (!it.own_account || it.status === 'ended') continue;
+      const votes = new Map();
+      for (const id of it.tx_ids || []) if (txGoal.has(id)) votes.set(txGoal.get(id), (votes.get(txGoal.get(id)) || 0) + 1);
+      if (!votes.size) continue;
+      const gid = [...votes.entries()].sort((a, b) => b[1] - a[1])[0][0];
+      const d = flowsOf.get(gid) || { in_cents: 0, out_cents: 0, next_in: null };
+      if (it.direction === 'out') { d.in_cents += -it.per_month_cents; d.next_in = d.next_in && d.next_in < it.next_date ? d.next_in : it.next_date; } else d.out_cents += it.per_month_cents;
+      flowsOf.set(gid, d);
+    }
+    const bufferTarget = () => assumedBuffer()[0];
+    const since = addDays(db.today, -90);
+    const month = Number(cur.slice(5, 7));
+    for (const p of goals) {
+      const flow = flowsOf.get(p.id) || {};
+      const kind = POT_KINDS.includes(p.kind) ? p.kind : 'goal';
+      const cid = p.category_id != null && catById(p.category_id) ? p.category_id : null;
+      const detected = flow.in_cents || null;
+      Object.assign(p, { kind, category_id: cid, detected_cents: detected, used_cents: null, yearly_cents: null, peak: null, urgent: false, needed_per_month_cents: null });
+      const target = p.target_cents || 0;
+      if (kind === 'pass') {
+        const deposit = p.monthly_set_cents || detected || 0;
+        const sendsBack = flow.out_cents || p._entries.some((e) => e.amount_cents < 0 && e.date >= since);
+        const used = sendsBack ? -p._entries.filter((e) => e.amount_cents < 0 && e.date >= lo && e.date <= hiDay).reduce((s, e) => s + e.amount_cents, 0)
+          : cid ? potSpent(cid, cur) : 0;
+        Object.assign(p, { advised_cents: Math.max(0, deposit - used), monthly_cents: deposit, used_cents: used, tier: 1, urgent: true });
+      } else if (kind === 'season') {
+        const learned = cid ? learnedPattern(cid) : null;
+        const sum = learned ? learned.reduce((s, x) => s + x, 0) : 0;
+        const yearly = target || sum;
+        let pattern;
+        if (learned && target) pattern = learned.map((x) => (x * target) / sum);
+        else if (learned) pattern = learned;
+        else if (p.target_date) { pattern = Array(12).fill(0); pattern[Number(periodOf(p.target_date).slice(5, 7)) - 1] = yearly; }
+        else pattern = Array(12).fill(yearly / 12);
+        const monthly = p.monthly_set_cents || (target ? Math.round(target / 12) : null) || detected || Math.round(yearly / 12);
+        const horizon = p.target_date ? Math.min(12, Math.max(1, monthsBetweenISO(cur, periodOf(p.target_date)) + 1)) : 12;
+        const due = !!(flow.next_in && db.today <= flow.next_in && flow.next_in <= hiDay);
+        const spentNow = cid ? potSpent(cid, cur) : 0;
+        const [need, peakK] = seasonNeed(pattern, monthly, month, spentNow, due, horizon);
+        const soon = need > 0 && peakK < 3;
+        Object.assign(p, { advised_cents: need, monthly_cents: monthly, yearly_cents: Math.round(yearly), used_cents: cid ? spentNow : null,
+          peak: need > 0 ? shiftPeriod(cur, peakK) : null, tier: soon ? 1 : 3, urgent: soon });
+      } else if (kind === 'goal') {
+        let advised = target; let tier = 4;
+        if (p.target_date) {
+          const start = p.start_date || (p.repeat === 'yearly' ? addMonthsISO(p.target_date, -12) : [p.created_at, ...p._entries.map((e) => e.date)].sort()[0]);
+          const days = daysBetween(start, p.target_date);
+          const share = days <= 0 ? 1 : Math.min(1, Math.max(0, daysBetween(start, db.today) / days));
+          advised = Math.round(target * share); tier = 3;
+        }
+        Object.assign(p, { advised_cents: advised, monthly_cents: p.monthly_set_cents || detected || 0, tier });
+      } else {
+        Object.assign(p, { advised_cents: target || bufferTarget(), monthly_cents: p.monthly_set_cents || detected || 0, tier: 2 });
+      }
+    }
+    const savingsAccs = db.accounts.filter((a) => a.type === 'savings' && !a.hidden);
+    const savings_balance_cents = savingsAccs.length ? savingsAccs.reduce((s, a) => s + (accountBalance(a).balance_cents || 0), 0) : null;
+    const virtual = goals.some((p) => p.kind === 'buffer') ? null : { target_cents: bufferTarget() };
+    const wants = goals.map((p) => [p.tier, p.advised_cents]);
+    if (virtual) wants.push([2, virtual.target_cents]);
+    const shares = savings_balance_cents != null ? allocatePots(savings_balance_cents, wants) : wants.map(() => null);
+    if (virtual) virtual.allocated_cents = shares.pop() || 0;
+    goals.forEach((p, i) => {
+      const share = shares[i];
+      delete p.tier;
+      p.allocated_cents = share;
+      p.shortfall_cents = share != null ? p.advised_cents - share : 0;
+      const base = p.real_cents != null ? p.real_cents : share != null ? share : p.saldo_cents;
+      p.balance_cents = base;
+      const target = p.target_cents || 0;
+      let status;
+      if (p.kind === 'goal') {
+        const reached = target > 0 && base >= target;
+        const deposit = p.monthly_set_cents || p.detected_cents || Math.max(0, p.avg_contribution_cents);
+        if (p.target_date && !reached) {
+          const left = Math.max(1, monthsBetweenISO(db.today, p.target_date));
+          p.needed_per_month_cents = roundUp5((target - base) / left);
+          p.months_left = p.target_date < db.today ? 0 : left;
+        }
+        const needed = p.needed_per_month_cents || 0;
+        p.monthly_cents = deposit || needed;
+        if (reached) status = 'reached';
+        else if (p.target_date && p.target_date < db.today && p.repeat !== 'yearly') status = 'overdue';
+        else if (!p.target_date) status = 'no_date';
+        else if (deposit && deposit < needed) status = 'behind';
+        else status = 'on_track';
+        p.progress = target > 0 ? Math.min(1, Math.max(0, base / target)) : 0;
+        p.catch_up_cents = status === 'behind' ? needed : null;
+      } else {
+        const want = p.advised_cents;
+        if (p.kind === 'buffer' && want > 0 && base >= want) status = 'reached';
+        else if (p.shortfall_cents > 0 || (p.real_cents != null && want - p.real_cents >= MOVE_MIN)) status = 'short';
+        else status = 'on_track';
+        p.progress = want > 0 ? Math.min(1, Math.max(0, base / want)) : 1;
+      }
+      p.status = status;
+      p.monthly_advice_cents = status === 'reached' ? 0 : p.monthly_cents;
+      delete p._entries;
+    });
+    const typed = goals.filter((p) => p.real_cents != null);
+    const dates = typed.map((p) => p.real_date).filter(Boolean).sort();
+    const sum = (xs, f) => xs.reduce((s, x) => s + f(x), 0);
+    const plan = {
+      balance_cents: savings_balance_cents,
+      advised_cents: sum(goals, (p) => p.advised_cents) + (virtual ? virtual.target_cents : 0),
+      allocated_cents: sum(goals, (p) => p.allocated_cents || 0) + (virtual ? virtual.allocated_cents : 0),
+      shortfall_cents: sum(goals, (p) => p.shortfall_cents) + (virtual ? virtual.target_cents - virtual.allocated_cents : 0),
+      buffer: virtual,
+      real_cents: typed.length ? sum(typed, (p) => p.real_cents) : null,
+      real_date: dates[0] || null,
+      real_difference_cents: goals.length && typed.length === goals.length && savings_balance_cents != null ? sum(typed, (p) => p.real_cents) - savings_balance_cents : null,
+      moves: null,
+    };
+    const movers = typed.map((p) => ({ id: p.id, name: p.name, emoji: p.emoji, real_cents: p.real_cents, target_cents: p.allocated_cents ?? p.advised_cents }));
+    if (plan.real_difference_cents != null && plan.real_difference_cents <= 0) {
+      // savings in no potje at the bank: a source (or a destination) like a potje
+      movers.push({ id: null, name: 'Vrij', emoji: null, real_cents: -plan.real_difference_cents, target_cents: savings_balance_cents - sum(goals, (p) => p.allocated_cents) });
+    }
+    plan.moves = potMoves(movers);
+    // the one vrij spaargeld (goals.py free_savings)
+    let free_savings = null;
+    if (savings_balance_cents != null) {
+      const room = Math.max(0, savings_balance_cents);
+      const potsCents = Math.min(room, sum(goals.filter((p) => p.kind !== 'buffer'), (p) => Math.max(0, p.balance_cents)));
+      let buffer = virtual ? virtual.allocated_cents : sum(goals.filter((p) => p.kind === 'buffer'), (p) => Math.max(0, p.balance_cents));
+      buffer = Math.min(buffer, room - potsCents);
+      const bt = virtual ? virtual.target_cents : sum(goals.filter((p) => p.kind === 'buffer'), (p) => p.advised_cents);
+      free_savings = { balance_cents: savings_balance_cents, pots_cents: potsCents, buffer_cents: buffer, buffer_target_cents: bt, free_cents: room - potsCents - buffer };
+    }
+
     const assigned = new Set(db.goal_entries.map((e) => e.transaction_id).filter(Boolean));
     const unassigned = db.transactions
       .filter((t) => t.account_id === 1 && t.kind === 'transfer' && catById(t.category_id)?.key === 'sparen' && !assigned.has(t.id) && t.date >= addDays(db.today, -120))
       .sort((a, b) => (a.date < b.date ? 1 : -1))
       .map((t) => ({ transaction_id: t.id, date: t.date, amount_cents: -t.amount_cents, description: t.description }));
-    const total_advice_cents = goals.reduce((s, g) => s + (g.status === 'reached' ? 0 : g.monthly_advice_cents), 0);
-    const prev = previousComplete(cur, 3);
-    const room = prev.length
-      ? (() => {
-        // real money left over (services/goals.py room_for): the full mortgage payment, no spread
-        // parts, minus investing that is set up to repeat
-        const n = prev.length;
-        const avg = (fn) => prev.reduce((s, p) => s + fn(flows(p)), 0) / n;
-        const income = avg((f) => f.income);
-        const fixed = avg((f) => f.fixed - f.spreadFixed + f.repaid);
-        const daily = avg((f) => f.daily - f.spreadDaily);
-        const repaid = avg((f) => f.repaid);
-        const investing = Math.max(0, recurringItems().filter((it) => it.direction === 'out' && it.status !== 'ended' && catById(it.category_id)?.key === 'beleggen').reduce((s, it) => s - it.per_month_cents, 0));
-        const avg_over_cents = Math.round(income - fixed - daily - investing);
-        return { avg_over_cents, fits: avg_over_cents >= total_advice_cents, difference_cents: avg_over_cents - total_advice_cents,
-          income_cents: Math.round(income), fixed_cents: Math.round(fixed), daily_cents: Math.round(daily), repaid_cents: Math.round(repaid), investing_cents: Math.round(investing), months: n };
-      })()
-      : null;
-    const savings = db.accounts.filter((a) => a.type === 'savings');
-    const savings_balance_cents = savings.length ? savings.reduce((s, a) => s + (accountBalance(a).balance_cents || 0), 0) : null;
-    const inGoals = goals.reduce((s, g) => s + g.saldo_cents, 0);
+    const total_advice_cents = goals.reduce((s, g) => s + g.monthly_advice_cents, 0);
+    // room (goals.py room_for): the tempo of the Overzicht minus recurring investing
+    const hist = previousComplete(cur, 12);
+    let room = null;
+    if (hist.length >= 2) {
+      const recent = hist.slice(0, 3);
+      const over = Math.round(recent.reduce((s, x) => { const f = flows(x); return s + f.income - f.fixed - f.daily; }, 0) / recent.length);
+      const investing = Math.max(0, recurringItems().filter((it) => it.direction === 'out' && it.status !== 'ended' && catById(it.category_id)?.key === 'beleggen').reduce((s, it) => s - it.per_month_cents, 0));
+      room = { avg_over_cents: over, investing_cents: investing, available_cents: over - investing, monthly_cents: total_advice_cents,
+        fits: over - investing >= total_advice_cents, difference_cents: over - investing - total_advice_cents, months: recent.length };
+    }
     const suggestions = [];
-    if (prev.length && !goals.some((g) => /buffer/i.test(g.name))) {
-      // the same buffer as the buffer bar and Slimme aannames (outlook assumedBuffer)
-      const [cents, reason] = assumedBuffer();
-      const target = Math.ceil(cents / 10000) * 10000;
-      if (target > 0) suggestions.push({ kind: 'buffer', name: 'Buffer', emoji: '🛟', target_cents: target, target_date: null, reason });
+    if (previousComplete(cur, 6).length && virtual && virtual.target_cents > 0 && virtual.allocated_cents < virtual.target_cents) {
+      suggestions.push({ kind: 'buffer', pot_kind: 'buffer', name: 'Buffer', emoji: '🛟', target_cents: virtual.target_cents, target_date: null });
     }
     // reserveren voor onregelmatige uitgaven (services/goals.py irregular_suggestions)
     const hist12 = previousComplete(cur, 12);
+    const linked = new Set(goals.map((g) => g.category_id).filter((x) => x != null));
     if (hist12.length >= 12) {
       const irr = [];
       for (const key of ['vakantie', 'kleding', 'cadeaus', 'huis-tuin']) {
         const c = catByKey(key);
-        if (!c || goals.some((g) => g.name.toLowerCase().split(/\s+/).includes(c.name.toLowerCase().split(/\s+/)[0]))) continue;
+        if (!c || linked.has(c.id) || goals.some((g) => g.name.toLowerCase().split(/\s+/).includes(c.name.toLowerCase().split(/\s+/)[0]))) continue;
         const months = hist12.map((p) => Math.max(0, flows(p).cats.get(c.id)?.cents || 0));
         const total = months.reduce((s, x) => s + x, 0);
         if (total < 30000 || Math.max(...months) < 0.35 * total) continue;
-        irr.push({ kind: 'irregular', name: c.name, emoji: c.emoji, target_cents: Math.ceil(total / 5000) * 5000, target_date: null, category_id: c.id,
-          reason: `vorig jaar ${euros(total)}: ${euros(Math.round(total / 12))} per maand opzij` });
+        irr.push({ kind: 'irregular', pot_kind: 'season', name: c.name, emoji: c.emoji, target_cents: Math.ceil(total / 5000) * 5000, target_date: null, category_id: c.id,
+          per_month_cents: Math.round(total / 12) });
       }
       suggestions.push(...irr.sort((a, b) => b.target_cents - a.target_cents).slice(0, 2));
     }
     const yearly = recurringItems().filter((it) => it.frequency === 'yearly' && it.direction === 'out');
     if (yearly.length && !goals.some((g) => /jaarlijks/i.test(g.name))) {
-      const sum = yearly.reduce((s, it) => s - it.amount_cents, 0);
-      suggestions.push({ kind: 'yearly_bills', name: 'Jaarlijkse rekeningen', emoji: '📅', target_cents: sum, target_date: null, reason: `${euros(Math.round(sum / 12))} per maand` });
+      const total = yearly.reduce((s, it) => s - it.amount_cents, 0);
+      suggestions.push({ kind: 'yearly_bills', pot_kind: 'season', name: 'Jaarlijkse rekeningen', emoji: '📅', target_cents: total, target_date: null, per_month_cents: Math.round(total / 12) });
     }
-    return { goals, archived_goals, unassigned, total_advice_cents, room, savings_balance_cents, unallocated_cents: savings_balance_cents == null ? null : savings_balance_cents - inGoals, suggestions };
+    return { goals, archived_goals, unassigned, total_advice_cents, room, savings_balance_cents, plan, free_savings,
+      unallocated_cents: free_savings ? free_savings.free_cents : null, suggestions };
   });
 }
 
@@ -2389,17 +2578,33 @@ const ROUTES = [
   /* Goals */
   ['GET', /^\/goals$/, () => ok(goalsData())],
   ['POST', /^\/goals$/, ({ body }) => {
-    if (!body.name || !body.target_cents) fail(400, 'invalid', 'Geef een naam en een doelbedrag.');
+    const defaultKind = body.target_date ? 'goal' : /buffer/i.test(body.name || '') ? 'buffer' : body.repeat === 'yearly' ? 'season' : 'goal';
+    const kind = body.kind || defaultKind;
+    if (!body.name || (kind === 'goal' && !body.target_cents)) fail(400, 'no_target', 'Vul een doelbedrag in.');
     let code;
     do code = String(10000 + Math.floor(Math.random() * 90000)); while (db.goals.some((g) => g.code === code));
-    const g = { id: ++db.seq.goal, name: body.name, emoji: body.emoji || '🎯', color: body.color || 'teal', target_cents: body.target_cents, target_date: body.target_date || null, repeat: body.repeat || 'none', code, keywords: body.keywords || [], archived: 0, sort: db.seq.goal, created_at: db.today };
+    const g = { id: ++db.seq.goal, name: body.name, emoji: body.emoji || '🎯', color: body.color || 'teal', target_cents: body.target_cents ?? null, target_date: body.target_date || null,
+      repeat: kind === 'season' && body.target_date ? 'yearly' : body.repeat || 'none', code: body.code || code, keywords: body.keywords || [], archived: 0, sort: db.seq.goal, created_at: db.today,
+      kind, category_id: body.category_id ?? null, monthly_cents: body.monthly_cents ?? null, start_date: body.start_date || db.today, real_cents: null, real_date: null };
     db.goals.push(g);
     touch();
     return ok(goalsData().goals.find((x) => x.id === g.id), 201);
   }],
+  ['PUT', /^\/goals\/balances$/, ({ body }) => {
+    const day = body.date || db.today;
+    for (const b of body.balances || []) {
+      const g = need(db.goals.find((x) => x.id === b.goal_id));
+      g.real_cents = b.real_cents ?? null;
+      g.real_date = b.real_cents != null ? day : null;
+    }
+    touch();
+    return ok(goalsData());
+  }],
   ['PATCH', /^\/goals\/(\d+)$/, ({ params: [id], body }) => {
     const g = need(db.goals.find((x) => x.id === id));
-    for (const k of ['name', 'emoji', 'color', 'target_cents', 'target_date', 'repeat', 'keywords', 'archived', 'sort']) if (body[k] !== undefined) g[k] = body[k];
+    for (const k of ['name', 'emoji', 'color', 'target_cents', 'target_date', 'repeat', 'keywords', 'archived', 'sort', 'kind', 'category_id', 'monthly_cents', 'start_date', 'code']) if (body[k] !== undefined) g[k] = body[k];
+    if (g.kind === 'goal' && !g.target_cents) fail(400, 'no_target', 'Vul een doelbedrag in.');
+    if (g.kind === 'season' && g.target_date) g.repeat = 'yearly';
     touch();
     const d = goalsData(); return ok([...d.goals, ...d.archived_goals].find((x) => x.id === id) || { ...g });
   }],

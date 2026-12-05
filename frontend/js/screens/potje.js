@@ -1,26 +1,25 @@
-// Potje detail (push from Potjes): large ring, saldo, advice sentence (catch-up variant when
-// behind, never red), "Koppel je spaaropdracht" with the 5-digit code and a copy button,
-// Geld toevoegen / Saldo aanpassen, history of entries, edit, archive, delete with undo.
+// Potje detail (push from Potjes): large ring, what the potje has (the typed balance, else its
+// share of the savings) against what it should hold, the kind's numbers ("€ 250/mnd → mrt 2027"),
+// Saldo invoeren, a split-off potje (Hond → Hond later), the 5-digit code with a copy button,
+// history of matched transfers, edit, archive, delete with undo.
 // Reaching 100 % gets a quiet celebration.
 
 import { html, useEffect, useRef, useState } from '../vendor/preact-htm.js';
 import { api } from '../api.js';
-import { useQuery, invalidate } from '../store.js';
+import { useQuery, invalidate, categoryById } from '../store.js';
 import { openSheet, back } from '../router.js';
-import { euros, money, shortDate, todayISO } from '../format.js';
+import { euros, money, shortDate } from '../format.js';
 import { Screen, NavButton } from '../components/Screen.js';
 import { Amount } from '../components/Amount.js';
 import { Card } from '../components/Card.js';
 import { Section, List, ListRow } from '../components/List.js';
-import { Button, Segmented } from '../components/Controls.js';
+import { Button } from '../components/Controls.js';
 import { Skeleton, EmptyState, ProgressRing } from '../components/Feedback.js';
-import { Sheet, SheetButton } from '../components/Sheet.js';
-import { TextField, AmountField, DateField } from '../components/Fields.js';
 import { openMenu } from '../components/Menu.js';
 import { toast } from '../components/Toast.js';
 import { Icon } from '../icons.js';
 import { reducedMotion, useLayout } from '../hooks.js';
-import { goalsQuery, goalMonth, StatusChip, GoalSheet } from './potjes.js';
+import { goalsQuery, goalMonth, StatusChip, GoalSheet, BalancesSheet, kindLine, KINDS } from './potjes.js';
 import { commitLater, usePending, copyText } from './_kit.js';
 
 export function Potje({ params }) {
@@ -43,6 +42,9 @@ export function Potje({ params }) {
   }
 
   const edit = () => openSheet(GoalSheet, { goal: g });
+  const has = g.balance_cents ?? g.saldo_cents;
+  const target = g.kind === 'goal' ? g.target_cents : g.advised_cents;
+  const kindName = (KINDS.find(([k]) => k === g.kind) || [])[1];
   const header = html`<header class=${'pjd-head' + (celebrate ? ' is-celebrating' : '')}>
     <div class="pjd-ring">
       <${ProgressRing} value=${g.progress} color=${g.color} size=${172} stroke=${20} emoji=${g.emoji}
@@ -50,15 +52,15 @@ export function Potje({ params }) {
       ${g.status === 'reached' && html`<span class="pjd-badge" aria-hidden="true">🎉</span>`}
     </div>
     <h1 class="pjd-name">${g.name}</h1>
-    <div class="pjd-saldo rounded"><${Amount} cents=${g.saldo_cents} whole animate negative /></div>
-    <div class="pjd-target num">van ${euros(g.target_cents)}${g.target_date ? ` · ${goalMonth(g.target_date)}` : ''}${g.repeat === 'yearly' ? ' · elk jaar' : ''}</div>
-    <div class="pjd-status"><${StatusChip} status=${g.status} />${archived && html`<span class="mini-chip tone-info">Gearchiveerd</span>`}</div>
-    <p class="pjd-advice">${adviceSentence(g)}</p>
+    <div class="pjd-saldo rounded"><${Amount} cents=${has} whole animate negative /></div>
+    ${!archived && (g.kind === 'goal' || g.kind === 'buffer' || g.real_cents != null || g.shortfall_cents > 0) && html`<div class="pjd-target num">${g.kind === 'goal' || g.kind === 'buffer' ? 'van' : 'hoort'} ${euros(target || 0)}${g.kind === 'goal' && g.target_date ? ` · ${goalMonth(g.target_date)}` : ''}${g.repeat === 'yearly' && g.kind === 'goal' ? ' · elk jaar' : ''}</div>`}
+    <div class="pjd-status">${kindName && html`<span class="mini-chip tone-info">${kindName}</span>`}<${StatusChip} status=${g.status} />${archived && html`<span class="mini-chip tone-info">Gearchiveerd</span>`}</div>
+    ${!archived && html`<p class="pjd-advice">${kindLine(g)}</p>`}
   </header>`;
 
-  const actions = html`<div class="pjd-actions">
-      <${Button} variant="tinted" icon="plus" onClick=${() => openSheet(MoneySheet, { goal: g })}>Geld toevoegen</${Button}>
-      <${Button} variant="gray" onClick=${() => openSheet(SaldoSheet, { goal: g })}>Saldo aanpassen</${Button}>
+  const actions = !archived && html`<div class="pjd-actions">
+      <${Button} variant="tinted" icon="pencil" onClick=${() => openSheet(BalancesSheet, { goals: data.goals, plan: data.plan, only: g.id })}>Saldo invoeren</${Button}>
+      <${Button} variant="gray" icon="plus" onClick=${() => openSheet(GoalSheet, { prefill: splitOff(g), used: data.goals.map((x) => x.color) })}>Splits af</${Button}>
     </div>`;
   const manage = html`<${List} class="pjd-manage">
       ${archived
@@ -74,6 +76,7 @@ export function Potje({ params }) {
       <div class="dk-grid pjd-grid">
         <div class="dk-col-5 dk-stack">
           <div class="dk-card pjd-left">${header}${actions}</div>
+          <${Numbers} g=${g} archived=${!!archived} />
           <${CodeCard} code=${g.code} />
           ${manage}
         </div>
@@ -84,21 +87,35 @@ export function Potje({ params }) {
 
   return html`<${Screen} title=${g.name} header=${header} class="pjd" trailing=${editBtn}>
     ${actions}
+    <${Numbers} g=${g} archived=${!!archived} />
     <${CodeCard} code=${g.code} />
     <${History} g=${g} />
     ${manage}
   </${Screen}>`;
 }
 
-function adviceSentence(g) {
-  const m = goalMonth(g.target_date);
-  if (g.status === 'reached') return g.repeat === 'yearly' ? 'Gehaald. Na de datum begint het nieuwe jaar.' : 'Gehaald. Goed gedaan.';
-  if (g.status === 'overdue') return `Datum voorbij. Nog ${euros(Math.max(0, g.target_cents - g.saldo_cents))} te gaan.`;
-  if (g.status === 'behind' && g.catch_up_cents) return `Met ${euros(g.catch_up_cents)} per maand haal je het nog${m ? ` in ${m}` : ''}`;
-  if (g.target_date && g.monthly_advice_cents > 0) return `Met ${euros(g.monthly_advice_cents)} per maand haal je dit in ${m}`;
-  if (g.projected_date) return `In dit tempo haal je dit in ${goalMonth(g.projected_date)}`;
-  if (g.avg_contribution_cents > 0) return `Je zet gemiddeld ${euros(g.avg_contribution_cents)} per maand opzij`;
-  return 'Geen datum. Zet geld opzij wanneer het uitkomt.';
+/** Hond → "Hond later", Huis onderhoud → one goal per big project: a separate savings goal. */
+function splitOff(g) {
+  return { kind: 'goal', name: g.kind === 'goal' ? '' : `${g.name} later`, emoji: g.emoji };
+}
+
+/** The figures behind the advice, as labelled numbers. */
+function Numbers({ g, archived }) {
+  if (archived) return null;
+  const cat = g.category_id != null ? categoryById(g.category_id) : null;
+  const rows = [
+    ['Hoort nu', euros(g.advised_cents || 0)],
+    g.shortfall_cents > 0 && ['Krijgt', html`${euros(g.allocated_cents)} <span class="c-warn">−${euros(g.shortfall_cents)}</span>`],
+    g.real_cents != null && [`Staat · ${shortDate(g.real_date)}`, euros(g.real_cents)],
+    g.kind === 'pass' && g.used_cents > 0 && ['Eraf deze maand', euros(g.used_cents)],
+    g.kind === 'season' && g.used_cents > 0 && ['Uitgegeven deze maand', euros(g.used_cents)],
+    g.monthly_cents > 0 && ['Per maand', euros(g.monthly_cents)],
+    g.kind === 'goal' && g.needed_per_month_cents > 0 && ['Nodig per maand', html`<span class=${g.status === 'behind' ? 'c-warn' : ''}>${euros(g.needed_per_month_cents)}</span>`],
+    cat && ['Bakje', `${cat.emoji} ${cat.name}`],
+  ].filter(Boolean);
+  return html`<${List} class="pjd-numbers">
+    ${rows.map(([k, v]) => html`<${ListRow} key=${k} title=${k} value=${html`<span class="num">${v}</span>`} />`)}
+  </${List}>`;
 }
 
 /** True for a moment when the potje crosses 100 % while this screen is open. */
@@ -125,15 +142,14 @@ function CodeCard({ code }) {
   if (!code) return null;
   const copy = async () => {
     const ok = await copyText(code);
-    toast(ok ? { text: `${code} gekopieerd`, icon: 'copy' } : { text: 'Kopiëren lukt hier niet, houd de code ingedrukt', icon: 'warning' });
+    toast(ok ? { text: `${code} gekopieerd`, icon: 'copy' } : { text: 'Kopiëren lukt hier niet', icon: 'warning' });
   };
   return html`<${Card} class="pjd-code">
-    <div class="pjd-code-title">Koppel je spaaropdracht</div>
     <div class="pjd-code-row">
+      <span class="pjd-code-label">Code</span>
       <span class="pjd-code-pill num" aria-label=${'Code ' + code.split('').join(' ')}>${code}</span>
       <${Button} variant="tinted" size="small" icon="copy" onClick=${copy} aria-label=${'Kopieer code ' + code}>Kopieer</${Button}>
     </div>
-    <div class="pjd-code-hint">Zet dit nummer in de omschrijving van je overboeking</div>
   </${Card}>`;
 }
 
@@ -196,95 +212,6 @@ function askDelete(e, g) {
       toast({ emoji: g.emoji, text: `${g.name} verwijderd`, action: { label: 'Herstel', onClick: undo } });
     } },
   ]);
-}
-
-/* ---------- Geld toevoegen ---------- */
-
-/** The Sheet focuses its panel when it opens; put the caret in the amount afterwards. */
-function useFocusAmount() {
-  const ref = useRef(null);
-  useEffect(() => {
-    const t = setTimeout(() => ref.current?.querySelector('.amount-input')?.focus({ preventScroll: true }), 120);
-    return () => clearTimeout(t);
-  }, []);
-  return ref;
-}
-
-function MoneySheet({ close, goal }) {
-  const [dir, setDir] = useState('in');
-  const [cents, setCents] = useState(null);
-  const [date, setDate] = useState(todayISO());
-  const [note, setNote] = useState('');
-  const [busy, setBusy] = useState(false);
-  const focusRef = useFocusAmount();
-  const save = async () => {
-    if (!(cents > 0) || busy) return;
-    setBusy(true);
-    const amount = dir === 'in' ? cents : -cents;
-    try {
-      const res = await api.addGoalEntry(goal.id, { amount_cents: amount, date: date || undefined, note: note.trim() || undefined });
-      const entryId = res?.entry?.id ?? res?.id;
-      invalidate();
-      close();
-      const reached = goal.status !== 'reached' && res?.goal?.status === 'reached';
-      toast({
-        emoji: reached ? '🎉' : goal.emoji,
-        text: reached ? `${goal.name} is gehaald` : dir === 'in' ? `${money(cents)} in ${goal.name}` : `${money(cents)} uit ${goal.name}`,
-        action: entryId != null && { label: 'Herstel', onClick: async () => { await api.deleteGoalEntry(entryId).catch(() => {}); invalidate(); } },
-      });
-    } catch (err) {
-      setBusy(false);
-      toast({ text: err.message, icon: 'warning' });
-    }
-  };
-  return html`<${Sheet} title=${dir === 'in' ? 'Geld toevoegen' : 'Geld opnemen'}
-      leading=${html`<${SheetButton} onClick=${close}>Annuleer</${SheetButton}>`}
-      trailing=${html`<${SheetButton} bold onClick=${save} disabled=${!(cents > 0) || busy}>Klaar</${SheetButton}>`}>
-    <div class="sheet-pad pjd-sheet" ref=${focusRef}>
-      <div class="pjd-seg"><${Segmented} value=${dir} onChange=${setDir} label="Erbij of eraf" options=${[['in', 'Erbij'], ['out', 'Eraf']]} /></div>
-      <${AmountField} cents=${cents} onChange=${setCents} large autoFocus sign=${dir === 'out' ? '−' : ''} label="Bedrag" />
-      <${List}>
-        <${DateField} label="Datum" value=${date} onChange=${setDate} max=${todayISO()} />
-        <${TextField} label="Notitie" value=${note} onInput=${setNote} placeholder="Optioneel" onEnter=${save} enterkeyhint="done" />
-      </${List}>
-    </div>
-  </${Sheet}>`;
-}
-
-/* ---------- Saldo aanpassen ---------- */
-
-function SaldoSheet({ close, goal }) {
-  const [cents, setCents] = useState(goal.saldo_cents);
-  const [busy, setBusy] = useState(false);
-  const focusRef = useFocusAmount();
-  const save = async () => {
-    if (cents == null || busy) return;
-    if (cents === goal.saldo_cents) { close(); return; }
-    setBusy(true);
-    const before = goal.saldo_cents;
-    try {
-      const res = await api.setGoalSaldo(goal.id, cents);
-      invalidate();
-      close();
-      const reached = goal.status !== 'reached' && res?.goal?.status === 'reached';
-      toast({
-        emoji: reached ? '🎉' : goal.emoji, text: reached ? `${goal.name} is gehaald` : `Saldo ${goal.name} is ${money(cents)}`,
-        action: { label: 'Herstel', onClick: async () => { await api.setGoalSaldo(goal.id, before).catch(() => {}); invalidate(); } },
-      });
-    } catch (err) {
-      setBusy(false);
-      toast({ text: err.message, icon: 'warning' });
-    }
-  };
-  return html`<${Sheet} title="Saldo aanpassen"
-      leading=${html`<${SheetButton} onClick=${close}>Annuleer</${SheetButton}>`}
-      trailing=${html`<${SheetButton} bold onClick=${save} disabled=${cents == null || busy}>Klaar</${SheetButton}>`}>
-    <div class="sheet-pad pjd-sheet" ref=${focusRef}>
-      <div class="pjd-sheet-emoji" aria-hidden="true">${goal.emoji}</div>
-      <${AmountField} cents=${cents} onChange=${setCents} large autoFocus label=${'Saldo ' + goal.name} />
-      <p class="pjd-sheet-note num">Nu ${money(goal.saldo_cents, { negative: true })}</p>
-    </div>
-  </${Sheet}>`;
 }
 
 /* ---------- Skeleton ---------- */

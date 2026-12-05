@@ -167,15 +167,22 @@ class RecurringIgnoreBody(BaseModel):
     key: str = Field(min_length=1, max_length=300)
 
 
+GoalKind = Literal["pass", "season", "goal", "buffer"]
+
+
 class GoalCreate(BaseModel):
     name: str = Field(min_length=1, max_length=60)
     emoji: str | None = Field(default=None, max_length=16)
     color: str | None = Field(default=None, max_length=20)
-    target_cents: PositiveMoney
+    target_cents: PositiveMoney | None = None
     target_date: str | None = None
     repeat: Literal["none", "yearly"] = "none"
     keywords: list[str] = Field(default=[], max_length=20)
     code: str | None = Field(default=None, max_length=5)
+    kind: GoalKind | None = None
+    category_id: int | None = None
+    monthly_cents: PositiveMoney | None = None
+    start_date: str | None = None
 
 
 class GoalPatch(BaseModel):
@@ -189,6 +196,20 @@ class GoalPatch(BaseModel):
     code: str | None = Field(default=None, max_length=5)
     archived: bool | None = None
     sort: int | None = None
+    kind: GoalKind | None = None
+    category_id: int | None = None
+    monthly_cents: PositiveMoney | None = None
+    start_date: str | None = None
+
+
+class GoalBalance(BaseModel):
+    goal_id: int
+    real_cents: Money | None = None             # None: forget the typed balance
+
+
+class GoalBalancesBody(BaseModel):
+    balances: list[GoalBalance] = Field(max_length=200)
+    date: str | None = None                     # the day the bank app showed them (default today)
 
 
 class GoalEntryBody(BaseModel):

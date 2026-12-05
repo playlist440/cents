@@ -10,7 +10,8 @@ import { useLayout } from '../hooks.js';
 const WORDS = [
   ['Bakje', 'Een soort uitgave of inkomen, zoals Boodschappen of Wonen. Elke betaling komt in één bakje; zo zie je waar het geld heen gaat.'],
   ['Sorteren', 'Een bakje kiezen voor betalingen die Cents niet herkende. Wat je één keer kiest, onthoudt Cents voor die winkel.'],
-  ['Potje', 'Geld dat je opzij zet voor een doel, zoals een vakantie. Het blijft gewoon op je spaarrekening staan; Cents houdt bij welk deel van wie is.'],
+  ['Potje', 'Geld dat je opzij zet voor een doel, zoals een vakantie. Maand: elke maand erin en die maand op. Jaar: een vast bedrag per jaar dat ongelijk wordt uitgegeven, zoals cadeaus rond december. Doel: een bedrag op een datum. Buffer: altijd een vast bedrag.'],
+  ['Hoort nu', 'Wat een potje nu minstens moet hebben. Maand: wat er deze maand in ging min wat eruit ging. Jaar: genoeg voor de drukste maanden die komen, met wat er nog bij komt. Doel: het deel van het doel dat bij de datum van vandaag past. Is er minder spaargeld dan alle potjes samen horen, dan gaat eerst wat binnen drie maanden nodig is, dan de buffer, dan de rest naar verhouding.'],
   ['Extra inkomen', 'Loon dat niet elke maand komt, zoals vakantiegeld, een dertiende maand of een bonus. Telt pas mee in Nog te besteden als het binnen is.'],
   ['Vaste lasten', 'Wat elke maand of elk jaar terugkomt en lastig te schrappen is: wonen, energie, verzekeringen, abonnementen.'],
   ['Dagelijks', 'Uitgaven die je zelf kiest en die wisselen: boodschappen, uit eten, kleding. Het onregelmatige deel (vakantie, kleding, cadeaus, huis & tuin) komt een paar keer per jaar.'],
@@ -20,7 +21,7 @@ const WORDS = [
   ['Sparen min opnemen', 'Geld tussen je eigen rekeningen is nooit inkomen of een uitgave. Voor Nog te besteden telt wat tot je salaris nog naar je spaarrekening gaat, min wat terugkomt, zoals wekelijks terugstorten uit een potje.'],
   ['Geld dat binnenkomt zonder bakje', 'Een tikkie, terugbetaling of verkoop zonder bakje maakt je dagelijkse uitgaven lager; het is geen inkomen. Vanaf € 500 telt Cents het wel als inkomen, tot je het sorteert.'],
   ['Vaste lasten als deel van je inkomen', 'Zonder aflossing: dat deel van je hypotheek maakt je schuld kleiner en is sparen, net als bij Over of tekort. De buffer rekent wel met de hele betaling, want die moet je echt betalen.'],
-  ['Vrij spaargeld', 'Je spaargeld min de potjes en de buffer: wat je zonder plan opzij hebt staan. Heb je geen buffer-potje, dan vult je vrije spaargeld eerst de buffer; pas wat daarboven zit is vrij.'],
+  ['Vrij spaargeld', 'Je spaargeld min de potjes en de buffer: wat je zonder plan opzij hebt staan. Een potje telt met het saldo dat je invoerde, anders met wat het hoort te hebben. Heb je geen buffer-potje, dan vult je spaargeld eerst de buffer; pas wat daarboven zit is vrij.'],
   ['Buffer', 'Spaargeld voor onverwachte uitgaven, zoals een kapotte wasmachine. Cents telt het in maanden vaste lasten.'],
   ['Aflossing', 'Het deel van je hypotheek- of leningbetaling waarmee de schuld kleiner wordt. Cents telt het als sparen, niet als kosten: je vermogen groeit erdoor.'],
   ['Gespaard', 'Wat naar sparen en beleggen ging, min wat je eraf haalde, plus de aflossing.'],

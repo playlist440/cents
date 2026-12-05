@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends
 
 from .. import db
 from ..errors import ApiError, bad_request, not_found
-from ..schemas import GoalCreate, GoalEntryBody, GoalPatch, GoalSaldoBody, iso_date
+from ..schemas import GoalBalancesBody, GoalCreate, GoalEntryBody, GoalPatch, GoalSaldoBody, iso_date
 from ..services import goals, periods
 from .deps import get_conn
 
@@ -44,16 +44,46 @@ def list_goals(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
     return goals.overview(conn)
 
 
+def _category(conn: sqlite3.Connection, category_id: int | None) -> int | None:
+    if category_id is not None and not db.value(conn, "SELECT 1 FROM categories WHERE id = ?", (category_id,)):
+        raise bad_request("Dit bakje bestaat niet (meer).", "bad_category")
+    return category_id
+
+
+def _check(kind: str, target_cents: int | None) -> None:
+    if kind == "goal" and not target_cents:
+        raise bad_request("Vul een doelbedrag in.", "no_target")
+
+
 @router.post("/goals")
 def create_goal(body: GoalCreate, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
     sort = (db.value(conn, "SELECT MAX(sort) FROM goals") or 0) + 10
+    target_date = iso_date(body.target_date)
+    kind = body.kind or goals.default_kind(body.name, target_date, body.repeat)
+    _check(kind, body.target_cents)
     goal_id = db.insert(conn, "goals", {
         "name": body.name.strip(), "emoji": body.emoji or "🎯", "color": body.color or "teal",
-        "target_cents": body.target_cents, "target_date": iso_date(body.target_date),
-        "repeat": body.repeat, "code": _code(conn, body.code), "keywords": _keywords(body.keywords),
-        "archived": 0, "sort": sort, "created_at": db.now_iso()})
+        "target_cents": body.target_cents, "target_date": target_date,
+        # a yearly potje starts over after its date (roll_over)
+        "repeat": "yearly" if kind == "season" and target_date else body.repeat,
+        "code": _code(conn, body.code), "keywords": _keywords(body.keywords),
+        "archived": 0, "sort": sort, "created_at": db.now_iso(),
+        "kind": kind, "category_id": _category(conn, body.category_id),
+        "monthly_cents": body.monthly_cents,
+        "start_date": iso_date(body.start_date) or periods.today().isoformat()})
     goals.match_transfers(conn)
     return goals.one_goal(conn, goal_id)
+
+
+@router.put("/goals/balances")
+def set_balances(body: GoalBalancesBody, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """The balances per potje as the bank app shows them (all at once, with that day)."""
+    day = iso_date(body.date) or periods.today().isoformat()
+    for b in body.balances:
+        load_goal(conn, b.goal_id)
+        db.update(conn, "goals", b.goal_id, {"real_cents": b.real_cents,
+                                             "real_date": day if b.real_cents is not None else None})
+    return goals.overview(conn)
 
 
 @router.patch("/goals/{goal_id}")
@@ -74,6 +104,20 @@ def patch_goal(goal_id: int, body: GoalPatch, conn: sqlite3.Connection = Depends
         updates["code"] = _code(conn, body.code, goal_id)
     if "archived" in sent and body.archived is not None:
         updates["archived"] = int(body.archived)
+    if "kind" in sent and body.kind:
+        updates["kind"] = body.kind
+    if "category_id" in sent:
+        updates["category_id"] = _category(conn, body.category_id)
+    if "monthly_cents" in sent:
+        updates["monthly_cents"] = body.monthly_cents
+    if "start_date" in sent:
+        updates["start_date"] = iso_date(body.start_date)
+    if "target_cents" in sent and body.target_cents is None:
+        updates["target_cents"] = None
+    goal = {**load_goal(conn, goal_id), **updates}
+    _check(goal["kind"], goal["target_cents"])
+    if goal["kind"] == "season" and goal["target_date"]:
+        updates["repeat"] = "yearly"
     db.update(conn, "goals", goal_id, updates)
     if {"name", "keywords", "code"} & updates.keys() or updates.get("archived") == 0:
         goals.match_transfers(conn)

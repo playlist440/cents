@@ -406,13 +406,17 @@ export function generate({ today = todayISO(), empty = false } = {}) {
   }
 
   // Goals and their entries
-  const goal = (g) => { db.goals.push({ id: ++db.seq.goal, archived: 0, sort: db.seq.goal, created_at: firstPeriod + '-15', keywords: [], ...g }); return db.seq.goal; };
-  const gVak = goal({ name: 'Vakantie 2027', emoji: '✈️', color: 'cyan', target_cents: 300000, target_date: '2027-07-01', repeat: 'none', code: '48213' });
-  const gBuf = goal({ name: 'Buffer', emoji: '🛟', color: 'teal', target_cents: 930000, target_date: null, repeat: 'none', code: '61735' });
-  const gFiets = goal({ name: 'Nieuwe fiets', emoji: '🚲', color: 'orange', target_cents: 145000, target_date: '2027-03-01', repeat: 'none', code: '27450', keywords: ['fiets'] });
-  const gKerst = goal({ name: 'Kerst', emoji: '🎄', color: 'red', target_cents: 40000, target_date: `${today.slice(0, 4)}-12-15`, repeat: 'yearly', code: '39018' });
+  // Potjes of every kind (services/goals.py "advice"): a doorgeefpotje, two yearly potjes learning
+  // from their bakje, savings goals with a date, and a buffer. Two balances typed over from the
+  // bank app, so the transfers between potjes show.
+  const goal = (g) => { db.goals.push({ id: ++db.seq.goal, archived: 0, sort: db.seq.goal, created_at: firstPeriod + '-15', keywords: [], kind: 'goal', category_id: null, monthly_cents: null, start_date: null, real_cents: null, real_date: null, ...g }); return db.seq.goal; };
+  const gVak = goal({ name: 'Vakantie', emoji: '✈️', color: 'cyan', kind: 'season', category_id: cat.vakantie, target_cents: 300000, target_date: null, repeat: 'none', code: '48213', real_cents: 140000, real_date: addDays(today, -3) });
+  const gBuf = goal({ name: 'Buffer', emoji: '🛟', color: 'teal', kind: 'buffer', target_cents: 930000, target_date: null, repeat: 'none', code: '61735' });
+  const gFiets = goal({ name: 'Nieuwe fiets', emoji: '🚲', color: 'orange', target_cents: 145000, target_date: '2027-03-01', repeat: 'none', code: '27450', keywords: ['fiets'], start_date: `${shiftPeriod(nowPeriod, -6)}-01` });
+  const gKerst = goal({ name: 'Cadeaus', emoji: '🎁', color: 'red', kind: 'season', category_id: cat.cadeaus, target_cents: 60000, target_date: null, repeat: 'none', code: '39018', real_cents: 15000, real_date: addDays(today, -3) });
   // A potje whose date passed before it was full (status "overdue").
   const gRij = goal({ name: 'Rijbewijs', emoji: '🚗', color: 'indigo', target_cents: 180000, target_date: `${shiftPeriod(nowPeriod, -1)}-01`, repeat: 'none', code: '73306' });
+  goal({ name: 'Boodschappen', emoji: '🛒', color: 'green', kind: 'pass', category_id: cat.boodschappen, monthly_cents: 60000, target_cents: null, target_date: null, repeat: 'none', code: '52914' });
   const entry = (goal_id, date, amount_cents, kind, transaction_id = null, note = null) =>
     db.goal_entries.push({ id: ++db.seq.entry, goal_id, date, amount_cents, kind, note, transaction_id });
 

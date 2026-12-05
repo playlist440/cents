@@ -15,7 +15,6 @@ Screens and the endpoints behind them:
 
 from __future__ import annotations
 
-import math
 from datetime import date
 
 import pytest
@@ -124,7 +123,7 @@ def test_one_buffer(demo):
     assert b["months"] == round(b["saved_cents"] / b["monthly_fixed_cents"], 1)
     sugg = [s for s in get(demo, "/goals")["suggestions"] if s["kind"] == "buffer"]
     if b["target_source"] == "assumption" and sugg:
-        assert sugg[0]["target_cents"] == math.ceil(b["target_cents"] / 10000) * 10000
+        assert sugg[0]["target_cents"] == b["target_cents"]      # no rounding of its own (A10)
 
 
 def test_savings_add_up(demo):
@@ -135,8 +134,10 @@ def test_savings_add_up(demo):
     in_pots = sum(max(0, g["saldo_cents"]) for g in goals["goals"])
     assert s["goals_cents"] == min(in_pots, max(0, s["balance_cents"]))
     assert s["free_cents"] == max(0, s["balance_cents"] - s["goals_cents"] - s["buffer_cents"])
-    # Potjes "nog vrij" is the same balance minus potjes, before the buffer
-    assert goals["unallocated_cents"] == s["balance_cents"] - sum(g["saldo_cents"] for g in goals["goals"])
+    # Potjes "vrij" is the one vrij spaargeld (goals.free_savings, audit A3)
+    fs = goals["free_savings"]
+    assert goals["unallocated_cents"] == fs["free_cents"]
+    assert fs["free_cents"] == max(0, fs["balance_cents"]) - fs["pots_cents"] - fs["buffer_cents"] >= 0
 
 
 def test_nog_te_besteden_adds_up(demo):
