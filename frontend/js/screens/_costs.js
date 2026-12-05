@@ -52,7 +52,6 @@ function CurvePick({ value, onChange }) {
   return html`<div class="ps-life">
     <span class="ps-life-label">Waardeverlies</span>
     <${Segmented} value=${value} onChange=${onChange} options=${CURVES} size="small" label="Hoe verliest het waarde" />
-    <p class="td-cost-hint is-quiet">${value === 'front' ? 'Zoals bij een auto: de eerste jaren veel, later minder.' : 'Elke maand evenveel.'}</p>
   </div>`;
 }
 
@@ -110,18 +109,12 @@ export function CostSection({ t, info, account, spreadable = true, anchor, onTx 
     if (m === 'once' && saved === 'spread') setSpread(null);
   };
 
-  const hint = mode === 'spread'
-    ? 'Voor iets dat je jaren gebruikt, zoals een laptop of keuken. Elke maand telt een deel mee in de overzichten.'
-    : mode === 'possession'
-      ? 'Voor iets dat je later weer verkoopt, zoals een auto. De aankoop telt niet als uitgave; elke maand telt het waardeverlies, en de waarde staat bij Vermogen.'
-      : 'Telt helemaal mee in de maand van betalen.';
   return html`<section class="td-sec" id=${anchor}>
     <h3 class="list-header">Kosten</h3>
     <div class="td-card td-costs">
       <${Segmented} value=${mode} onChange=${pickMode} size="small" label="Hoe telt deze uitgave mee"
         options=${spreadable ? [['once', 'In één keer'], ['spread', 'Verdelen'], ['possession', 'Bezitting']]
           : [['once', 'In één keer'], ['possession', 'Bezitting']]} />
-      <p class="td-cost-hint">${hint}</p>
       ${mode === 'spread' && html`
         <div class="td-cost-chips" role="group" aria-label="Verdelen over">
           ${SPREAD_CHOICES.map((m) => html`<${Chip} key=${m} selected=${months === m} onClick=${() => m !== months && setSpread(m)}>${chipLabel(m)}</${Chip}>`)}
@@ -129,8 +122,7 @@ export function CostSection({ t, info, account, spreadable = true, anchor, onTx 
         ${months > 1 && html`<p class="td-cost-sum num">
           <strong>${money(firstPart(total, months))}</strong> per maand
           ${info?.kind === 'spread' && info.months === months ? html` · ${monthLabel(info.from, { short: true })} t/m ${monthLabel(info.to, { short: true })}` : ''}
-        </p>
-        <p class="td-cost-hint is-quiet">Je saldo, buffer en Nog te besteden volgen gewoon het echte geld.</p>`}`}
+        </p>`}`}
       ${mode === 'possession' && html`<${PossessionForm} key=${t.id} name=${t.merchant_name} txId=${t.id} price=${total} inline
         onCreated=${(id, name) => {
           invalidate();
@@ -144,7 +136,7 @@ function LinkedPossession({ t, link, info, anchor }) {
   const purchase = link.role === 'purchase';
   const cat = categoryById(info?.category_id);
   const sub = !info ? null : purchase
-    ? (info.sold ? `verkocht op ${shortDate(info.sale_date)}` : `nu ${euros(info.value_cents ?? 0)} waard · ${money(info.monthly_cents)} waardeverlies per maand`)
+    ? (info.sold ? `verkocht op ${shortDate(info.sale_date)}` : `nu ${euros(info.value_cents ?? 0)} waard · ${money(info.monthly_cents)} waardeverlies per maand${cat ? ` in ${cat.name}` : ''}`)
     : `verkocht voor ${money(t.amount_cents)}`;
   return html`<section class="td-sec" id=${anchor}>
     <h3 class="list-header">Kosten</h3>
@@ -155,12 +147,10 @@ function LinkedPossession({ t, link, info, anchor }) {
           <span class="row-title">${purchase ? 'Bezitting' : 'Verkoop'} · ${link.name}</span>
           <span class="row-sub num">${sub || html`<${Skeleton} w=${150} h=${13} />`}</span>
         </span>
+        <span class="row-value num vm-excluded" aria-label="telt niet mee">${money(t.amount_cents, { signed: !purchase })}</span>
         <span class="row-chev"><${Icon} name="chevron-right" size=${14} stroke=${2.6} /></span>
       </button>
     </li></ul>
-    <p class="td-cost-hint is-below">${purchase
-      ? `Deze betaling telt niet als uitgave. Elke maand telt het waardeverlies mee${cat ? ` in ${cat.name}` : ''}.`
-      : 'Deze betaling telt niet als inkomen. Het verschil met wat de bezitting nog waard was, telt één keer mee.'}</p>
   </section>`;
 }
 
@@ -205,7 +195,6 @@ export function PossessionForm({ name: initialName = '', txId = null, price: ini
     <${CurvePick} value=${curve} onChange=${setCurve} />
     ${per != null && html`<p class="td-cost-sum num"><strong>${money(per)}</strong> waardeverlies ${curve === 'front' ? 'in de eerste maand' : 'per maand'} · na ${durationLabel(life)} nog ${euros(residual || 0)} waard</p>`}
     ${(residual || 0) > (price || 0) && html`<p class="td-cost-hint is-warn">De verkoopprijs is hoger dan de aankoopprijs.</p>`}
-    <p class="td-cost-hint is-quiet">Een schatting is genoeg, je kunt het later aanpassen. Ingeruild of deels geleend? Vul dan de hele aankoopprijs in.</p>
     <div class="ps-actions"><${Button} variant=${inline ? 'tinted' : 'filled'} size="medium" block onClick=${create} disabled=${!ok} loading=${busy}>Maak bezitting</${Button}></div>
   </div>`;
 }
@@ -235,8 +224,7 @@ export function PossessionSheet({ close, id = null }) {
 function PurchasePicker({ list, onPick }) {
   if (!list) return html`<${Skeleton} h=${160} r=${12} />`;
   return html`
-    <p class="ps-intro">Een bezitting is iets dat je later weer verkoopt, zoals een auto. Elke maand telt het waardeverlies als kosten, niet de aankoop.</p>
-    <${List} header="Welke betaling was de aankoop?" footer=${list.length ? 'Grote betalingen van de afgelopen drie jaar.' : null}>
+    <${List} header="Welke betaling was de aankoop?">
       ${list.map((c) => html`<${ListRow} key=${c.id} emoji=${categoryById(c.category_id)?.emoji} color=${categoryById(c.category_id)?.color}
         title=${c.merchant_name} subtitle=${longDate(c.date)} value=${html`<span class="num">${money(c.amount_cents)}</span>`}
         chevron onClick=${() => onPick(c)} />`)}
@@ -276,11 +264,11 @@ function PossessionDetail({ a, onChange, close }) {
           <span style=${{ width: `${Math.max(0, Math.min(100, ((a.value_cents ?? 0) / a.price_cents) * 100))}%` }}></span>
           ${a.residual_cents > 0 && html`<i style=${{ left: `${(a.residual_cents / a.price_cents) * 100}%` }}></i>`}
         </div>
-        <div class="vm-meter-label num">${euros(a.lost_cents || 0)} waardeverlies tot nu${a.residual_cents > 0 ? ' · streepje = verwachte verkoopprijs' : ''}</div>
+        <div class="vm-meter-label num">${euros(a.lost_cents || 0)} waardeverlies${a.residual_cents > 0 ? ` · verkoop ${euros(a.residual_cents)}` : ''}</div>
       </div>`}
     </div>
 
-    <${List} header="Kosten" footer=${sold ? null : `Deze kosten tellen mee in je overzichten. Je saldo en buffer volgen gewoon het echte geld.`}>
+    <${List} header="Kosten">
       ${!sold && html`<${ListRow} title="Waardeverlies" value=${html`<span class="num">${money(a.monthly_cents)} per maand</span>`} />`}
       ${!sold && html`<${ListRow} title="Tot en met" value=${a.end_period ? monthLabel(a.end_period) : '—'} />`}
       <${ListRow} title="Telt in bakje" value=${cat ? `${cat.emoji} ${cat.name}` : 'Kies'} chevron onClick=${pickCat} />
@@ -298,11 +286,11 @@ function PossessionDetail({ a, onChange, close }) {
         </${List}>`}
 
     ${sold
-      ? html`<${List} header="Verkocht" footer=${result == null ? null : result > 0
-          ? `${euros(result)} minder dan de waarde in Cents. Dat telt één keer als kosten in ${monthLabel(a.sale.date.slice(0, 7))}.`
-          : result < 0 ? `${euros(-result)} meer dan de waarde in Cents. Dat telt één keer als meevaller in ${monthLabel(a.sale.date.slice(0, 7))}.` : 'Precies de waarde in Cents.'}>
+      ? html`<${List} header="Verkocht">
           <${ListRow} title=${a.sale.tx ? a.sale.tx.merchant_name : 'Ingeruild of zonder betaling'} subtitle=${longDate(a.sale.date)}
             value=${html`<span class="num">${money(a.sale.cents)}</span>`} />
+          ${result != null && html`<${ListRow} title="Verschil met de waarde" subtitle=${monthLabel(a.sale.date.slice(0, 7))}
+            value=${html`<span class=${'num' + (result < 0 ? ' is-income' : '')}>${money(-result, { signed: true, negative: true })}</span>`} />`}
           <${ListRow} title="Toch niet verkocht" tint onClick=${() => save({ sale_tx_id: null, sale_date: null, sale_cents: null }, 'Verkoop weggehaald')} />
         </${List}>`
       : selling
@@ -355,7 +343,7 @@ function SalePicker({ a, onPick, onCancel }) {
   const [cents, setCents] = useState(null);
   const list = a.sale_candidates || [];
   if (manual) {
-    return html`<${List} header="Ingeruild of zonder betaling" footer="Bij inruilen: vul in wat je voor de oude kreeg.">
+    return html`<${List} header="Ingeruild of zonder betaling">
       <${DateField} label="Datum" value=${day} onChange=${setDay} min=${a.start_date} max=${todayISO()} />
       <${AmountField} label="Opbrengst" cents=${cents} onChange=${setCents} />
       <li class="field-row ps-actions is-row">
@@ -364,7 +352,7 @@ function SalePicker({ a, onPick, onCancel }) {
       </li>
     </${List}>`;
   }
-  return html`<${List} header="Welke betaling was de verkoop?" footer=${list.length ? 'Geld dat binnenkwam na de aankoop.' : null}>
+  return html`<${List} header="Welke betaling was de verkoop?">
     ${list.map((c) => html`<${ListRow} key=${c.id} title=${c.merchant_name} subtitle=${longDate(c.date)}
       value=${html`<span class="num is-income">${money(c.amount_cents, { signed: true })}</span>`} chevron onClick=${() => onPick({ sale_tx_id: c.id })} />`)}
     <${ListRow} icon="pencil" title="Ingeruild of zonder betaling" chevron onClick=${() => setManual(true)} />

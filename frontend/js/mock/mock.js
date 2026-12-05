@@ -1410,7 +1410,9 @@ function accountBalance(a) {
   if (a.type === 'checking' || a.type === 'savings') {
     const last = txs.filter((t) => t.balance_after_cents != null).sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : x.seq - y.seq)).at(-1);
     if (last) return { balance_cents: last.balance_after_cents, as_of: last.date };
-    return { balance_cents: a.manual_balance_cents, as_of: a.manual_balance_date };
+    if (a.manual_balance_cents == null) return { balance_cents: null, as_of: null };
+    const pts = mockAnchored(a);   // services/networth.py _anchored_points
+    return { balance_cents: pts.at(-1)[1], as_of: pts.at(-1)[0] };
   }
   if (a.type === 'investment' && (db.trades || []).some((t) => t.account_id === a.id)) {
     const h = holdingsOut(a.id);
@@ -1422,10 +1424,12 @@ function accountBalance(a) {
       holdings_count: h.holdings.filter((x) => x.quantity > 0).length, values: [] };
   }
   if (a.type === 'investment') {
-    const vals = db.account_values.filter((v) => v.account_id === a.id).sort((x, y) => (x.date < y.date ? -1 : 1));
-    const invested = db.transactions.filter((t) => t.transfer_account_id === a.id && t.account_id !== a.id).reduce((s, t) => s - t.amount_cents, 0);
-    const last = vals.at(-1);
-    return { balance_cents: last ? last.value_cents : invested, as_of: last?.date || null, invested_cents: invested, result_cents: last ? last.value_cents - invested : 0, values: vals.map(({ account_id, ...v }) => v) };
+    // services/networth.py: the latest value plus the money moved in since
+    const m = manualInvestLines(a);
+    const last = m.vals.at(-1);
+    const balance = m.valueAt('9999-12-31') ?? 0;
+    const invested = m.investedAt('9999-12-31') || 0;
+    return { balance_cents: balance, as_of: last?.date || null, invested_cents: invested, result_cents: last ? balance - invested : null, values: m.vals.map(({ account_id, ...v }) => v) };
   }
   if (a.type === 'credit') {
     const s = settlementUnexplained();
@@ -1454,14 +1458,11 @@ function networth() {
         // earlier months: the mock keeps no card timeline, so 0
         v = p === cur ? accountBalance(a).balance_cents || 0 : 0;
       } else if (a.type === 'checking' || a.type === 'savings') {
-        const last = db.transactions.filter((t) => t.account_id === a.id && t.date <= end && t.balance_after_cents != null).at(-1);
-        v = last ? last.balance_after_cents : 0;
+        v = histLines(a).valueAt(p === cur ? '9999-12-31' : end) || 0;
       } else if (a.type === 'investment' && (db.trades || []).some((t) => t.account_id === a.id)) {
         v = holdingsValueAt(a.id, end);
       } else if (a.type === 'investment') {
-        const vals = db.account_values.filter((x) => x.account_id === a.id && x.date <= end);
-        const invested = db.transactions.filter((t) => t.transfer_account_id === a.id && t.date <= end).reduce((s, t) => s - t.amount_cents, 0);
-        v = vals.length ? Math.max(vals.at(-1).value_cents, invested) : invested;
+        v = manualInvestLines(a).valueAt(p === cur ? '9999-12-31' : end) || 0;
       }
       row[`${a.type}_cents`] += v;
     }
@@ -1566,7 +1567,7 @@ const assetSigned = (a, day) => (a.kind === 'debt' ? -1 : 1) * (assetValue(a, da
 function assetsNetworth() {
   return db.assets.map((a) => {
     const es = assetEntries(a.id);
-    const base = { id: a.id, kind: a.kind, name: a.name, debt_kind: a.debt_kind, include: a.include, value_cents: assetValue(a, db.today), signed_cents: assetSigned(a, db.today), as_of: es.at(-1)?.date || null, emoji: a.emoji || null };
+    const base = { id: a.id, kind: a.kind, name: a.name, debt_kind: a.debt_kind, include: a.include, value_cents: assetValue(a, db.today), signed_cents: assetSigned(a, db.today), as_of: es.at(-1)?.date || null, emoji: a.emoji || null, has_history: assetHasHistory(a) };
     if (a.kind !== 'possession') return base;
     const plan = possessionPlan(a);
     return { ...base, as_of: db.today, monthly_cents: spreadAmounts(plan.total, plan.months, plan.keep, plan.curve)[0], sold: !!plan.sale_date, sale_date: plan.sale_date };
@@ -2497,6 +2498,11 @@ const ROUTES = [
 
   /* Accounts */
   ['GET', /^\/networth$/, () => ok(networth())],
+  ['GET', /^\/networth\/accounts\/(\d+)\/history$/, ({ params: [id], query }) => ok(accountHistory(id, histRange(query)))],
+  ['GET', /^\/networth\/investments\/history$/, ({ query }) => ok(investmentsHistory(histRange(query)))],
+  ['GET', /^\/networth\/securities\/([A-Za-z0-9]+)\/history$/, ({ params: [isin], query }) => ok(securityHistory(String(isin).toUpperCase(), histRange(query)))],
+  ['GET', /^\/networth\/home\/history$/, ({ query }) => ok(homeHistory(histRange(query)))],
+  ['GET', /^\/networth\/assets\/(\d+)\/history$/, ({ params: [id], query }) => ok(assetHistory(id, histRange(query)))],
   ['GET', /^\/assets$/, () => ok(assetsOut())],
   ['POST', /^\/assets$/, ({ body }) => {
     if (!['pension', 'debt', 'other', 'possession'].includes(body.kind)) fail(422, 'invalid', 'Onbekende soort.');
@@ -2882,4 +2888,204 @@ function holdingsChart(accountId) {
     if (day === db.today) break;
   }
   return out;
+}
+
+/* ======================================================================================
+   History of one Vermogen item (services/history.py): same value rules as networth(), points
+   daily up to ~4 months, weekly up to 3 years, month ends beyond; the last point is today.
+   ====================================================================================== */
+
+const HIST_RANGES = { '3m': 92, '1j': 366, '5j': 5 * 365 + 2, all: null };
+const monthEndOf = (iso) => addDays(`${shiftPeriod(iso.slice(0, 7), 1)}-01`, -1);
+
+function histGrid(first, end, rng) {
+  let start = first;
+  const span0 = HIST_RANGES[rng];
+  if (span0 != null && addDays(end, -span0) > start) start = addDays(end, -span0);
+  if (start > end) start = end;
+  const span = daysBetween(start, end);
+  const days = new Set();
+  let step;
+  if (span <= 120) {
+    step = 'day';
+    for (let d = start; d <= end; d = addDays(d, 1)) days.add(d);
+  } else if (span <= 3 * 366) {
+    step = 'week';
+    for (let d = end; d > start; d = addDays(d, -7)) days.add(d);
+    days.add(start);
+  } else {
+    step = 'month';
+    days.add(start);
+    for (let d = monthEndOf(start); d < end; d = monthEndOf(addDays(d, 1))) if (d > start) days.add(d);
+    days.add(end);
+  }
+  return { step, days: [...days].sort() };
+}
+
+function histSeries(first, end, rng, valueAt, investedAt = null, extra = null) {
+  if (!first) return { step: null, points: [] };
+  const { step, days } = histGrid(first, end, rng);
+  const points = [];
+  for (const d of days) {
+    const v = valueAt(d);
+    if (v == null) continue;
+    const p = { date: d, value_cents: Math.round(v) };
+    if (investedAt) p.invested_cents = Math.round(investedAt(d) || 0);
+    if (extra) Object.assign(p, extra(d));
+    points.push(p);
+  }
+  return { step, points };
+}
+
+/** A savings account without own data: the manual balance moved by transfers from other accounts. */
+function mockAnchored(a) {
+  const anchorDay = a.manual_balance_date || db.today;
+  const flows = db.transactions.filter((t) => t.transfer_account_id === a.id && t.account_id !== a.id).sort((x, y) => (x.date < y.date ? -1 : 1));
+  let v = a.manual_balance_cents - flows.filter((f) => f.date <= anchorDay).reduce((s, f) => s - f.amount_cents, 0);
+  const pts = flows.map((f) => { v += -f.amount_cents; return [f.date, v]; });
+  pts.push([anchorDay, a.manual_balance_cents]);
+  return pts.sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0));
+}
+const lastAt = (pts, day) => { let v = null; for (const [d, x] of pts) { if (d <= day) v = x; else break; } return v; };
+
+/** Manual-value investment account (services/networth.py _investment). */
+function manualInvestLines(a) {
+  const flows = db.transactions.filter((t) => t.transfer_account_id === a.id && ['checking', 'savings'].includes(accById(t.account_id)?.type)).sort((x, y) => (x.date < y.date ? -1 : 1));
+  let tot = 0;
+  const inv = flows.map((f) => { tot += -f.amount_cents; return [f.date, tot]; });
+  const vals = db.account_values.filter((v) => v.account_id === a.id).sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : x.id - y.id));
+  const investedAt = (day) => lastAt(inv, day);
+  const valueAt = (day) => {
+    const known = vals.filter((v) => v.date <= day);
+    if (!known.length) return investedAt(day);
+    const last = known.at(-1);
+    return last.value_cents + ((investedAt(day) || 0) - (investedAt(last.date) || 0));
+  };
+  const firsts = [inv[0]?.[0], vals[0]?.date].filter(Boolean).sort();
+  return { valueAt, investedAt, first: firsts[0] || null, vals };
+}
+
+function histLines(a) {
+  if (a.type === 'checking' || a.type === 'savings') {
+    let pts = [];
+    for (const t of db.transactions.filter((x) => x.account_id === a.id && x.balance_after_cents != null)
+      .sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : (x.seq || 0) - (y.seq || 0)))) {
+      if (pts.length && pts.at(-1)[0] === t.date) pts.at(-1)[1] = t.balance_after_cents; else pts.push([t.date, t.balance_after_cents]);
+    }
+    let estimated = false; let known = pts;
+    if (!pts.length && a.manual_balance_cents != null) {
+      pts = mockAnchored(a); estimated = true;
+      known = [[a.manual_balance_date || db.today, a.manual_balance_cents]];
+    }
+    return { valueAt: (d) => lastAt(pts, d), investedAt: null, first: pts[0]?.[0] || null, estimated, known };
+  }
+  if (a.type === 'credit') {
+    const v = accountBalance(a).balance_cents;   // the mock keeps no card timeline: today only
+    return { valueAt: (d) => (d >= db.today ? v : null), investedAt: null, first: db.today, estimated: false, known: [] };
+  }
+  if (a.type === 'investment' && db.trades.some((t) => t.account_id === a.id)) {
+    const trades = db.trades.filter((t) => t.account_id === a.id);
+    const fees = db.cash_events.filter((e) => e.account_id === a.id && e.kind === 'fee');
+    const investedAt = (d) => trades.filter((t) => t.date <= d).reduce((s, t) => s - t.value_eur_cents + t.fees_cents, 0)
+      - fees.filter((e) => e.date <= d).reduce((s, e) => s + e.amount_cents, 0);
+    const first = trades.reduce((m, t) => (t.date < m ? t.date : m), trades[0].date);
+    return { valueAt: (d) => (d < first ? null : holdingsValueAt(a.id, d)), investedAt, first, estimated: false, known: [] };
+  }
+  if (a.type === 'investment') {
+    const m = manualInvestLines(a);
+    return { valueAt: m.valueAt, investedAt: m.investedAt, first: m.first, estimated: true, known: m.vals.map((v) => [v.date, v.value_cents]) };
+  }
+  return { valueAt: () => null, investedAt: null, first: null, estimated: false, known: [] };
+}
+
+function accountHistory(id, rng) {
+  const a = need(db.accounts.find((x) => x.id === id), 'Deze rekening bestaat niet (meer).');
+  const ln = histLines(a);
+  return { ...histSeries(ln.first, db.today, rng, ln.valueAt, ln.investedAt), kind: 'account', id: a.id, name: a.name, type: a.type, range: rng,
+    first_date: ln.first, estimated: ln.estimated, known: ln.known.map(([date, value_cents]) => ({ date, value_cents })).slice(-400) };
+}
+
+function mockFunds(accountIds) {
+  const merged = new Map();
+  for (const id of accountIds) {
+    if (!db.trades.some((t) => t.account_id === id)) continue;
+    for (const h of holdingsOut(id).holdings) {
+      const m = merged.get(h.isin) || { isin: h.isin, name: h.name, quantity: 0, value_cents: 0, cost_cents: 0, result_cents: 0, accounts: [] };
+      m.quantity = Math.round((m.quantity + h.quantity) * 1e6) / 1e6; m.value_cents += h.value_cents; m.cost_cents += h.cost_cents;
+      m.result_cents += h.result_cents; m.accounts.push(id);
+      merged.set(h.isin, m);
+    }
+  }
+  return [...merged.values()].sort((a, b) => (b.quantity > 0) - (a.quantity > 0) || b.value_cents - a.value_cents);
+}
+
+function investmentsHistory(rng) {
+  const accs = db.accounts.filter((a) => a.type === 'investment' && !a.hidden).sort((a, b) => a.sort - b.sort || a.id - b.id);
+  const lines = accs.map(histLines);
+  const firsts = lines.map((l) => l.first).filter(Boolean).sort();
+  const valueAt = (d) => { const vs = lines.map((l) => l.valueAt(d)); return vs.every((v) => v == null) ? null : vs.reduce((s, v) => s + (v || 0), 0); };
+  const investedAt = (d) => lines.reduce((s, l) => s + (l.investedAt ? l.investedAt(d) || 0 : 0), 0);
+  const nw = new Map(networth().accounts.map((a) => [a.id, a]));
+  return { ...histSeries(firsts[0] || null, db.today, rng, valueAt, investedAt), kind: 'investments', range: rng, first_date: firsts[0] || null, estimated: false, known: [],
+    accounts: accs.map((a) => ({ id: a.id, name: a.name, value_cents: nw.get(a.id)?.balance_cents ?? null, invested_cents: nw.get(a.id)?.invested_cents ?? null, result_cents: nw.get(a.id)?.result_cents ?? null })),
+    funds: mockFunds(accs.map((a) => a.id)) };
+}
+
+function securityHistory(isin, rng) {
+  const sec = need(db.securities.find((s) => s.isin === isin), 'Dit fonds staat niet (meer) in Cents.');
+  const visible = new Set(db.accounts.filter((a) => !a.hidden).map((a) => a.id));
+  const trades = db.trades.filter((t) => t.isin === isin && visible.has(t.account_id)).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id));
+  need(trades.length, 'Dit fonds staat niet (meer) in Cents.');
+  const state = (day) => {
+    const s = { quantity: 0, cost: 0 };
+    for (const t of trades) {
+      if (t.date > day) break;
+      if (t.quantity > 0) { s.cost += Math.abs(t.value_eur_cents) + t.fees_cents; s.quantity += t.quantity; } else {
+        const share = s.quantity > 0 ? Math.min(1, -t.quantity / s.quantity) : 0;
+        s.cost -= Math.round(s.cost * share); s.quantity += t.quantity;
+        if (Math.abs(s.quantity) < 1e-9) { s.quantity = 0; s.cost = 0; }
+      }
+    }
+    return s;
+  };
+  const valueAt = (d) => { const s = state(d); return s.quantity <= 1e-9 ? 0 : Math.round(s.quantity * (mockPriceAt(isin, d)?.close_eur || 0) * 100); };
+  const held = state('9999-12-31').quantity > 1e-9;
+  const end = held ? db.today : (trades.at(-1).date < db.today ? trades.at(-1).date : db.today);
+  const names = new Map(db.accounts.map((a) => [a.id, a.name]));
+  return { ...histSeries(trades[0].date, end, rng, valueAt, (d) => state(d).cost), kind: 'security', isin, name: sec.name, range: rng, first_date: trades[0].date,
+    estimated: false, known: [], sold: !held, quantity: Math.round(state('9999-12-31').quantity * 1e6) / 1e6,
+    fund: mockFunds([...new Set(trades.map((t) => t.account_id))]).find((f) => f.isin === isin) || null,
+    trades: [...trades].reverse().map((t) => ({ id: t.id, date: t.date, account_id: t.account_id, account_name: names.get(t.account_id), quantity: t.quantity,
+      price: t.price, currency: t.currency, value_eur_cents: t.value_eur_cents, fees_cents: t.fees_cents, manual: !!t.manual })) };
+}
+
+function homeHistory(rng) {
+  need(db.mortgage_parts.length || db.home_values.length, 'Er is geen woning of hypotheek.');
+  const hv = [...db.home_values].sort((a, b) => (a.date < b.date ? -1 : 1));
+  const years = db.mortgage_years.map((e) => e.year);
+  const firsts = [hv[0]?.date, years.length ? `${Math.min(...years)}-01-01` : null].filter(Boolean).sort();
+  const valueAt = (d) => { const h = homeAt(d); const dbt = debtAt(d); if (h == null && dbt == null) return null; return h != null ? h - (dbt || 0) : -(dbt || 0); };
+  return { ...histSeries(firsts[0] || null, db.today, rng, valueAt, null, (d) => ({ home_cents: homeAt(d), debt_cents: debtAt(d) })),
+    kind: 'home', range: rng, first_date: firsts[0] || null, estimated: years.length > 0, known: hv.map(({ date, value_cents }) => ({ date, value_cents })) };
+}
+
+function assetHasHistory(a) {
+  if (a.kind === 'possession') return !!possessionPlan(a).start;
+  const es = assetEntries(a.id);
+  return new Set(es.map((e) => e.date)).size >= 2 || (es.length > 0 && a.kind === 'debt' && assetEvents(a, assetRatio(es)).length > 0);
+}
+
+function assetHistory(id, rng) {
+  const a = need(db.assets.find((x) => x.id === id), 'Dit onderdeel bestaat niet (meer).');
+  const es = assetEntries(a.id);
+  let first = es[0]?.date || null; let end = db.today;
+  if (a.kind === 'possession') { const plan = possessionPlan(a); first = plan.start; if (plan.sale_date && plan.sale_date < end) end = plan.sale_date; }
+  return { ...histSeries(first, end, rng, (d) => assetValue(a, d)), kind: 'asset', id: a.id, name: a.name, asset_kind: a.kind, range: rng, first_date: first,
+    estimated: a.kind === 'possession' || (a.kind === 'debt' && assetEvents(a, assetRatio(es)).length > 0), known: es.map((e) => ({ date: e.date, value_cents: e.value_cents })) };
+}
+
+function histRange(query) {
+  const r = query.range || '1j';
+  if (!(r in HIST_RANGES)) fail(422, 'invalid', 'Onbekende periode.');
+  return r;
 }

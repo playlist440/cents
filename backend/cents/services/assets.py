@@ -117,6 +117,12 @@ class Item:
         first = self.ents[0]
         return max(0, first["value_cents"] + self._repaid_between(day, first["date"]))
 
+    def has_history(self) -> bool:
+        """More than one dated value (else the sheet already shows all there is)."""
+        if self.plan is not None:
+            return bool(self.plan.start)
+        return len({e["date"] for e in self.ents}) >= 2 or bool(self.ents and self.events)
+
     def signed(self, day: str) -> int:
         v = self.value(day) or 0
         return -v if self.a["kind"] == "debt" else v
@@ -240,7 +246,7 @@ def networth_part(conn: sqlite3.Connection, lg) -> tuple[list[dict], list[Item]]
                "debt_kind": it.a["debt_kind"], "include": bool(it.a["include"]),
                "value_cents": it.value(today), "signed_cents": it.signed(today),
                "as_of": (today if it.plan is not None else it.ents[-1]["date"] if it.ents else None),
-               "emoji": it.a["emoji"],
+               "emoji": it.a["emoji"], "has_history": it.has_history(),
                **({"monthly_cents": spread.amounts(it.plan.total or 0, it.plan.months, it.plan.keep, it.plan.curve)[0],
                    "sold": bool(it.plan.sale_date), "sale_date": it.plan.sale_date}
                   if it.plan is not None else {})} for it in ests]
