@@ -81,32 +81,43 @@ def test_patch_moves_and_removes_entry(client, book):
 
 def test_advice_status_room(client, book):
     setup_transfers(book)
-    client.post("/api/goals", json={"name": "Nieuwe auto", "target_cents": 600000,
+    client.post("/api/goals", json={"name": "Nieuwe auto", "target_cents": 600000, "start_date": "2026-01-01",
                                     "target_date": "2026-09-01", "code": "41827"})
-    client.post("/api/goals", json={"name": "Vakantie", "target_cents": 100000,
+    client.post("/api/goals", json={"name": "Vakantie", "target_cents": 100000, "start_date": "2025-08-01",
                                     "target_date": "2026-08-01", "keywords": ["zomer"]})
     client.post("/api/goals", json={"name": "Buffer", "target_cents": 1000000})
     g = client.get("/api/goals").json()
     auto, vak, buf = g["goals"]
-    # (600000 - 107000) / 6 months = 82167 -> rounded up to EUR 5
-    assert auto["months_left"] == 6 and auto["monthly_advice_cents"] == 82500
-    assert auto["avg_contribution_cents"] == 50000          # Jan and Feb complete, 50000 each
-    assert auto["status"] == "behind" and auto["catch_up_cents"] == 82500
-    assert auto["progress"] == round(107000 / 600000, 4)
-    assert auto["projected_date"] == "2027-01-15"            # 493000 / 50000 -> 10 months
-    # (100000 - 20000) / 5 = 16000; average 25000 >= 90 %
-    assert vak["monthly_advice_cents"] == 16000 and vak["status"] == "on_track"
-    assert vak["catch_up_cents"] is None
-    assert buf["status"] == "no_date" and buf["monthly_advice_cents"] == 0 and buf["months_left"] is None
-    assert buf["projected_date"] is None
-    assert g["total_advice_cents"] == 82500 + 16000
-    # room: income - fixed - daily over Jan and Feb = 300000
+    assert (auto["kind"], vak["kind"], buf["kind"]) == ("goal", "goal", "buffer")
+    # the tracked saldo stays (matching by code, name, keyword)
+    assert (auto["saldo_cents"], vak["saldo_cents"]) == (107000, 20000)
+    # hoort nu: target x elapsed share (73 of 243 days, 226 of 365 days); buffer: its target
+    assert auto["advised_cents"] == round(600000 * 73 / 243)
+    assert vak["advised_cents"] == round(100000 * 226 / 365)
+    assert buf["advised_cents"] == 1000000
+    # the real savings balance (1234500) is divided: the buffer first, the rest in proportion
+    assert buf["allocated_cents"] == 1000000
+    assert auto["allocated_cents"] + vak["allocated_cents"] == 234500
+    assert abs(auto["allocated_cents"] - auto["advised_cents"] * 234500 / (auto["advised_cents"] + vak["advised_cents"])) < 1
+    plan = g["plan"]
+    assert plan["balance_cents"] == g["savings_balance_cents"] == 1234500
+    assert plan["allocated_cents"] == 1234500
+    assert plan["shortfall_cents"] == auto["advised_cents"] + vak["advised_cents"] - 234500
+    assert g["free_savings"]["free_cents"] == g["unallocated_cents"] == 0
+    # needed per month from the share it got; 50000 a month goes in, less than needed: behind
+    assert auto["months_left"] == 6
+    assert auto["needed_per_month_cents"] == -(-(600000 - auto["allocated_cents"]) // 6 // 500) * 500
+    assert auto["status"] == "behind" and auto["catch_up_cents"] == auto["needed_per_month_cents"]
+    assert auto["monthly_advice_cents"] == 50000
+    assert auto["progress"] == round(auto["allocated_cents"] / 600000, 4)
+    assert vak["status"] == "on_track" and vak["catch_up_cents"] is None
+    assert buf["status"] == "reached" and buf["monthly_advice_cents"] == 0
+    assert g["total_advice_cents"] == sum(x["monthly_advice_cents"] for x in g["goals"])
+    # room: the tempo of the Overzicht (income - fixed - daily over Jan and Feb = 300000)
     room = g["room"]
-    assert (room["avg_over_cents"], room["fits"], room["difference_cents"]) == (300000, True, 300000 - 98500)
-    assert (room["income_cents"], room["fixed_cents"], room["investing_cents"], room["months"]) == (300000, 0, 0, 2)
-    assert g["savings_balance_cents"] == 1234500
-    assert g["unallocated_cents"] == 1234500 - (107000 + 20000)
-    assert [s["kind"] for s in g["suggestions"]] == []        # a buffer goal exists
+    assert (room["avg_over_cents"], room["investing_cents"], room["available_cents"]) == (300000, 0, 300000)
+    assert room["fits"] and room["difference_cents"] == 300000 - g["total_advice_cents"]
+    assert [s["kind"] for s in g["suggestions"]] == []        # a buffer potje exists
 
 
 def test_entries_saldo_and_delete(client, book, today):
@@ -168,9 +179,9 @@ def test_suggestions(client, book, today):
     s = client.get("/api/goals").json()["suggestions"]
     # the same buffer as Slimme aannames: 3 months of fixed costs (rent), not of all spending
     assert s[0]["kind"] == "buffer" and s[0]["target_cents"] == 300000
-    assert s[0]["reason"] == "3 maanden vaste lasten"
     assert s[1]["kind"] == "yearly_bills" and s[1]["target_cents"] == 9450
-    assert s[1]["reason"] == "€ 8 per maand"
+    assert s[1]["pot_kind"] == "season" and s[1]["per_month_cents"] == 788
+    assert s[0]["pot_kind"] == "buffer" and not any("reason" in x for x in s)   # numbers, no sentences
 
 
 def test_goal_matched_on_import(client, today):

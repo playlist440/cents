@@ -10,6 +10,11 @@ Invariant kept by the `after_write` hook: when `transactions.goal_id` is set the
 transactions route knowing about goals.
 
 Goal amounts are seen from the pot: money from checking to savings is positive.
+
+The tracked saldo cannot tell how one savings account is split over the potjes, so on top of it
+Cents advises (v15, see "advice" below): what each potje should hold now by its kind, how the
+real savings balance is divided over them, and, from balances typed over from the bank app, the
+transfers between potjes. `free_savings` is the one "vrij spaargeld".
 """
 
 from __future__ import annotations
@@ -20,13 +25,13 @@ import math
 import re
 import secrets
 import sqlite3
+from collections import Counter
 from datetime import date, timedelta
 
 from .. import db
-from ..classify.library import norm_text
+from ..classify.library import get_library, norm_text
 from ..hooks import on_after_import, on_after_write
 from . import cache, ledger as ledger_mod, networth, recurring
-from .text import euro
 
 ENTRY_KINDS = ("auto", "manual", "adjust")
 UNASSIGNED_DAYS = 90
@@ -272,6 +277,9 @@ def round_up_5(cents: float) -> int:
 
 
 def goal_json(goal: dict, entries: list[dict], lg: ledger_mod.Ledger) -> dict:
+    """The tracked part of a potje: its entries (transfers matched by code, name or learned
+    description) and the saldo they add up to. The advice layer (`advise`) adds what the potje
+    should hold; for active potjes it replaces status, progress and the monthly advice."""
     today = lg.today
     saldo = sum(e["amount_cents"] for e in entries)
     target = goal["target_cents"] or 0
@@ -313,7 +321,10 @@ def goal_json(goal: dict, entries: list[dict], lg: ledger_mod.Ledger) -> dict:
     entries_sorted = sorted(entries, key=lambda e: (e["date"], e["id"]), reverse=True)
     return {
         "id": goal["id"], "name": goal["name"], "emoji": goal["emoji"], "color": goal["color"],
+        "kind": goal.get("kind") or "goal", "category_id": goal.get("category_id"),
         "target_cents": goal["target_cents"], "target_date": goal["target_date"],
+        "start_date": goal.get("start_date"), "monthly_set_cents": goal.get("monthly_cents"),
+        "real_cents": goal.get("real_cents"), "real_date": goal.get("real_date"),
         "repeat": goal["repeat"], "code": goal["code"], "keywords": _keywords(goal),
         "saldo_cents": saldo,
         "progress": round(min(1.0, max(0.0, saldo / target)), 4) if target > 0 else 0.0,
@@ -325,6 +336,7 @@ def goal_json(goal: dict, entries: list[dict], lg: ledger_mod.Ledger) -> dict:
         "avg_contribution_cents": avg or 0,
         "entries": [entry_json(e) for e in entries_sorted[:20]],
         "archived": bool(goal["archived"]), "sort": goal["sort"],
+        "created_at": goal["created_at"][:10],
     }
 
 
@@ -336,33 +348,392 @@ def _entries_by_goal(conn: sqlite3.Connection) -> dict[int, list[dict]]:
 
 
 def one_goal(conn: sqlite3.Connection, goal_id: int) -> dict:
-    lg = ledger_mod.get(conn)
-    goal = db.row(conn, "SELECT * FROM goals WHERE id = ?", (goal_id,))
-    entries = db.rows(conn, "SELECT * FROM goal_entries WHERE goal_id = ? ORDER BY date, id", (goal_id,))
-    return goal_json(goal, entries, lg)
+    """One potje as in GET /goals (with its advice), without rolling yearly dates over."""
+    ov = overview(conn, roll=False)
+    for g in ov["goals"] + ov["archived_goals"]:
+        if g["id"] == goal_id:
+            return g
+    raise KeyError(goal_id)
 
 
-def suggestions(conn: sqlite3.Connection, lg: ledger_mod.Ledger, goals: list[dict]) -> list[dict]:
+# ---------------------------------------------------------------------------- advice
+
+# What each potje should hold now ("hoort nu te staan"), by kind:
+#   pass    doorgeefpotje: this month's deposit minus what already went back or was spent
+#   season  yearly potje with a spending pattern: a sinking fund (see season_need)
+#   goal    target amount and date: target × the elapsed share of the saving period
+#   buffer  the target (the potje's own, else the buffer assumption)
+# The real savings balance is then divided over the potjes (allocate): never more than there is.
+# Balances typed over from the bank app give a list of transfers between potjes (moves).
+
+KINDS = ("pass", "season", "goal", "buffer")
+FUEL_MCC = ("5541", "5542")
+SOON = 3                 # a season potje whose tightest moment is within 3 periods comes first
+MOVE_MIN = 1000          # differences under € 10 are left alone
+BACK_DAYS = 90           # a potje that sent money back this recently is spent through transfers
+TIER_SOON, TIER_BUFFER, TIER_REST, TIER_OPEN = 1, 2, 3, 4
+
+
+def default_kind(name: str | None, target_date: str | None, repeat: str | None) -> str:
+    """The kind of a potje made without one (and of potjes from before v15, db.SCHEMA_V15)."""
+    if target_date:
+        return "goal"
+    if "buffer" in (name or "").lower():
+        return "buffer"
+    if repeat == "yearly":
+        return "season"
+    return "goal"
+
+
+def fuel_ids(conn: sqlite3.Connection) -> set[int]:
+    """Payments at petrol stations: MCC 5541/5542 or a fuel brand of the library (the entries
+    with a small-amount split, classify/engine.py). Fuel is no maintenance: it stays out of a
+    potje's spending."""
+    keys = sorted({e["key"] for e in get_library().merchants if e.get("small") and e.get("key")})
+    sql = f"SELECT id FROM transactions WHERE mcc IN ({db.placeholders(FUEL_MCC)})"
+    if keys:
+        sql += f" OR merchant_key IN ({db.placeholders(keys)})"
+    return {r["id"] for r in db.rows(conn, sql, (*FUEL_MCC, *keys))}
+
+
+def spent_in(lg: ledger_mod.Ledger, cid: int, p, skip: set[int] | frozenset = frozenset()) -> int:
+    """Spending in one bakje in one period, without the payments in `skip`."""
+    return sum(r["bucket"][2] for r in lg.flows_for(p).rows
+               if r["bucket"][1] == cid and r["bucket"][0] in ledger_mod.SPENDING and r["id"] not in skip)
+
+
+def learned_pattern(lg: ledger_mod.Ledger, cid: int,
+                    skip: set[int] | frozenset = frozenset()) -> list[int] | None:
+    """Spending in a bakje per calendar month (index 0 = January) over the last 12 complete
+    periods; a month without data gets the average of the others. None without spending."""
+    by_month = {int(p.id[5:7]): max(0, spent_in(lg, cid, p, skip))
+                for p in lg.complete_before(lg.current(), 12)}
+    if not any(by_month.values()):
+        return None
+    mean = sum(by_month.values()) / len(by_month)
+    return [int(round(by_month.get(m, mean))) for m in range(1, 13)]
+
+
+def season_need(pattern: list[float], monthly: int, month: int, spent_now: int = 0,
+                deposit_due: bool = False, horizon: int = 12) -> tuple[int, int]:
+    """Sinking fund: what a yearly potje needs now so it never runs dry in the coming `horizon`
+    periods, given the expected spending per calendar month and a fixed deposit per month: the
+    largest (expected spending − deposits still to come) over any stretch from now. `month` is
+    the current period's month, `spent_now` what this period already spent, `deposit_due` whether
+    this period's deposit is still to come. Returns (cents, periods until that tightest moment)."""
+    need, cum, peak = 0.0, 0.0, 0
+    for k in range(max(1, horizon)):
+        m = (month - 1 + k) % 12
+        spend = pattern[m] if k else max(0, pattern[m] - spent_now)
+        cum += spend - (monthly if (k or deposit_due) else 0)
+        if cum > need:
+            need, peak = cum, k
+    return int(round(need)), peak
+
+
+def allocate(balance: int, wants: list[tuple[int, int]]) -> list[int]:
+    """Divide `balance` over [(tier, cents wanted)]: tier by tier, everyone in a tier that fits
+    gets all; a tier that does not fit shares what is left in proportion. The sum is never more
+    than the balance (and never negative)."""
+    left = max(0, balance)
+    out = [0] * len(wants)
+    for tier in sorted({t for t, _ in wants}):
+        idx = [i for i, (t, c) in enumerate(wants) if t == tier and c > 0]
+        need = sum(wants[i][1] for i in idx)
+        if need <= left:
+            for i in idx:
+                out[i] = wants[i][1]
+            left -= need
+            continue
+        for i in idx:
+            out[i] = wants[i][1] * left // need
+        rest = left - sum(out[i] for i in idx)
+        for i in sorted(idx, key=lambda i: -wants[i][1])[:rest]:
+            out[i] += 1
+        left = 0
+    return out
+
+
+def _round_move(cents: int) -> int:
+    """Down to whole € 10 (from € 100) or € 5: a potje never gives more than it has extra."""
+    step = 1000 if cents >= 10000 else 500
+    return cents // step * step
+
+
+def moves(pots: list[dict]) -> list[dict]:
+    """The transfers between potjes that bring the real balances to the advice: the potje with
+    the most extra gives to the one that is shortest, and so on (at most n − 1 transfers).
+    `pots`: dicts with id, name, emoji, real_cents and target_cents."""
+    give = sorted(([p, p["real_cents"] - p["target_cents"]] for p in pots
+                   if p["real_cents"] - p["target_cents"] >= MOVE_MIN), key=lambda x: -x[1])
+    # potjes first; the savings in no potje (id None) only take what is left
+    take = sorted(([p, p["target_cents"] - p["real_cents"]] for p in pots
+                   if p["target_cents"] - p["real_cents"] >= MOVE_MIN), key=lambda x: (x[0]["id"] is None, -x[1]))
+    out: list[dict] = []
+    gi = ti = 0
+    while gi < len(give) and ti < len(take):
+        amount = min(give[gi][1], take[ti][1])
+        cents = _round_move(amount)
+        if cents >= MOVE_MIN:
+            src, dst = give[gi][0], take[ti][0]
+            out.append({"from_id": src["id"], "from_name": src["name"], "from_emoji": src.get("emoji"),
+                        "to_id": dst["id"], "to_name": dst["name"], "to_emoji": dst.get("emoji"),
+                        "cents": cents})
+        give[gi][1] -= amount
+        take[ti][1] -= amount
+        if give[gi][1] < MOVE_MIN:
+            gi += 1
+        if take[ti][1] < MOVE_MIN:
+            ti += 1
+    return out
+
+
+def detected_flows(conn: sqlite3.Connection) -> dict[int, dict]:
+    """Recurring transfers between checking and savings (recurring items to or from an own
+    account) per potje, by the potje their payments were matched to: `in_cents` per month into
+    the potje, `out_cents` per month back out, `next_in` the next deposit day."""
+    tx_goal = {r["transaction_id"]: r["goal_id"] for r in db.rows(
+        conn, "SELECT transaction_id, goal_id FROM goal_entries WHERE transaction_id IS NOT NULL")}
+    out: dict[int, dict] = {}
+    for item in recurring.full_items(conn):
+        if not item.get("own_account") or item["status"] == "ended":
+            continue
+        votes = Counter(tx_goal[t] for t in item["_ids"] if t in tx_goal)
+        if not votes:
+            continue
+        d = out.setdefault(votes.most_common(1)[0][0], {"in_cents": 0, "out_cents": 0, "next_in": None})
+        if item["direction"] == "out":                 # checking -> savings: into the potje
+            d["in_cents"] += -item["per_month_cents"]
+            d["next_in"] = min(x for x in (d["next_in"], item["next_date"]) if x)
+        else:
+            d["out_cents"] += item["per_month_cents"]
+    return out
+
+
+def _period_gap(a, b) -> int:
+    return (int(b.id[:4]) - int(a.id[:4])) * 12 + int(b.id[5:7]) - int(a.id[5:7])
+
+
+def _advise_one(p: dict, lg: ledger_mod.Ledger, flow: dict, skip: set[int], buffer_target) -> None:
+    today, cur = lg.today, lg.current()
+    lo, hi = cur.start.isoformat(), cur.end.isoformat()
+    kind = p["kind"] if p["kind"] in KINDS else "goal"
+    cid = p["category_id"] if p["category_id"] in lg.categories else None
+    detected = flow.get("in_cents") or None
+    p.update(kind=kind, category_id=cid, detected_cents=detected, used_cents=None,
+             yearly_cents=None, peak=None, urgent=False, needed_per_month_cents=None)
+    target = p["target_cents"] or 0
+    if kind == "pass":
+        deposit = p["monthly_set_cents"] or detected or 0
+        since = (today - timedelta(days=BACK_DAYS)).isoformat()
+        sends_back = flow.get("out_cents") or any(e["amount_cents"] < 0 and e["date"] >= since
+                                                   for e in p["_entries"])
+        if sends_back:     # spent through transfers back to checking
+            used = -sum(e["amount_cents"] for e in p["_entries"]
+                        if e["amount_cents"] < 0 and lo <= e["date"] < hi)
+        else:              # spent straight from the bakje
+            used = max(0, spent_in(lg, cid, cur, skip)) if cid else 0
+        p.update(advised_cents=max(0, deposit - used), monthly_cents=deposit, used_cents=used,
+                 tier=TIER_SOON, urgent=True)
+    elif kind == "season":
+        learned = learned_pattern(lg, cid, skip) if cid else None
+        target_date = date.fromisoformat(p["target_date"]) if p["target_date"] else None
+        yearly = target or (sum(learned) if learned else 0)
+        if learned and target:                     # the learned shape, scaled to the budget
+            pattern = [x * target / sum(learned) for x in learned]
+        elif learned:
+            pattern = [float(x) for x in learned]
+        elif target_date:                          # all of it around the date
+            pattern = [0.0] * 12
+            pattern[int(lg.period_of(target_date).id[5:7]) - 1] = float(yearly)
+        else:
+            pattern = [yearly / 12] * 12
+        monthly = (p["monthly_set_cents"] or (int(round(target / 12)) if target else None) or detected
+                   or int(round(yearly / 12)))
+        horizon = 12
+        if target_date:
+            horizon = min(12, max(1, _period_gap(cur, lg.period_of(target_date)) + 1))
+        due = bool(flow.get("next_in") and today.isoformat() <= flow["next_in"] < hi)
+        spent_now = max(0, spent_in(lg, cid, cur, skip)) if cid else 0
+        need, peak_k = season_need(pattern, monthly, int(cur.id[5:7]), spent_now, due, horizon)
+        soon = need > 0 and peak_k < SOON
+        p.update(advised_cents=need, monthly_cents=monthly, yearly_cents=int(round(yearly)),
+                 used_cents=spent_now if cid else None,
+                 peak=lg.shift(cur, peak_k).id if need > 0 else None,
+                 tier=TIER_SOON if soon else TIER_REST, urgent=soon)
+    elif kind == "goal":
+        target_date = date.fromisoformat(p["target_date"]) if p["target_date"] else None
+        if target_date:
+            if p["start_date"]:
+                start = date.fromisoformat(p["start_date"])
+            elif p["repeat"] == "yearly":
+                start = _add_months(target_date, -12)
+            else:          # potjes from before v15: since they were made or first saved into
+                start = date.fromisoformat(min([p["created_at"]] + [e["date"] for e in p["_entries"]]))
+            days = (target_date - start).days
+            share = 1.0 if days <= 0 else min(1.0, max(0.0, (today - start).days / days))
+            advised, tier = int(round(target * share)), TIER_REST
+        else:              # no date: what is left over, up to the target
+            advised, tier = target, TIER_OPEN
+        p.update(advised_cents=advised, monthly_cents=p["monthly_set_cents"] or detected or 0, tier=tier)
+    else:                  # buffer
+        p.update(advised_cents=target or buffer_target(), monthly_cents=p["monthly_set_cents"] or detected or 0,
+                 tier=TIER_BUFFER)
+
+
+def _status(p: dict, today: date) -> None:
+    """Status, progress and the monthly advice from the typed balance, else the share of the
+    savings, else (no savings account known) the tracked saldo."""
+    if p["real_cents"] is not None:
+        base = p["real_cents"]
+    else:
+        base = p["allocated_cents"] if p["allocated_cents"] is not None else p["saldo_cents"]
+    p["balance_cents"] = base
+    target = p["target_cents"] or 0
+    if p["kind"] == "goal":
+        target_date = date.fromisoformat(p["target_date"]) if p["target_date"] else None
+        reached = target > 0 and base >= target
+        # what goes in per month: set by hand, else the recurring transfer, else the average
+        deposit = p["monthly_set_cents"] or p["detected_cents"] or max(0, p["avg_contribution_cents"])
+        p["months_left"] = None
+        if target_date and not reached:
+            left = max(1, months_between(today, target_date))
+            p["needed_per_month_cents"] = round_up_5((target - base) / left)
+            p["months_left"] = 0 if target_date < today else left
+        needed = p["needed_per_month_cents"] or 0
+        p["monthly_cents"] = deposit or needed
+        if reached:
+            status = "reached"
+        elif target_date and target_date < today and p["repeat"] != "yearly":
+            status = "overdue"
+        elif not target_date:
+            status = "no_date"
+        elif deposit and deposit < needed:
+            status = "behind"
+        else:
+            status = "on_track"
+        p["progress"] = round(min(1.0, max(0.0, base / target)), 4) if target > 0 else 0.0
+        p["catch_up_cents"] = needed if status == "behind" else None
+    else:
+        want = p["advised_cents"]
+        if p["kind"] == "buffer" and base >= want > 0:
+            status = "reached"
+        elif p["shortfall_cents"] > 0 or (p["real_cents"] is not None and want - p["real_cents"] >= MOVE_MIN):
+            status = "short"
+        else:
+            status = "on_track"
+        p["progress"] = round(min(1.0, max(0.0, base / want)), 4) if want > 0 else 1.0
+        p["catch_up_cents"] = None
+    p["status"] = status
+    p["monthly_advice_cents"] = 0 if status == "reached" else p["monthly_cents"]
+
+
+def advise(conn: sqlite3.Connection, lg: ledger_mod.Ledger, pots: list[dict],
+           balance: int | None) -> dict:
+    """Add the advice to the active potjes (in place; each needs `_entries`) and return the
+    plan for the savings balance."""
     from . import outlook                  # local import: outlook reads the goals
+    found: list[int] = []
+
+    def buffer_target() -> int:            # outlook.assumed_buffer_target, the same amount
+        if not found:
+            found.append(outlook.assumed_buffer_target(conn, lg, recurring.items(conn))[0])
+        return found[0]
+
+    flows = detected_flows(conn)
+    skip = fuel_ids(conn) if any(p["category_id"] for p in pots) else set()
+    for p in pots:
+        _advise_one(p, lg, flows.get(p["id"], {}), skip, buffer_target)
+
+    # no buffer potje: the buffer from the assumption is set aside from the savings too
+    virtual = None if any(p["kind"] == "buffer" for p in pots) else {"target_cents": buffer_target()}
+    wants = [(p.pop("tier"), p["advised_cents"]) for p in pots]
+    if virtual:
+        wants.append((TIER_BUFFER, virtual["target_cents"]))
+    # without a known savings balance nothing is divided: the potjes follow their transfers
+    shares = allocate(balance, wants) if balance is not None else [None] * len(wants)
+    if virtual:
+        virtual["allocated_cents"] = shares.pop() or 0
+    for p, share in zip(pots, shares):
+        p["allocated_cents"] = share
+        p["shortfall_cents"] = p["advised_cents"] - share if share is not None else 0
+        _status(p, lg.today)
+
+    typed = [p for p in pots if p["real_cents"] is not None]
+    dates = [p["real_date"] for p in typed if p["real_date"]]
+    movers = [{"id": p["id"], "name": p["name"], "emoji": p["emoji"], "real_cents": p["real_cents"],
+               "target_cents": p["allocated_cents"] if p["allocated_cents"] is not None else p["advised_cents"]}
+              for p in typed]
+    all_typed = bool(pots) and len(typed) == len(pots)
+    if all_typed and balance is not None and balance - sum(p["real_cents"] for p in typed) >= 0:
+        # savings in no potje at the bank: a source (or a destination) like a potje
+        movers.append({"id": None, "name": "Vrij", "emoji": None,
+                       "real_cents": balance - sum(p["real_cents"] for p in typed),
+                       "target_cents": balance - sum(p["allocated_cents"] for p in pots)})
+    return {
+        "balance_cents": balance,
+        "advised_cents": sum(p["advised_cents"] for p in pots) + (virtual["target_cents"] if virtual else 0),
+        "allocated_cents": sum(p["allocated_cents"] or 0 for p in pots) + (virtual["allocated_cents"] if virtual else 0),
+        "shortfall_cents": sum(p["shortfall_cents"] for p in pots)
+                           + (virtual["target_cents"] - virtual["allocated_cents"] if virtual else 0),
+        "buffer": virtual,
+        "real_cents": sum(p["real_cents"] for p in typed) if typed else None,
+        "real_date": min(dates) if dates else None,
+        # the typed balances against the real savings balance, once every potje has one
+        "real_difference_cents": (sum(p["real_cents"] for p in typed) - balance)
+                                 if all_typed and balance is not None else None,
+        "moves": moves(movers),
+        "free": _free(balance, pots, virtual),
+    }
+
+
+def _free(balance: int | None, pots: list[dict], virtual: dict | None) -> dict | None:
+    """The one "vrij spaargeld" (audit A3): the savings balance − what is in the potjes (the
+    typed balance when there is one, else the share of the savings the potje gets) − the buffer
+    (the buffer potje, else the buffer from the assumption as far as the savings cover it)."""
+    if balance is None:
+        return None
+    room = max(0, balance)
+    pots_cents = min(room, sum(max(0, p["balance_cents"]) for p in pots if p["kind"] != "buffer"))
+    if virtual:
+        buffer, target = virtual["allocated_cents"], virtual["target_cents"]
+    else:
+        buffer = sum(max(0, p["balance_cents"]) for p in pots if p["kind"] == "buffer")
+        target = sum(p["advised_cents"] for p in pots if p["kind"] == "buffer")
+    buffer = min(buffer, room - pots_cents)
+    return {"balance_cents": balance, "pots_cents": pots_cents, "buffer_cents": buffer,
+            "buffer_target_cents": target, "free_cents": room - pots_cents - buffer}
+
+
+def free_savings(conn: sqlite3.Connection) -> dict | None:
+    """Vrij spaargeld, one definition for Potjes and the Overzicht: {balance_cents, pots_cents,
+    buffer_cents, buffer_target_cents, free_cents}; None without a savings account."""
+    return overview(conn)["free_savings"]
+
+
+# ---------------------------------------------------------------------------- suggestions, room
+
+def suggestions(conn: sqlite3.Connection, lg: ledger_mod.Ledger, goals: list[dict],
+                plan: dict | None = None) -> list[dict]:
     names = " ".join(norm_text(g["name"]) for g in goals)
     out = []
     history = lg.complete_before(lg.current(), 6)
-    if history and not any(outlook.is_buffer(g["name"]) for g in goals):
-        # the same buffer as the buffer bar and Slimme aannames (outlook.assumed_buffer_target)
-        cents, reason = outlook.assumed_buffer_target(conn, lg, recurring.items(conn))
-        target = int(math.ceil(cents / 10000) * 10000)
-        if target > 0:
-            out.append({"kind": "buffer", "name": "Buffer", "emoji": "🛟", "target_cents": target,
-                        "target_date": None, "reason": reason})
-    out += irregular_suggestions(lg, names)
+    virtual = (plan or {}).get("buffer")
+    # no buffer potje and the savings do not cover the buffer: suggest one, with exactly the
+    # target of outlook.assumed_buffer_target (audit A10)
+    if history and virtual and 0 < virtual["target_cents"] and virtual["allocated_cents"] < virtual["target_cents"]:
+        out.append({"kind": "buffer", "pot_kind": "buffer", "name": "Buffer", "emoji": "🛟",
+                    "target_cents": virtual["target_cents"], "target_date": None})
+    linked = {g["category_id"] for g in goals if g.get("category_id")}
+    out += [s for s in irregular_suggestions(lg, names) if s["category_id"] not in linked]
     yearly = [i for i in recurring.items(conn)
               if i["frequency"] == "yearly" and i["direction"] == "out" and i["status"] != "ended"]
     if yearly and "jaarlijkse" not in names.split() and "jaarlijks" not in names.split():
         total = -sum(i["amount_cents"] for i in yearly)
         if total > 0:
-            out.append({"kind": "yearly_bills", "name": "Jaarlijkse rekeningen", "emoji": "📅",
-                        "target_cents": total, "target_date": None,
-                        "reason": f"{euro(total / 12)} per maand"})
+            out.append({"kind": "yearly_bills", "pot_kind": "season", "name": "Jaarlijkse rekeningen",
+                        "emoji": "📅", "target_cents": total, "target_date": None,
+                        "per_month_cents": int(round(total / 12))})
     return out
 
 
@@ -373,8 +744,8 @@ IRREGULAR_PEAK = 0.35          # one month carries at least this share: not a st
 
 def irregular_suggestions(lg: ledger_mod.Ledger, names: str) -> list[dict]:
     """Reserveren voor onregelmatige uitgaven (expert review 2026-11): bakjes such as Vakantie
-    and Kleding that cost a lot a few times a year. Suggest a potje with last year's total, so
-    the money is put aside every month instead of found in one go. At most two, biggest first."""
+    and Kleding that cost a lot a few times a year. Suggest a yearly potje linked to the bakje
+    with last year's total. At most two, biggest first."""
     history = lg.complete_before(lg.current(), 12)
     if len(history) < 12:
         return []
@@ -389,69 +760,67 @@ def irregular_suggestions(lg: ledger_mod.Ledger, names: str) -> list[dict]:
         if total < IRREGULAR_MIN or max(months) < IRREGULAR_PEAK * total:
             continue
         target = int(math.ceil(total / 5000) * 5000)
-        out.append({"kind": "irregular", "name": cat["name"], "emoji": cat["emoji"], "target_cents": target,
-                    "target_date": None, "category_id": cid,
-                    "reason": f"vorig jaar {euro(total)}: {euro(total / 12)} per maand opzij"})
+        out.append({"kind": "irregular", "pot_kind": "season", "name": cat["name"], "emoji": cat["emoji"],
+                    "target_cents": target, "target_date": None, "category_id": cid,
+                    "per_month_cents": int(round(total / 12))})
     return sorted(out, key=lambda s: -s["target_cents"])[:2]
 
 
-ROOM_MONTHS = 3
-
-
-def room_for(conn: sqlite3.Connection, lg: ledger_mod.Ledger, advice: int) -> dict | None:
-    """Does the advice for all potjes fit (SPEC 9 Goals)? Compared with the real money left over
-    per month in the last three complete periods: income − fixed costs with the full mortgage
-    payment (the repayment is money that leaves) − daily spending, both without spread parts
-    (one-off purchases are not a monthly pattern), − investing that is set up to repeat."""
-    history = lg.complete_before(lg.current(), ROOM_MONTHS)
-    if not history:
+def room_for(conn: sqlite3.Connection, lg: ledger_mod.Ledger, monthly: int) -> dict | None:
+    """Does the monthly saving for all potjes fit (audit A5)? "Over per maand" is the one of the
+    Overzicht (outlook.tempo); only investing that is set up to repeat comes off, as its own
+    number."""
+    from . import outlook                  # local import: outlook reads the goals
+    tempo = outlook.tempo(lg)
+    if tempo is None:
         return None
-    flows = [lg.flows_for(p) for p in history]
-    n = len(flows)
-    income = sum(f.income for f in flows) / n
-    fixed = sum(f.fixed - f.spread_fixed + f.repaid for f in flows) / n
-    daily = sum(f.daily - f.spread_daily for f in flows) / n
-    repaid = sum(f.repaid for f in flows) / n
     invest_key = lg.cat_ids.get("beleggen")
-    investing = -sum(i["per_month_cents"] for i in recurring.items(conn)
-                     if i["direction"] == "out" and i["status"] != "ended" and invest_key is not None
-                     and i["category_id"] == invest_key)
-    over = int(round(income - fixed - daily - max(0, investing)))
-    return {"avg_over_cents": over, "fits": over >= advice, "difference_cents": over - advice,
-            "income_cents": int(round(income)), "fixed_cents": int(round(fixed)),
-            "daily_cents": int(round(daily)), "repaid_cents": int(round(repaid)),
-            "investing_cents": max(0, int(round(investing))), "months": n}
+    investing = max(0, -sum(i["per_month_cents"] for i in recurring.items(conn)
+                            if i["direction"] == "out" and i["status"] != "ended" and invest_key is not None
+                            and i["category_id"] == invest_key))
+    over = tempo["avg_net_cents"]
+    available = over - investing
+    return {"avg_over_cents": over, "investing_cents": investing, "available_cents": available,
+            "monthly_cents": monthly, "fits": available >= monthly,
+            "difference_cents": available - monthly, "months": tempo["periods"]}
 
 
-def overview(conn: sqlite3.Connection) -> dict:
+def overview(conn: sqlite3.Connection, roll: bool = True) -> dict:
     """GET /goals."""
     lg = ledger_mod.get(conn)
-    roll_over(conn, lg.today)
+    if roll:
+        roll_over(conn, lg.today)
 
     def compute() -> dict:
         all_goals = db.rows(conn, "SELECT * FROM goals ORDER BY sort, id")
         entries = _entries_by_goal(conn)
         items = [goal_json(g, entries.get(g["id"], []), lg) for g in all_goals]
         active = [g for g in items if not g["archived"]]
+        for g in active:
+            g["_entries"] = entries.get(g["id"], [])
+        savings_balance = networth.balance_of_type(conn, "savings")
+        plan = advise(conn, lg, active, savings_balance)
+        for g in active:
+            del g["_entries"]
         since = (lg.today - timedelta(days=UNASSIGNED_DAYS)).isoformat()
         unassigned = savings_transfers(conn, "t.date >= ? AND NOT EXISTS (SELECT 1 FROM goal_entries e "
                                              "WHERE e.transaction_id = t.id)", (since,))
         unassigned = sorted(unassigned, key=lambda r: (r["date"], r["id"]), reverse=True)[:UNASSIGNED_MAX]
-        total_advice = sum(g["monthly_advice_cents"] for g in active)
-        room = room_for(conn, lg, total_advice)
-        savings_balance = networth.balance_of_type(conn, "savings")
-        in_goals = sum(g["saldo_cents"] for g in active)
+        total_monthly = sum(g["monthly_advice_cents"] for g in active)
+        free = plan.pop("free")
         return {
             "goals": active,
             "unassigned": [{"transaction_id": r["id"], "date": r["date"],
                             "amount_cents": goal_amount(r, r["account_type"]),
                             "description": REF_TAIL.sub("", r["description"] or r["raw_description"] or "")}
                            for r in unassigned],
-            "total_advice_cents": total_advice,
-            "room": room,
+            "total_advice_cents": total_monthly,
+            "room": room_for(conn, lg, total_monthly),
             "savings_balance_cents": savings_balance,
-            "unallocated_cents": None if savings_balance is None else savings_balance - in_goals,
-            "suggestions": suggestions(conn, lg, active),
+            "plan": plan,
+            "free_savings": free,
+            "unallocated_cents": free["free_cents"] if free else None,
+            "suggestions": suggestions(conn, lg, active, plan),
             "archived_goals": [g for g in items if g["archived"]],
         }
     return cache.memo(conn, "goals", compute)

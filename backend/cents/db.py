@@ -382,8 +382,28 @@ CREATE TABLE recurring_pins (
 );
 """
 
+# v15: potjes advise what they should hold. `kind`: pass (doorgeefpotje: in every month, spent in
+# the month), season (a yearly pot with a spending pattern), goal (target amount and date) or
+# buffer (fixed amount). An optional bakje to learn the pattern from, the monthly deposit when set
+# by hand, the start of a goal, and the real balance typed over from the bank app with its date.
+# Existing potjes: goal when they have a date, buffer by name, season when yearly, else goal.
+SCHEMA_V15 = """
+ALTER TABLE goals ADD COLUMN kind TEXT NOT NULL DEFAULT 'goal';
+ALTER TABLE goals ADD COLUMN category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL;
+ALTER TABLE goals ADD COLUMN monthly_cents INTEGER;
+ALTER TABLE goals ADD COLUMN start_date TEXT;
+ALTER TABLE goals ADD COLUMN real_cents INTEGER;
+ALTER TABLE goals ADD COLUMN real_date TEXT;
+UPDATE goals SET kind = CASE
+    WHEN target_date IS NOT NULL THEN 'goal'
+    WHEN lower(name) LIKE '%buffer%' THEN 'buffer'
+    WHEN repeat = 'yearly' THEN 'season'
+    ELSE 'goal' END;
+"""
+
 MIGRATIONS: list[str] = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8,
-                         SCHEMA_V9, SCHEMA_V10, SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14]
+                         SCHEMA_V9, SCHEMA_V10, SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14,
+                         SCHEMA_V15]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 DEFAULT_SETTINGS: dict[str, Any] = {"month_start_day": 1, "household_name": ""}

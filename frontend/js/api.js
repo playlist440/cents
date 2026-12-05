@@ -165,6 +165,8 @@ export const api = {
   addGoalEntry: (id, { amount_cents, date, note, transaction_id }) =>
     post(`/goals/${id}/entries`, { amount_cents, date, note, transaction_id }),
   setGoalSaldo: (id, saldo_cents) => post(`/goals/${id}/saldo`, { saldo_cents }),
+  /* the balances per potje from the bank app: [{goal_id, real_cents or null}] */
+  setGoalBalances: ({ date, balances }) => put('/goals/balances', { date, balances }),
   deleteGoalEntry: (id) => del(`/goal-entries/${id}`),
 
   /* Accounts and net worth */

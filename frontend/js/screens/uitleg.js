@@ -14,7 +14,8 @@ import { useLayout } from '../hooks.js';
 const WORDS = [
   ['Bakje', 'Een soort uitgave of inkomen, zoals Boodschappen of Wonen. Elke betaling komt in één bakje; zo zie je waar het geld heen gaat.'],
   ['Sorteren', 'Een bakje kiezen voor betalingen die Cents niet herkende. Wat je één keer kiest, onthoudt Cents voor die winkel.'],
-  ['Potje', 'Geld dat je opzij zet voor een doel, zoals een vakantie. Het blijft gewoon op je spaarrekening staan; Cents houdt bij welk deel van wie is.'],
+  ['Potje', 'Geld dat je opzij zet voor een doel, zoals een vakantie. Maand: elke maand erin en die maand op. Jaar: een vast bedrag per jaar dat ongelijk wordt uitgegeven, zoals cadeaus rond december. Doel: een bedrag op een datum. Buffer: altijd een vast bedrag.'],
+  ['Hoort nu', 'Wat een potje nu minstens moet hebben. Maand: wat er deze maand in ging min wat eruit ging. Jaar: genoeg voor de drukste maanden die komen, met wat er nog bij komt. Doel: het deel van het doel dat bij de datum van vandaag past. Is er minder spaargeld dan alle potjes samen horen, dan gaat eerst wat binnen drie maanden nodig is, dan de buffer, dan de rest naar verhouding.'],
   ['Extra inkomen', 'Loon dat niet elke maand komt, zoals vakantiegeld, een dertiende maand of een bonus. Telt pas mee in Nog te besteden als het binnen is.'],
   ['Vaste lasten', 'Wat elke maand of elk jaar terugkomt en lastig te schrappen is: wonen, energie, verzekeringen, abonnementen.'],
   ['Dagelijks', 'Uitgaven die je zelf kiest en die wisselen: boodschappen, uit eten, kleding. Het onregelmatige deel (vakantie, kleding, cadeaus, huis & tuin) komt een paar keer per jaar.'],
@@ -31,7 +32,7 @@ const WORDS = [
   ['Tekort en ondergrens', 'Het laagste punt van je betaalrekening voor je salaris, onder je ondergrens (standaard € 0, aan te passen bij Slimme aannames). Het Overzicht en de waarschuwing tonen hetzelfde bedrag en dezelfde dag, met hoeveel je kunt overzetten van je spaarrekening.'],
   ['Streepje op een balk', 'De norm om mee te vergelijken: bij Dagelijks wat je normaal tot vandaag uitgeeft, bij Hoe staan we ervoor een vuistregel (woonlasten hooguit een derde, vaste lasten tot 60 %, sparen 10 %, buffer je doel).'],
   ['Grijs en gestippeld', 'Grijs telt niet mee in het totaal ernaast. Gestippeld telt pas mee als het binnen is, zoals vakantiegeld.'],
-  ['Vrij spaargeld', 'Je spaargeld min de potjes en de buffer: wat je zonder plan opzij hebt staan. Heb je geen buffer-potje, dan vult je vrije spaargeld eerst de buffer; pas wat daarboven zit is vrij.'],
+  ['Vrij spaargeld', 'Je spaargeld min de potjes en de buffer: wat je zonder plan opzij hebt staan. Een potje telt met het saldo dat je invoerde, anders met wat het hoort te hebben. Heb je geen buffer-potje, dan vult je spaargeld eerst de buffer; pas wat daarboven zit is vrij.'],
   ['Buffer', 'Spaargeld voor onverwachte uitgaven, zoals een kapotte wasmachine. Cents telt het in maanden vaste lasten.'],
   ['Aflossing', 'Het deel van je hypotheek- of leningbetaling waarmee de schuld kleiner wordt. Cents telt het als sparen, niet als kosten: je vermogen groeit erdoor.'],
   ['Gespaard', 'Wat naar sparen en beleggen ging, min wat je eraf haalde, plus de aflossing.'],

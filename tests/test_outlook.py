@@ -383,8 +383,10 @@ def test_room_leaves_out_investing_and_spread_parts(client, book):
     book.commit()
     client.patch(f"/api/transactions/{big}", json={"spread_months": 24})
     room = client.get("/api/goals").json()["room"]
+    # "over per maand" is the tempo of the Overzicht; recurring investing comes off as its own number
+    assert room["avg_over_cents"] == overview(client)["tempo"]["avg_net_cents"]
     assert room["investing_cents"] == 20000
-    assert room["avg_over_cents"] == before - 20000      # the kitchen is no monthly pattern
+    assert room["available_cents"] == room["avg_over_cents"] - 20000
 
 
 def test_top_merchants_cover_twelve_months(client, book):
