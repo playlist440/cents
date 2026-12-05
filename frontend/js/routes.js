@@ -19,6 +19,7 @@ import { Transacties } from './screens/transacties.js';
 import { Potjes } from './screens/potjes.js';
 import { Potje } from './screens/potje.js';
 import { Vermogen } from './screens/vermogen.js';
+import { VermogenRekening, VermogenBeleggingen, VermogenFonds, VermogenWoning, VermogenBezit } from './screens/vermogen-detail.js';
 import { Meer } from './screens/meer.js';
 import { Sorteren } from './screens/sorteren.js';
 import { VasteLasten } from './screens/vaste-lasten.js';
@@ -44,6 +45,12 @@ export const routes = [
   { path: '/potjes', screen: Potjes, title: 'Potjes', tab: 'potjes', sidebarRoot: true },
   { path: '/potjes/:id', screen: Potje, title: 'Potje', tab: 'potjes', parent: '/potjes' },
   { path: '/vermogen', screen: Vermogen, title: 'Vermogen', tab: 'vermogen', sidebarRoot: true },
+  { path: '/vermogen/rekening/:id', screen: VermogenRekening, title: 'Rekening', tab: 'vermogen', parent: '/vermogen' },
+  { path: '/vermogen/beleggingen', screen: VermogenBeleggingen, title: 'Beleggingen', tab: 'vermogen', parent: '/vermogen' },
+  { path: '/vermogen/belegging/:id', screen: VermogenRekening, title: 'Belegging', tab: 'vermogen', parent: '/vermogen/beleggingen' },
+  { path: '/vermogen/fonds/:isin', screen: VermogenFonds, title: 'Fonds', tab: 'vermogen', parent: '/vermogen/beleggingen' },
+  { path: '/vermogen/woning', screen: VermogenWoning, title: 'Woning', tab: 'vermogen', parent: '/vermogen' },
+  { path: '/vermogen/bezit/:id', screen: VermogenBezit, title: 'Vermogen', tab: 'vermogen', parent: '/vermogen' },
   { path: '/meer', screen: Meer, title: 'Meer', tab: 'meer', sidebar: 'instellingen' },
   { path: '/sorteren', screen: Sorteren, title: 'Sorteren', tab: null, sidebar: 'sorteren', presentation: 'cover', parent: '/overzicht' },
   { path: '/vaste-lasten', screen: VasteLasten, title: 'Vaste lasten', tab: 'meer', sidebar: 'vaste-lasten', sidebarRoot: true, parent: '/meer' },

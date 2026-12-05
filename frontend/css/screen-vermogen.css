@@ -27,23 +27,15 @@
 .vm-result { font: 400 var(--fs-footnote)/1.2 var(--font); color: var(--label-2); }
 .vm-axis { display: flex; justify-content: space-between; margin-top: 4px; font: 400 var(--fs-caption1)/1.2 var(--font); color: var(--label-2); }
 
-/* Holdings (investment account sheet) */
-.vm-hchart { margin: 18px 0 8px; }
-.vm-hchart-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0 4px 6px; font: 400 var(--fs-subhead)/1.3 var(--font); }
-.vm-hchart-label { color: var(--label-2); }
-.vm-hchart-inv { color: var(--label-2); font-size: var(--fs-footnote); }
 .vm-stale { color: var(--orange); }
 .vm-trade-side { display: flex; justify-content: center; margin: 4px 0 14px; }
 .vm-trade-side .segmented { width: 100%; max-width: 320px; }
 .vm-trade-total { text-align: center; color: var(--label-2); margin-top: 10px; }
 
 /* Woning (SPEC §7.2) */
-.vm-mg-intro { font: 400 var(--fs-subhead)/1.4 var(--font); color: var(--label-2); margin: 4px 16px 14px; }
 .vm-mg-year-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 26px 16px 8px; }
 .vm-mg-year-h h3 { margin: 0; font: 600 var(--fs-headline, 1.0625rem)/1.3 var(--font); }
 .vm-mg-pay { color: var(--label-2); }
-.vm-home .row-sub { flex-direction: column; align-items: flex-start; gap: 1px; }
-.vm-home-line { display: block; font-size: var(--fs-footnote); }
 
 /* Pension line under the hero total (SPEC §7.3) */
 .vm-hero-note { margin-top: 2px; font: 400 var(--fs-footnote)/1.3 var(--font); color: var(--label-2); }
@@ -72,7 +64,6 @@
 .vm-p-share { margin-left: auto; font: 600 var(--fs-footnote)/1 var(--font); color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); padding: 4px 7px; border-radius: 999px; }
 .vm-p-amount { font: 700 var(--fs-title1)/1.15 var(--font-rounded); letter-spacing: -.02em; margin-top: 8px; }
 .vm-p-note { font: 400 var(--fs-footnote)/1.3 var(--font); color: var(--label-2); margin-top: 2px; }
-.vm-p-empty { font: 400 var(--fs-subhead)/1.4 var(--font); color: var(--label-2); margin: 0; }
 .vm-p-facts { border-top: .5px solid var(--sep); padding-top: 8px; }
 .vm-p-fact { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; font: 400 var(--fs-subhead)/1.3 var(--font); color: var(--label-2); }
 .vm-p-fact .num { color: var(--label); font-weight: 500; white-space: nowrap; }
@@ -99,3 +90,33 @@
 .vm-p-note { margin: 6px 0 0; font: 400 var(--fs-footnote)/1.35 var(--font); color: var(--label-2); }
 .vm-hero-note { white-space: normal; overflow-wrap: anywhere; }
 .vm-p-note { white-space: normal; overflow-wrap: anywhere; }
+
+/* Does not count in the total: grey and struck (pension, excluded home or item, a payment that
+   became a possession) */
+.vm-excluded, .num.vm-excluded, .vm-balance.vm-excluded { color: var(--label-3); text-decoration: line-through; text-decoration-thickness: 1px; }
+.vm-attn { color: var(--warn-text); }
+.vm-hero-split { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.vm-p-link { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; border-radius: 6px; }
+.vm-p-link:hover { color: var(--label); }
+.vm-p-link:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
+
+/* Drill-down: history of one item (screens/vermogen-detail.js) */
+.vm-hist { margin-top: 4px; }
+.vm-hist-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.vm-hist-label { font: 600 var(--fs-subhead)/1.3 var(--font); color: var(--label-2); letter-spacing: -.016em; }
+.vm-hist-est { font-weight: 400; color: var(--label-3); }
+.vm-hist-value { font: 700 var(--fs-title1)/1.15 var(--font-rounded); letter-spacing: -.02em; margin: 2px 0 2px; }
+.vm-hist-sub { min-height: 1.3em; font: 400 var(--fs-subhead)/1.3 var(--font); color: var(--label-2); }
+.vm-hist-sub .is-income { color: var(--green-text); }
+.vm-hist-range .segmented { width: 240px; }
+.vm-hist-chart { margin-top: 14px; }
+.vm-legend { display: flex; gap: 16px; margin-top: 8px; font: 400 var(--fs-footnote)/1.3 var(--font); color: var(--label-2); }
+.vm-legend i { display: inline-block; width: 16px; height: 0; margin-right: 6px; vertical-align: 3px; border-top: 2px solid var(--c, var(--tint)); }
+.vm-legend i.is-dash { border-top: 2px dashed var(--label-3); }
+.vm-detail .section { margin-top: 26px; }
+.vm-detail .list-group { margin-top: 0; }
+@media (min-width: 1000px) {
+  .vm-detail .vm-hist { padding: 20px 22px 16px; }
+  .vm-hist-value { font-size: var(--fs-hero); }
+}
+.vm-detail-part { margin-top: 26px; }

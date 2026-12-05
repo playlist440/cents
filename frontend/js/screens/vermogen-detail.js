@@ -1,0 +1,224 @@
+// Vermogen drill-down (push from Vermogen): the history of one item over time with a period
+// selector (3M · 1J · 5J · Alles), scrubbing like the Vermogen hero.
+//   #/vermogen/rekening/:id   bank account, savings, credit card (balance per day)
+//   #/vermogen/belegging/:id  investment account: value and ingelegd, results, funds
+//   #/vermogen/beleggingen    all investments: value and ingelegd, accounts, funds
+//   #/vermogen/fonds/:isin    one fund over all accounts: value and aankoopwaarde, trades
+//   #/vermogen/woning         overwaarde (home value − estimated mortgage debt)
+//   #/vermogen/bezit/:id      pension, debt, other possession
+// "Wijzig" opens the existing sheet of the item. Series: GET /networth/.../history.
+
+import { html, useEffect, useRef, useState } from '../vendor/preact-htm.js';
+import { api } from '../api.js';
+import { useQuery } from '../store.js';
+import { navigate, openSheet } from '../router.js';
+import { money, euros, longDate, shortDate, monthLabel, daysBetween, todayISO, number } from '../format.js';
+import { Screen, NavButton } from '../components/Screen.js';
+import { Card } from '../components/Card.js';
+import { List, ListRow, Section } from '../components/List.js';
+import { Segmented } from '../components/Controls.js';
+import { Skeleton, EmptyState } from '../components/Feedback.js';
+import { LineChart } from '../charts/LineChart.js';
+import { useLayout } from '../hooks.js';
+import { colorVar } from '../colors.js';
+import { AccountSheet, AssetSheet, MortgageSheet, TYPES } from './vermogen.js';
+import { HoldingsPart, TradeRows, resultText } from './_holdings.js';
+
+const typeColor = (t) => (TYPES.find((x) => x.type === t) || TYPES[0]).color;
+
+/** Ranges that show something new for a series starting on `first` (the widest one is Alles). */
+function rangesFor(first) {
+  const span = first ? daysBetween(first, todayISO()) : 0;
+  return [['3m', '3M'], span > 92 && ['1j', '1J'], span > 5 * 365 + 2 && ['5j', '5J'], span > 366 && ['all', 'Alles']].filter(Boolean);
+}
+
+/**
+ * The chart card: label, value (scrubbed point or the last one), a second figure (ingelegd /
+ * woning, or the change over the period), the line chart and the period control.
+ *   load(range) -> Promise<history>, compare: { key, label } for the dashed second line.
+ */
+export function HistoryCard({ qkey, load, label, color = 'var(--tint)', compare = null, onData }) {
+  const desk = useLayout() === 'wide';
+  const [range, setRange] = useState('1j');
+  const [scrub, setScrub] = useState(null);
+  const q = useQuery(`${qkey}:${range}`, () => load(range));
+  const keep = useRef(null);
+  if (q.data) keep.current = q.data;
+  const data = q.data || keep.current;
+  useEffect(() => { if (data && onData) onData(data); }, [data]);
+  const Wrap = desk ? 'div' : Card;
+  const cls = desk ? 'dk-card vm-hist' : 'vm-hist';
+
+  if (!data) {
+    return html`<${Wrap} class=${cls}>${q.error
+      ? html`<${EmptyState} icon="warning" title="Laadt niet" subtitle=${q.error.message} action=${{ label: 'Probeer opnieuw', variant: 'tinted', onClick: () => q.reload() }} />`
+      : html`<${Skeleton} w=${90} h=${15} /><${Skeleton} w=${180} h=${34} r=${10} style=${{ margin: '8px 0' }} /><${Skeleton} h=${desk ? 240 : 170} r=${12} />`}</${Wrap}>`;
+  }
+  const opts = rangesFor(data.first_date);
+  const pts = data.points || [];
+  if (!pts.length) {
+    return html`<${Wrap} class=${cls}><div class="vm-hist-label">${label}</div><div class="vm-hist-value rounded num">—</div></${Wrap}>`;
+  }
+  const sel = scrub != null && pts[scrub] ? pts[scrub] : pts.at(-1);
+  const monthly = data.step === 'month';
+  const short = (d) => (monthly ? monthLabel(d.slice(0, 7), { short: true }) : shortDate(d));
+  const points = pts.map((p) => ({ label: longDate(p.date), short: short(p.date), value: p.value_cents }));
+  const cmp = compare ? pts.map((p) => p[compare.key] ?? null) : null;
+  const hasCmp = cmp && cmp.every((v) => v != null);
+  const diff = sel.value_cents - pts[0].value_cents;
+  const pick = (r) => { setRange(r); setScrub(null); };
+  const seg = opts.length > 1 && html`<${Segmented} value=${opts.some(([v]) => v === range) ? range : opts.at(-1)[0]} onChange=${pick} options=${opts} label="Periode" size="small" />`;
+  return html`<${Wrap} class=${cls} style=${{ '--c': color }}>
+    <div class="vm-hist-top">
+      <div>
+        <div class="vm-hist-label">${scrub != null ? longDate(sel.date) : label}${data.estimated ? html` <span class="vm-hist-est">geschat</span>` : ''}</div>
+        <div class="vm-hist-value rounded num">${money(sel.value_cents, { negative: true })}</div>
+        <div class="vm-hist-sub num">${hasCmp
+          ? html`${compare.label} ${money(sel[compare.key], { negative: true })}`
+          : pts.length > 1 && (sel.date !== pts[0].date) && html`<span class=${diff > 0 ? 'is-income' : ''}>${money(diff, { signed: true, negative: true })}</span> sinds ${shortDate(pts[0].date)}`}</div>
+      </div>
+      ${desk && seg && html`<div class="vm-hist-range">${seg}</div>`}
+    </div>
+    ${pts.length > 1 ? html`<div class="vm-hist-chart">
+      <${LineChart} points=${points} compare=${hasCmp ? cmp : null} compareLabel=${compare?.label || ''} color=${color}
+        scrub=${scrub} onScrub=${setScrub} height=${desk ? 260 : 180} axis=${desk}
+        label=${`${label}, nu ${euros(pts.at(-1).value_cents)}`} />
+      ${!desk && html`<div class="vm-axis" aria-hidden="true"><span>${short(pts[0].date)}</span><span>${short(pts.at(-1).date)}</span></div>`}
+    </div>` : null}
+    ${hasCmp && html`<div class="vm-legend" aria-hidden="true"><span><i class="is-line"></i>${label}</span><span><i class="is-dash"></i>${compare.label}</span></div>`}
+    ${!desk && seg && html`<div class="vm-range">${seg}</div>`}
+  </${Wrap}>`;
+}
+
+const Row = ({ title, value, tone }) => html`<${ListRow} title=${title} value=${html`<span class=${'num' + (tone ? ' ' + tone : '')}>${value}</span>`} />`;
+const toneOf = (c) => (c > 0 ? 'is-income' : c < 0 ? 'is-expense' : '');
+
+function NotFound({ title, what }) {
+  return html`<${Screen} title=${title} large=${false}>
+    <${EmptyState} emoji="📈" title=${`${what} niet gevonden`} action=${{ label: 'Vermogen', variant: 'tinted', onClick: () => navigate('/vermogen') }} />
+  </${Screen}>`;
+}
+
+/* ---------- One account ---------- */
+
+export function VermogenRekening({ params }) {
+  const id = Number(params.id);
+  const nw = useQuery('networth', () => api.networth());
+  const a = nw.data?.accounts.find((x) => x.id === id);
+  if (nw.data && !a) return html`<${NotFound} title="Rekening" what="Rekening" />`;
+  if (!a) return html`<${Screen} title="" large=${false}><${Skeleton} h=${240} r=${12} /></${Screen}>`;
+  const invest = a.type === 'investment';
+  const edit = html`<${NavButton} text="Wijzig" onClick=${() => openSheet(AccountSheet, { account: a })} />`;
+  return html`<${Screen} title=${a.name} trailing=${edit} class="vm-detail">
+    <${HistoryCard} qkey=${`hist:acc:${id}`} load=${(r) => api.accountHistory(id, r)} color=${colorVar(typeColor(a.type))}
+      label=${invest ? 'Waarde' : a.type === 'credit' ? 'Open' : 'Saldo'} compare=${invest ? { key: 'invested_cents', label: 'Ingelegd' } : null} />
+    ${invest && (a.has_holdings
+      ? html`<div class="vm-detail-part"><${HoldingsPart} account=${a} /></div>`
+      : html`<${Section} title="Nu"><${List}>
+          <${Row} title="Waarde" value=${money(a.balance_cents)} />
+          <${Row} title="Ingelegd" value=${money(a.invested_cents || 0)} />
+          ${a.result_cents != null && html`<${Row} title="Resultaat" value=${money(a.result_cents, { signed: true, negative: true })} tone=${toneOf(a.result_cents)} />`}
+        </${List}></${Section}>`)}
+  </${Screen}>`;
+}
+
+/* ---------- All investments ---------- */
+
+export function VermogenBeleggingen() {
+  const [data, setData] = useState(null);
+  const seen = (d) => { if (d !== data) setData(d); };
+  const nw = useQuery('networth', () => api.networth());
+  const accs = (nw.data?.accounts || []).filter((x) => x.type === 'investment');
+  const invested = accs.reduce((t, x) => t + (x.invested_cents || 0), 0);
+  const known = accs.filter((x) => x.result_cents != null);
+  const result = known.reduce((t, x) => t + x.result_cents, 0);
+  return html`<${Screen} title="Beleggingen" class="vm-detail">
+    <${HistoryCard} qkey="hist:inv" load=${(r) => api.investmentsHistory(r)} color=${colorVar('indigo')} onData=${seen}
+      label="Waarde" compare=${{ key: 'invested_cents', label: 'Ingelegd' }} />
+    ${accs.length > 0 && html`<${Section} title="Nu"><${List}>
+      <${Row} title="Ingelegd" value=${money(invested)} />
+      ${known.length > 0 && html`<${Row} title="Resultaat" value=${resultText(result, invested > 0 ? result / invested : null)} tone=${toneOf(result)} />`}
+    </${List}></${Section}>`}
+    ${accs.length > 0 && html`<${Section} title="Rekeningen"><${List}>
+      ${accs.map((x) => html`<${ListRow} key=${x.id} icon="arrow-up-right" iconColor="indigo" title=${x.name}
+        subtitle=${x.invested_cents != null ? html`<span class="num">inleg ${euros(x.invested_cents)}</span>` : null}
+        value=${html`<span class="vm-value"><span class="num vm-balance">${money(x.balance_cents, { negative: true })}</span>
+          ${x.result_cents != null && html`<span class=${'num vm-result ' + toneOf(x.result_cents)}>${resultText(x.result_cents, x.result_pct)}</span>`}</span>`}
+        chevron onClick=${() => navigate(`/vermogen/belegging/${x.id}`)} label=${`${x.name}, ${money(x.balance_cents)}`} />`)}
+    </${List}></${Section}>`}
+    ${data?.funds?.length > 0 && html`<${Section} title="Fondsen"><${List}>
+      ${data.funds.map((f) => html`<${FundLink} key=${f.isin} f=${f} />`)}
+    </${List}></${Section}>`}
+  </${Screen}>`;
+}
+
+function FundLink({ f }) {
+  const held = f.quantity > 0;
+  return html`<${ListRow} title=${f.name} subtitle=${html`<span class="num">${held ? `${number(Math.round(f.quantity * 10000) / 10000)} stuks` : ''}</span>`}
+    value=${html`<span class="vm-value"><span class=${'num vm-balance' + (held ? '' : ' vm-excluded')}>${held ? money(f.value_cents) : 'verkocht'}</span>
+      <span class=${'num vm-result ' + toneOf(f.result_cents)}>${money(f.result_cents, { whole: true, signed: true, negative: true })}</span></span>`}
+    chevron onClick=${() => navigate(`/vermogen/fonds/${f.isin}`)} label=${`${f.name}, ${held ? money(f.value_cents) : 'verkocht'}`} />`;
+}
+
+/* ---------- One fund ---------- */
+
+export function VermogenFonds({ params }) {
+  const isin = String(params.isin || '').toUpperCase();
+  const [data, setData] = useState(null);
+  const [missing, setMissing] = useState(false);
+  const seen = (d) => { if (d !== data) setData(d); };
+  const load = (r) => api.securityHistory(isin, r).catch((err) => { if (err.status === 404) setMissing(true); throw err; });
+  if (missing) return html`<${NotFound} title="Fonds" what="Fonds" />`;
+  const f = data?.fund;
+  return html`<${Screen} title=${data?.name || 'Fonds'} class="vm-detail">
+    <${HistoryCard} qkey=${`hist:sec:${isin}`} load=${load} color=${colorVar('indigo')} onData=${seen}
+      label="Waarde" compare=${{ key: 'invested_cents', label: 'Aankoopwaarde' }} />
+    ${data && html`<${Section} title="Nu"><${List}>
+      <${Row} title="Aantal" value=${data.sold ? 'verkocht' : number(Math.round(data.quantity * 10000) / 10000)} />
+      ${f && !data.sold && html`<${Row} title="Waarde" value=${money(f.value_cents)} />`}
+      ${f && !data.sold && html`<${Row} title="Aankoopwaarde" value=${money(f.cost_cents)} />`}
+      ${f && html`<${Row} title="Resultaat" value=${money(f.result_cents, { signed: true, negative: true })} tone=${toneOf(f.result_cents)} />`}
+      <${Row} title="ISIN" value=${isin} />
+    </${List}></${Section}>`}
+    ${data?.trades?.length > 0 && html`<${Section} title="Transacties">
+      <${TradeRows} trades=${data.trades} showAccount=${new Set(data.trades.map((t) => t.account_id)).size > 1} />
+    </${Section}>`}
+  </${Screen}>`;
+}
+
+/* ---------- Home ---------- */
+
+export function VermogenWoning() {
+  const nw = useQuery('networth', () => api.networth());
+  const home = nw.data?.home;
+  if (nw.data && !home) return html`<${NotFound} title="Woning" what="Woning" />`;
+  const edit = html`<${NavButton} text="Wijzig" onClick=${() => openSheet(MortgageSheet, {})} />`;
+  const repaid = home && home.original_cents != null && home.debt_cents != null ? Math.max(0, home.original_cents - home.debt_cents) : null;
+  return html`<${Screen} title="Woning" trailing=${edit} class="vm-detail">
+    <${HistoryCard} qkey="hist:home" load=${(r) => api.homeHistory(r)} color=${colorVar('green')}
+      label="Overwaarde" />
+    ${home && html`<${Section} title="Nu"><${List}>
+      ${home.home_cents != null && html`<${Row} title="Woning" value=${money(home.home_cents)} />`}
+      ${home.debt_cents != null && html`<${Row} title="Openstaande schuld" value=${money(-home.debt_cents, { negative: true })} />`}
+      ${repaid != null && html`<${Row} title="Afgelost" value=${money(repaid)} />`}
+    </${List}></${Section}>`}
+  </${Screen}>`;
+}
+
+/* ---------- Pension, debt, other, possession ---------- */
+
+const ASSET_LABEL = { pension: 'Opgebouwd', debt: 'Restschuld', other: 'Waarde', possession: 'Waarde' };
+const ASSET_COLOR = { pension: 'purple', debt: 'orange', other: 'teal', possession: 'green' };
+
+export function VermogenBezit({ params }) {
+  const id = Number(params.id);
+  const nw = useQuery('networth', () => api.networth());
+  const a = nw.data?.assets.find((x) => x.id === id);
+  if (nw.data && !a) return html`<${NotFound} title="Vermogen" what="Onderdeel" />`;
+  if (!a) return html`<${Screen} title="" large=${false}><${Skeleton} h=${240} r=${12} /></${Screen}>`;
+  const edit = html`<${NavButton} text="Wijzig" onClick=${() => openSheet(AssetSheet, { kind: a.kind, id: a.id })} />`;
+  return html`<${Screen} title=${a.name} trailing=${edit} class="vm-detail">
+    <${HistoryCard} qkey=${`hist:asset:${id}`} load=${(r) => api.assetHistory(id, r)} color=${colorVar(ASSET_COLOR[a.kind] || 'teal')}
+      label=${ASSET_LABEL[a.kind] || 'Waarde'} />
+  </${Screen}>`;
+}

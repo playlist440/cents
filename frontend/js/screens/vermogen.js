@@ -6,11 +6,13 @@
 // statement form, home value, include switch and the linked payment. Pensioen, Schulden and
 // Overig bezit (SPEC §7.3): only shown once added via `+`; one sheet per item with dated
 // entries, the "Meetellen in vermogen" switch and (debt) the linked payment.
+// Drill-down (screens/vermogen-detail.js): an account row, the Beleggingen and Vastgoed titles
+// and an item with dated values open their history over time; "Wijzig" there opens the sheet.
 
 import { html, useState } from '../vendor/preact-htm.js';
 import { api } from '../api.js';
 import { useStore, useQuery, invalidate, getState } from '../store.js';
-import { openSheet } from '../router.js';
+import { navigate, openSheet } from '../router.js';
 import { euros, money, monthLabel, shortDate, todayISO, longDate } from '../format.js';
 import { Screen, NavButton } from '../components/Screen.js';
 import { Amount } from '../components/Amount.js';
@@ -26,7 +28,7 @@ import { LineChart } from '../charts/LineChart.js';
 import { openAddExpense } from '../shell/actions.js';
 import { commitLater, usePending } from './_kit.js';
 import { useLayout } from '../hooks.js';
-import { HoldingsPart, TradeSheet, resultText } from './_holdings.js';
+import { TradeSheet } from './_holdings.js';
 import { colorVar } from '../colors.js';
 import { Icon } from '../icons.js';
 import { PossessionSheet } from './_costs.js';
@@ -120,14 +122,20 @@ function Pillars({ data, accounts }) {
   </div>`;
 }
 
-function PillarHead({ kind, icon, title, cents, share, note }) {
+function PillarHead({ kind, icon, title, cents, share, note, to, excluded = false }) {
+  const name = html`<span class="vm-p-icon"><${Icon} name=${icon} size=${16} stroke=${2} /></span>${title}`;
   return html`<header class="vm-p-head" style=${{ '--c': colorVar(PILLAR_COLORS[kind]) }}>
-    <div class="vm-p-title"><span class="vm-p-icon"><${Icon} name=${icon} size=${16} stroke=${2} /></span>${title}
+    <div class="vm-p-title">${to
+      ? html`<button class="vm-p-link" onClick=${() => navigate(to)} aria-label=${`${title}: verloop`}>${name}<${Icon} name="chevron-right" size=${12} stroke=${2.6} /></button>`
+      : name}
       ${share != null && html`<span class="vm-p-share num">${share}%</span>`}</div>
-    <div class="vm-p-amount rounded num">${cents == null ? '—' : money(cents, { whole: true, negative: true })}</div>
+    <div class=${'vm-p-amount rounded num' + (excluded ? ' vm-excluded' : '')}>${cents == null ? '—' : money(cents, { whole: true, negative: true })}</div>
     ${note && html`<div class="vm-p-note">${note}</div>`}
   </header>`;
 }
+
+/** Where an account row leads: its history screen. */
+export const accountPath = (a) => (a.type === 'investment' ? `/vermogen/belegging/${a.id}` : `/vermogen/rekening/${a.id}`);
 
 /** Een regel cijfers in een pijler: label links, bedrag rechts. */
 const Fact = ({ label, value, tone }) => html`<div class="vm-p-fact"><span>${label}</span><span class=${'num' + (tone ? ' ' + tone : '')}>${value}</span></div>`;
@@ -137,7 +145,7 @@ function PillarRows({ list }) {
     const t = typeInfo(a.type);
     const main = a.type === 'credit' ? money(-(a.outstanding_cents || 0), { negative: true })
       : a.balance_cents == null ? '—' : money(a.balance_cents, { negative: true });
-    return html`<button class="vm-p-row" key=${a.id} onClick=${() => openSheet(AccountSheet, { account: a })} aria-label=${`${a.name}, ${main}. Open`}>
+    return html`<button class="vm-p-row" key=${a.id} onClick=${() => navigate(accountPath(a))} aria-label=${`${a.name}, ${main}. Open`}>
       <span class="vm-p-dot" style=${{ '--c': colorVar(t.color) }}><${Icon} name=${t.icon} size=${14} stroke=${2} /></span>
       <span class="vm-p-row-main"><span class="vm-p-row-name">${a.name}</span><span class="vm-p-row-sub num">${subtitleFor(a)}</span></span>
       <span class="num vm-p-row-amt">${main}</span>
@@ -153,7 +161,7 @@ function BankPillar({ accounts, total, share }) {
   const savings = of('savings').filter((a) => !a.locked), fixed = of('savings').filter((a) => a.locked);
   const open = credit.reduce((t, a) => t + (a.outstanding_cents || 0), 0);
   return html`<section class="vm-pillar" aria-label="Bank">
-    <${PillarHead} kind="bank" icon="wallet" title="Bank" cents=${total} share=${share} note=${fixed.length ? `waarvan ${euros(total - sum(fixed))} direct opneembaar` : 'direct opneembaar, potjes en buffer inbegrepen'} />
+    <${PillarHead} kind="bank" icon="wallet" title="Bank" cents=${total} share=${share} />
     <div class="vm-p-facts">
       ${checking.length > 0 && html`<${Fact} label="Betaalrekening${checking.length > 1 ? 'en' : ''}" value=${money(sum(checking), { negative: true })} />`}
       ${savings.length > 0 && html`<${Fact} label="Sparen" value=${money(sum(savings), { negative: true })} />`}
@@ -169,7 +177,6 @@ function InvestPillar({ accounts, total, share }) {
   if (!list.length) {
     return html`<section class="vm-pillar is-empty" aria-label="Beleggingen">
       <${PillarHead} kind="invest" icon="arrow-up-right" title="Beleggingen" cents=${null} />
-      <p class="vm-p-empty">Voeg een beleggingsrekening toe of importeer je DEGIRO- of eToro-export.</p>
       <button class="section-link" onClick=${() => openSheet(AccountSheet, {})}>Rekening toevoegen</button>
     </section>`;
   }
@@ -179,7 +186,7 @@ function InvestPillar({ accounts, total, share }) {
   const pct = invested > 0 && known.length ? result / invested : null;
   const tone = result > 0 ? 'is-income' : result < 0 ? 'is-expense' : '';
   return html`<section class="vm-pillar" aria-label="Beleggingen">
-    <${PillarHead} kind="invest" icon="arrow-up-right" title="Beleggingen" cents=${total} share=${share} />
+    <${PillarHead} kind="invest" icon="arrow-up-right" title="Beleggingen" cents=${total} share=${share} to="/vermogen/beleggingen" />
     <div class="vm-p-facts">
       ${(() => {
         const withH = list.filter((a) => a.has_holdings);
@@ -200,9 +207,8 @@ function InvestPillar({ accounts, total, share }) {
       ${known.length > 0 && html`<${Fact} label="Resultaat" tone=${tone}
         value=${`${money(result, { signed: true, negative: true })}${pct != null ? ` · ${(pct * 100).toLocaleString('nl-NL', { maximumFractionDigits: 1, signDisplay: 'exceptZero' })}%` : ''}`} />`}
     </div>
-    ${known.length > 0 && Math.abs(invested + result - total) >= 100 && html`<p class="vm-p-note num">Ingelegd + resultaat is ${money(invested + result, { whole: true })}: het verschil met de waarde is dividend dat al op je bankrekening staat of kosten die apart zijn betaald.</p>`}
     ${invested > 0 && known.length > 0 && html`<${Meter} value=${Math.max(0, total)} of=${Math.max(total, invested)} mark=${invested}
-      label=${result >= 0 ? `${money(result, { whole: true })} boven je inleg · het streepje is wat je inlegde` : `${money(-result, { whole: true })} onder je inleg · het streepje is wat je inlegde`} kind="invest" />`}
+      label=${`Waarde ${euros(total)} · ingelegd ${euros(invested)}`} kind="invest" />`}
     <${PillarRows} list=${list} />
   </section>`;
 }
@@ -211,24 +217,24 @@ function HomePillar({ home, share }) {
   if (!home) {
     return html`<section class="vm-pillar is-empty" aria-label="Vastgoed">
       <${PillarHead} kind="home" icon="vermogen" title="Vastgoed" cents=${null} />
-      <p class="vm-p-empty">Woning en hypotheek in je vermogen, met hoe ver je bent met aflossen.</p>
       <button class="section-link" onClick=${() => openSheet(MortgageSheet, {})}>Hypotheek toevoegen</button>
     </section>`;
   }
   const pct = home.repaid_pct;
   const repaid = home.original_cents != null && home.debt_cents != null ? Math.max(0, home.original_cents - home.debt_cents) : null;
   return html`<section class="vm-pillar" aria-label="Vastgoed">
-    <${PillarHead} kind="home" icon="vermogen" title="Vastgoed" cents=${home.equity_cents} share=${share}
-      note=${home.home_cents == null ? 'WOZ-waarde nog invullen' : home.included ? 'overwaarde' : 'overwaarde · niet in totaal'} />
+    <${PillarHead} kind="home" icon="vermogen" title="Vastgoed" cents=${home.equity_cents} share=${share} to="/vermogen/woning"
+      note=${home.home_cents != null ? 'overwaarde' : null} excluded=${!home.included} />
     <div class="vm-p-facts">
-      ${home.home_cents != null && html`<${Fact} label="Woning" value=${money(home.home_cents, { whole: true })} />`}
+      ${home.home_cents != null ? html`<${Fact} label="Woning" value=${money(home.home_cents, { whole: true })} />`
+        : html`<div class="vm-p-fact"><span>Woning</span><button class="section-link" onClick=${() => openSheet(MortgageSheet, {})}>Invullen</button></div>`}
       ${home.debt_cents != null && html`<${Fact} label="Openstaande schuld" value=${money(-home.debt_cents, { whole: true, negative: true })} />`}
       ${repaid != null && html`<${Fact} label="Afgelost" value=${money(repaid, { whole: true })} />`}
     </div>
     ${pct != null && html`<${Meter} value=${repaid} of=${home.original_cents} kind="home"
       label=${`${(pct * 100).toLocaleString('nl-NL', { maximumFractionDigits: 1 })}% afgelost van ${euros(home.original_cents)}`} />`}
     ${home.home_cents != null && home.debt_cents != null && html`<${Meter} value=${Math.max(0, home.equity_cents)} of=${home.home_cents} kind="home" soft
-      label=${`${Math.round(Math.max(0, home.equity_cents) / home.home_cents * 100)}% van de woning is van jullie`} />`}
+      label=${`${Math.round(Math.max(0, home.equity_cents) / home.home_cents * 100)}% overwaarde`} />`}
     <button class="vm-p-row is-link" onClick=${() => openSheet(MortgageSheet, {})}>
       <span class="vm-p-row-main"><span class="vm-p-row-name">Hypotheek en jaaropgaven</span></span>
       <span class="vm-p-chev"><${Icon} name="chevron-right" size=${13} stroke=${2.6} /></span>
@@ -270,7 +276,6 @@ function Hero({ data, accounts, desk = false }) {
   return html`<section class="vm-hero" aria-label="Vermogen">
     <div class="vm-hero-label">Geld op de bank</div>
     <div class="vm-hero-amount rounded"><${Amount} cents=${free} whole animate negative /></div>
-    <div class="vm-hero-sub">${free !== bank ? 'betaal- en spaarrekeningen, zonder vaste rekeningen' : 'betaal- en spaarrekeningen, potjes en buffer inbegrepen'}</div>
     ${segs.length > 1 && whole > 0 && html`<div class="vm-mix" role="img" aria-label=${'Verdeling: ' + segs.map(([, l, v]) => `${l} ${Math.round(v / whole * 100)}%`).join(', ')}>
       <div class="vm-mix-bar">${segs.map(([k, , v]) => v > 0 && html`<span key=${k} style=${{ flexGrow: v, '--c': colorVar(PILLAR_COLORS[k]) }}></span>`)}</div>
       <div class="vm-mix-legend">${segs.map(([k, l, v]) => html`<span key=${k} style=${{ '--c': colorVar(PILLAR_COLORS[k]) }}><i></i>${l} <b class="num">${Math.round(v / whole * 100)}%</b></span>`)}</div>
@@ -282,8 +287,9 @@ function Hero({ data, accounts, desk = false }) {
     <div class="vm-hero-sub num">${sel
       ? (scrub > 0 ? deltaText(sel.total_cents - pts[scrub - 1].total_cents, 'die maand') : ' ')
       : diff != null ? deltaText(diff, span) : ' '}</div>
-    ${!sel && diff != null && homeDiff != null && Math.abs(homeDiff) >= 100 && html`<div class="vm-hero-note num">waarvan ${money(homeDiff, { whole: true, signed: true })} in je huis (waardestijging en aflossing), ${money(diff - homeDiff, { whole: true, signed: true })} op je rekeningen en beleggingen</div>`}
-    ${data.pension_excluded_cents != null && html`<div class="vm-hero-note num">Pensioen (later beschikbaar) ${euros(data.pension_excluded_cents)}</div>`}
+    ${!sel && diff != null && homeDiff != null && Math.abs(homeDiff) >= 100 && html`<div class="vm-hero-note vm-hero-split num">
+      <span>Woning ${money(homeDiff, { whole: true, signed: true })}</span><span>Rekeningen en beleggingen ${money(diff - homeDiff, { whole: true, signed: true })}</span></div>`}
+    ${data.pension_excluded_cents != null && html`<div class="vm-hero-note num">Pensioen <span class="vm-excluded">${euros(data.pension_excluded_cents)}</span></div>`}
     ${desk && points.length > 1 && html`<div class="vm-range is-top"><${Segmented} value=${range} onChange=${(r) => { setRange(r); setScrub(null); }} options=${RANGES} label="Periode" size="small" /></div>`}
     ${desk && points.length > 1 && html`<div class="vm-chart">
       <${LineChart} points=${points} scrub=${scrub} onScrub=${setScrub} height=${240} axis
@@ -356,21 +362,6 @@ function subtitleFor(a) {
   return a.as_of ? `bijgewerkt ${shortDate(a.as_of)}` : 'handmatig';
 }
 
-function AccountRow({ a }) {
-  const t = typeInfo(a.type);
-  const main = a.type === 'credit'
-    ? money(a.outstanding_cents || 0)
-    : a.balance_cents == null ? '—' : money(a.balance_cents, { negative: true });
-  const res = a.type === 'investment' ? a.result_cents : null;
-  const value = html`<span class="vm-value">
-    <span class="num vm-balance">${main}</span>
-    ${res != null && html`<span class=${'num vm-result' + (res > 0 ? ' is-income' : '')}>${a.has_holdings ? resultText(res, a.result_pct) : money(res, { whole: true, signed: true, negative: true })}</span>`}
-  </span>`;
-  const label = `${a.name}, ${main}${res != null ? `, resultaat ${money(res, { whole: true, negative: true })}` : ''}`;
-  return html`<${ListRow} icon=${t.icon} iconColor=${t.color} title=${a.name} subtitle=${html`<span class="num">${subtitleFor(a)}</span>`}
-    value=${value} chevron onClick=${() => openSheet(AccountSheet, { account: a })} label=${label} />`;
-}
-
 /* ---------- Account sheet ---------- */
 
 export function AccountSheet({ close, account = null }) {
@@ -432,7 +423,7 @@ export function AccountSheet({ close, account = null }) {
         <div class="vm-sheet-sub">${account.type === 'credit' ? 'open' : account.as_of ? `op ${longDate(account.as_of)}` : ''}</div>
         ${account.iban && html`<div class="vm-sheet-sub"><${Iban} iban=${account.iban} open /></div>`}
       </div>`}
-      ${canIban && html`<${List} footer=${type === 'investment' ? 'Het rekeningnummer waar je naar overmaakt, bij DEGIRO je persoonlijke stortingsrekening. Zo herkent Cents elke inleg, ook als die op dezelfde naam staat als je andere overboekingen.' : 'Optioneel. Betalingen naar dit nummer telt Cents als overboeking naar deze rekening.'}>
+      ${canIban && html`<${List}>
         <${TextField} label="Rekeningnummer" value=${iban} onInput=${setIban} placeholder="NL00 BANK 0000 0000 00" maxLength=${40} />
       </${List}>`}
 
@@ -443,7 +434,7 @@ export function AccountSheet({ close, account = null }) {
         ${TYPES.map((t) => html`<${ListRow} key=${t.type} icon=${t.icon} iconColor=${t.color} title=${t.label}
           selected=${type === t.type} onClick=${() => setType(t.type)} />`)}
       </${List}>
-      ${!isNew && type === 'savings' && html`<${List} footer="Een vaste rekening (deposito, termijnrekening) telt mee in je vermogen, maar niet als vrij geld: niet in vrij vermogen, nog te besteden en de buffer.">
+      ${!isNew && type === 'savings' && html`<${List}>
         <li class="field-row"><label class="field-label sa-grow" for="vm-locked">Vaste rekening</label>
           <${Switch} id="vm-locked" checked=${!!(full?.locked ?? account.locked)} label="Vaste rekening"
             onChange=${(on) => api.updateAccount(account.id, { locked: on }).then(() => invalidate(), apiFail)} /></li>
@@ -451,12 +442,9 @@ export function AccountSheet({ close, account = null }) {
       ${canBalance && html`<${List} header="Saldo" footer=${full?.manual_balance_date ? `Laatst ingevuld ${longDate(full.manual_balance_date)}` : null}>
         <${AmountField} label="Saldo nu" cents=${touched ? balance : (full?.manual_balance_cents ?? null)} onChange=${(c) => { setBalance(c); setTouched(true); }} />
       </${List}>`}
-      ${!isNew && account.type === 'investment' && type === 'investment' && (account.has_holdings
-        ? html`<${HoldingsPart} account=${account} />`
-        : html`<${InvestmentValues} account=${account} />
-          <${List} footer="Of importeer je DEGIRO-export (Transacties, Rekeningoverzicht of Portefeuille) of je eToro-rekeningoverzicht (Excel) via Importeren.">
-            <${ListRow} icon="plus" title="Aankoop toevoegen" tint onClick=${() => openSheet(TradeSheet, { account })} />
-          </${List}>`)}
+      ${!isNew && account.type === 'investment' && type === 'investment' && html`
+        ${!account.has_holdings && html`<${InvestmentValues} account=${account} />`}
+        <${List}><${ListRow} icon="plus" title="Aankoop toevoegen" tint onClick=${() => openSheet(TradeSheet, { account })} /></${List}>`}
       ${!isNew && account.type === 'credit' && type === 'credit' && html`<${CreditPart} account=${account} close=${close} />`}
       ${!isNew && !imported && html`<${List}><${ListRow} title="Verwijder rekening" destructive onClick=${remove} /></${List}>`}
     </div>
@@ -504,34 +492,14 @@ function InvestmentValues({ account }) {
 }
 
 function CreditPart({ account, close }) {
-  return html`<${List} header="Creditcard" footer=${account.unexplained_cents > 0 ? `${euros(account.unexplained_cents)} van de laatste afschrijving staat nog niet als uitgave in Cents` : null}>
+  return html`<${List} header="Creditcard">
     <${ListRow} title="Open" value=${html`<span class="num">${money(account.outstanding_cents || 0)}</span>`} />
+    ${account.unexplained_cents > 0 && html`<${ListRow} title="Niet verklaard" value=${html`<span class="num vm-attn">${money(account.unexplained_cents)}</span>`} />`}
     <${ListRow} icon="plus" title="Uitgave toevoegen" tint onClick=${() => { close(); setTimeout(() => openAddExpense({ account_id: account.id }), 320); }} />
   </${List}>`;
 }
 
 /* ---------- Woning (SPEC §7.2) ---------- */
-
-function HomeRow({ home }) {
-  if (!home) {
-    return html`<${ListRow} emoji="🏠" color="indigo" title="Hypotheek toevoegen" subtitle="Woning en schuld in je vermogen"
-      tint onClick=${() => openSheet(MortgageSheet, {})} />`;
-  }
-  const value = home.equity_cents != null ? money(home.equity_cents, { negative: true }) : '—';
-  const sub = home.home_cents == null ? html`<span class="vm-home-line">WOZ-waarde nog invullen</span>` : html`
-    <span class="vm-home-line num">Woning ${euros(home.home_cents)}</span>
-    ${home.debt_cents != null && html`<span class="vm-home-line num">Openstaande schuld − ${euros(home.debt_cents)}</span>`}`;
-  const pct = home.repaid_pct;
-  const progress = pct != null && html`<span class="vm-home-line">
-    <span class="vm-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${Math.round(pct * 100)}
-      aria-label=${`${Math.round(pct * 100)} procent afgelost`}><span style=${{ width: `${Math.min(100, pct * 100)}%` }}></span></span>
-    <span class="num">${(pct * 100).toLocaleString('nl-NL', { maximumFractionDigits: 1 })}% afgelost van ${euros(home.original_cents)}</span>
-  </span>`;
-  return html`<${ListRow} class="vm-home" emoji="🏠" color="indigo" title="Overwaarde"
-    subtitle=${html`${sub}${progress || ''}${!home.included && home.home_cents != null ? html`<span class="vm-home-line">niet meegeteld</span>` : ''}`}
-    value=${html`<span class="num vm-balance">${value}</span>`} chevron
-    onClick=${() => openSheet(MortgageSheet, {})} label=${`Woning, overwaarde ${value}`} />`;
-}
 
 /** Rejected mutation from a menu or switch: show the API message (e.g. 409 merchant_linked). */
 const apiFail = (err) => toast({ text: err.message, icon: 'warning' });
@@ -564,14 +532,13 @@ function MortgageSetup({ onDone }) {
     }
   };
   return html`
-    <p class="vm-mg-intro">Je jaaropgave van de hypotheek noemt per leningdeel de schuld, de betaalde rente en wat je hebt afgelost.</p>
     <${List} header="Leningdelen">
       <li class="field-row"><span class="field-label">Aantal</span>
         <${Segmented} value=${n} onChange=${setN} options=${[[1, '1'], [2, '2'], [3, '3'], [4, '4']]} label="Aantal leningdelen" size="small" /></li>
       ${names.slice(0, n).map((x, i) => html`<${TextField} key=${i} label=${`Naam ${i + 1}`} value=${x} maxLength=${60}
-        placeholder=${`Deel ${i + 1}`} onInput=${(v) => setNames((all) => all.map((y, j) => (j === i ? v : y)))} />`)}
+        placeholder=${i === 0 ? 'Deel 1 – annuïtair' : `Deel ${i + 1} – aflossingsvrij`} onInput=${(v) => setNames((all) => all.map((y, j) => (j === i ? v : y)))} />`)}
     </${List}>
-    <${List} footer="Bijvoorbeeld ‘Deel 1 – annuïtair’ of ‘Deel 2 – aflossingsvrij’.">
+    <${List}>
       <li class="field-row vm-add-row"><${Button} variant="filled" size="medium" block onClick=${create} loading=${busy}>Volgende</${Button}></li>
     </${List}>`;
 }
@@ -598,11 +565,11 @@ function MortgageDetail({ m, onChange, close }) {
       <div class="vm-sheet-amount rounded num">${head}</div>
       <div class="vm-sheet-sub">${m.equity_cents != null ? 'overwaarde' : 'hypotheek'}</div>
     </div>`}
-    <${List} header="Hypotheek" footer=${m.latest_year
-      ? `Geschat vanaf je jaaropgave ${m.latest_year}${m.repaid_this_year_cents > 0 ? `, min ${euros(m.repaid_this_year_cents)} afgelost dit jaar` : ''}.` : 'Vul je jaaropgave in voor de schuld.'}>
+    <${List} header=${m.latest_year ? `Hypotheek · jaaropgave ${m.latest_year}` : 'Hypotheek'}>
       ${m.parts.map((p) => html`<${ListRow} key=${p.id} title=${p.name}
         subtitle=${p.original_cents ? `geleend ${euros(p.original_cents)}` : null}
         value=${html`<span class="num">${p.debt_cents == null ? '—' : money(-p.debt_cents, { negative: true })}</span>`} />`)}
+      ${m.repaid_this_year_cents > 0 && html`<${ListRow} title="Afgelost sinds jaaropgave" value=${html`<span class="num">${money(m.repaid_this_year_cents)}</span>`} />`}
       ${m.parts.length > 1 && m.debt_cents != null && html`<${ListRow} title=${html`<strong>Totaal</strong>`}
         subtitle=${m.original_cents ? `geleend ${euros(m.original_cents)}` : null}
         value=${html`<strong class="num">${money(-m.debt_cents, { negative: true })}</strong>`} />`}
@@ -610,12 +577,13 @@ function MortgageDetail({ m, onChange, close }) {
     <${MortgageSummary} m=${m} />
     <${YearForm} m=${m} onChange=${onChange} />
     <${HomeValue} m=${m} onChange=${onChange} />
-    <${List} footer=${m.repaid_share != null && m.payment ? `Van elke betaling telt ${String(Math.round(m.repaid_share * 1000) / 10).replace('.', ',')} % als afgelost (gespaard), de rest als vaste lasten.` : null}>
+    <${List}>
       <li class="field-row"><label class="field-label sa-grow" for="vm-mg-inc">Meetellen in vermogen</label>
         <${Switch} id="vm-mg-inc" checked=${m.include_in_networth} label="Woning meetellen in vermogen"
           onChange=${(on) => api.updateMortgage({ include_in_networth: on }).then(onChange, apiFail)} /></li>
       <${ListRow} title="Betaling" value=${html`<span class="vm-mg-pay">${m.payment ? m.payment.merchant_name : 'Geen'}</span>`}
         chevron onClick=${setLink} label=${`Gekoppelde betaling: ${m.payment ? m.payment.merchant_name : 'geen'}. Wijzig`} />
+      ${m.repaid_share != null && m.payment && html`<${ListRow} title="Afgelost per betaling" value=${html`<span class="num">${String(Math.round(m.repaid_share * 1000) / 10).replace('.', ',')} %</span>`} />`}
     </${List}>
     <${List}><${ListRow} title="Verwijder hypotheek" destructive onClick=${remove} /></${List}>`;
 }
@@ -690,9 +658,8 @@ function YearForm({ m, onChange }) {
       <${ListRow} title="Afgelost" value=${html`<span class="num">${money(repaid(vals[p.id]))}</span>`} />
       <${AmountField} label="Waarvan extra afgelost" cents=${vals[p.id]?.extra_repaid_cents} onChange=${(c) => set(p.id, 'extra_repaid_cents', c)} />
     </${List}>`)}
-    <${List} footer=${`Neem de bedragen over van je jaaropgave. Afgelost rekent Cents zelf uit. Heb je dat jaar zelf extra afgelost (boetevrij)? Vul dat bedrag in bij Waarvan extra; dan rekent Cents de gewone maandbetaling goed uit. Nieuwe lening dat jaar? Vul bij 1 januari 0 in en daarna het bedrag bij ingang. De opgave over ${m.form_year + 1} komt begin ${m.form_year + 2}.`}>
+    <${List}>
       <li class="field-row vm-add-row"><${Button} variant="tinted" size="medium" block onClick=${save} disabled=${!ready} loading=${busy}>Bewaar jaaropgave</${Button}></li>
-      ${!ready && html`<li class="field-row vm-p-note">Vul bij elk deel de restschuld op 31 december in om te bewaren.</li>`}
     </${List}>
   </div>`;
 }
@@ -718,7 +685,7 @@ function HomeValue({ m, onChange }) {
   const remove = (e, v) => openMenu(e.currentTarget, [{ label: 'Verwijder', icon: 'trash', destructive: true,
     onSelect: () => api.deleteHomeValue(v.id).then(onChange, apiFail) }]);
   return html`
-    <${List} header="Woningwaarde" footer=${last ? `Nu ${euros(last.value_cents)}, sinds ${longDate(last.date)}. De WOZ-waarde staat op je aanslag van de gemeente.` : 'De WOZ-waarde staat op je aanslag van de gemeente.'}>
+    <${List} header=${last ? html`Woningwaarde · <span class="num">${euros(last.value_cents)}</span> sinds ${shortDate(last.date)}` : 'Woningwaarde'}>
       <${AmountField} label="WOZ-waarde" cents=${cents} onChange=${setCents} />
       <${DateField} label="Peildatum" value=${date} onChange=${setDate} max=${todayISO()} />
       <li class="field-row vm-add-row"><${Button} variant="tinted" size="medium" block onClick=${add} disabled=${!(cents > 0)} loading=${busy}>Bewaar waarde</${Button}></li>
@@ -735,9 +702,9 @@ const ASSET_KINDS = [
   { kind: 'possession', group: 'Bezittingen', add: 'Bezitting toevoegen', icon: 'key', emoji: '🚗', color: 'green',
     placeholder: 'Auto', valueLabel: 'Waarde', hint: null },
   { kind: 'pension', group: 'Pensioen', add: 'Pensioen toevoegen', icon: 'clock', emoji: '🧓', color: 'purple',
-    placeholder: 'Pensioenfonds werkgever', valueLabel: 'Opgebouwd', hint: 'Het opgebouwde bedrag staat op mijnpensioenoverzicht.nl of je UPO.' },
+    placeholder: 'Pensioenfonds werkgever', valueLabel: 'Opgebouwd', hint: null },
   { kind: 'debt', group: 'Schulden', add: 'Schuld toevoegen', icon: 'creditcard', emoji: '🧾', color: 'orange',
-    placeholder: 'Studieschuld DUO', valueLabel: 'Restschuld', hint: 'De restschuld staat in je jaaroverzicht van de lening (bij DUO: Mijn DUO).' },
+    placeholder: 'Studieschuld DUO', valueLabel: 'Restschuld', hint: null },
   { kind: 'other', group: 'Overig bezit', add: 'Overig bezit toevoegen', icon: 'euro', emoji: '💎', color: 'teal',
     placeholder: 'Crypto, kinderrekening, contant', valueLabel: 'Waarde', hint: null },
 ];
@@ -746,18 +713,19 @@ const DEBT_KINDS = [['studieschuld', 'Studieschuld'], ['lening', 'Lening'], ['ov
 
 function AssetRow({ a }) {
   const k = kindInfo(a.kind);
+  const open = () => (a.has_history ? navigate(`/vermogen/bezit/${a.id}`) : openSheet(AssetSheet, { kind: a.kind, id: a.id }));
   if (a.kind === 'possession') {
     const value = money(a.value_cents ?? 0, { negative: true });
     const sub = a.sold ? `verkocht ${shortDate(a.sale_date)}` : `− ${money(a.monthly_cents)} per maand waardeverlies`;
     return html`<${ListRow} emoji=${a.emoji || k.emoji} color=${k.color} title=${a.name} subtitle=${html`<span class="num">${sub}</span>`}
-      value=${html`<span class="num vm-balance">${value}</span>`} chevron
-      onClick=${() => openSheet(PossessionSheet, { id: a.id })} label=${`${a.name}, ${value}`} />`;
+      value=${html`<span class=${'num vm-balance' + (a.include ? '' : ' vm-excluded')}>${value}</span>`} chevron
+      onClick=${open} label=${`${a.name}, ${value}`} />`;
   }
   const value = a.value_cents == null ? '—' : money(a.signed_cents, { negative: true });
-  const sub = !a.as_of ? 'nog geen bedrag' : !a.include ? 'niet meegeteld' : `bijgewerkt ${shortDate(a.as_of)}`;
-  return html`<${ListRow} emoji=${k.emoji} color=${k.color} title=${a.name} subtitle=${html`<span class="num">${sub}</span>`}
-    value=${html`<span class="num vm-balance">${value}</span>`} chevron
-    onClick=${() => openSheet(AssetSheet, { kind: a.kind, id: a.id })} label=${`${a.name}, ${value}`} />`;
+  const sub = a.as_of ? `bijgewerkt ${shortDate(a.as_of)}` : '';
+  return html`<${ListRow} emoji=${k.emoji} color=${k.color} title=${a.name} subtitle=${sub ? html`<span class="num">${sub}</span>` : null}
+    value=${html`<span class=${'num vm-balance' + (a.include || a.value_cents == null ? '' : ' vm-excluded')}>${value}</span>`} chevron
+    onClick=${open} label=${`${a.name}, ${value}${a.include ? '' : ', telt niet mee'}`} />`;
 }
 
 export function AssetSheet({ close, kind, id = null }) {
@@ -798,7 +766,7 @@ function AssetSetup({ k, onCreated }) {
     }
   };
   return html`
-    <${List} footer=${k.kind === 'pension' ? 'Pensioen telt standaard niet mee in je vermogen: je kunt er pas later bij.' : null}>
+    <${List}>
       <${TextField} label="Naam" value=${name} onInput=${setName} placeholder=${k.placeholder} maxLength=${60} enterkeyhint="done"
         onEnter=${k.kind === 'debt' ? (() => document.activeElement?.blur()) : create} />
       ${k.kind === 'debt' && html`<li class="field-row"><span class="field-label">Soort</span>
@@ -826,7 +794,7 @@ function AssetDetail({ a, k, candidates, onChange, close }) {
     },
   }]);
   const sub = !a.as_of ? '' : a.estimated
-    ? `geschat: ${euros(a.repaid_since_cents)} afgelost sinds ${shortDate(a.as_of)}` : `op ${longDate(a.as_of)}`;
+    ? `geschat · ${money(-a.repaid_since_cents, { whole: true, signed: true, negative: true })} sinds ${shortDate(a.as_of)}` : `op ${longDate(a.as_of)}`;
   return html`
     ${a.value_cents != null && html`<div class="vm-sheet-head">
       <div class="vm-sheet-amount rounded num">${money(a.signed_cents, { negative: true })}</div>
@@ -840,13 +808,13 @@ function AssetDetail({ a, k, candidates, onChange, close }) {
           onSelect: () => api.deleteAssetEntry(a.id, e.id).then(onChange, apiFail) }])}
         label=${`${longDate(e.date)}, ${money(e.value_cents)}. Opties`} />`)}
     </${List}>`}
-    <${List} footer=${debt && a.repaid_share != null && a.payment ? `Van elke betaling telt ${Math.round(a.repaid_share * 100)} % als afgelost (gespaard), de rest als vaste lasten.`
-      : debt && a.payment ? 'Vul rente en afgelost in om de betaling te splitsen.' : null}>
+    <${List}>
       <li class="field-row"><label class="field-label sa-grow" for=${'vm-as-inc-' + a.id}>Meetellen in vermogen</label>
         <${Switch} id=${'vm-as-inc-' + a.id} checked=${a.include} label="Meetellen in vermogen"
           onChange=${(on) => api.updateAsset(a.id, { include: on }).then(onChange, apiFail)} /></li>
       ${debt && html`<${ListRow} title="Betaling" value=${html`<span class="vm-mg-pay">${a.payment ? a.payment.merchant_name : 'Geen'}</span>`}
         chevron onClick=${setLink} label=${`Gekoppelde betaling: ${a.payment ? a.payment.merchant_name : 'geen'}. Wijzig`} />`}
+      ${debt && a.repaid_share != null && a.payment && html`<${ListRow} title="Afgelost per betaling" value=${html`<span class="num">${Math.round(a.repaid_share * 100)} %</span>`} />`}
     </${List}>
     <${List}><${ListRow} title="Verwijder" destructive onClick=${remove} /></${List}>`;
 }
@@ -874,11 +842,11 @@ function EntryForm({ a, k, onChange }) {
     }
     setBusy(false);
   };
-  return html`<${List} header=${a.entries.length ? 'Bijwerken' : 'Bedrag invullen'} footer=${debt ? 'Rente en afgelost over het afgelopen jaar zijn optioneel. ' + (k.hint || '') : k.hint}>
+  return html`<${List} header=${a.entries.length ? 'Bijwerken' : 'Bedrag invullen'}>
     <${AmountField} label=${k.valueLabel} cents=${cents} onChange=${setCents} />
     <${DateField} label="Datum" value=${date} onChange=${setDate} max=${todayISO()} />
-    ${debt && html`<${AmountField} label="Betaalde rente" cents=${interest} onChange=${setInterest} />
-      <${AmountField} label="Afgelost" cents=${repaid} onChange=${setRepaid} />`}
+    ${debt && html`<${AmountField} label="Rente afgelopen jaar" cents=${interest} onChange=${setInterest} placeholder="Optioneel" />
+      <${AmountField} label="Afgelost afgelopen jaar" cents=${repaid} onChange=${setRepaid} placeholder="Optioneel" />`}
     <${TextField} label="Notitie" value=${note} onInput=${setNote} placeholder="Optioneel" maxLength=${200} />
     <li class="field-row vm-add-row"><${Button} variant="tinted" size="medium" block onClick=${add} disabled=${!ok} loading=${busy}>Bewaar</${Button}></li>
   </${List}>`;
