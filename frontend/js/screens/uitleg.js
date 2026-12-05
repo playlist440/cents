@@ -11,6 +11,7 @@ const WORDS = [
   ['Bakje', 'Een soort uitgave of inkomen, zoals Boodschappen of Wonen. Elke betaling komt in één bakje; zo zie je waar het geld heen gaat.'],
   ['Sorteren', 'Een bakje kiezen voor betalingen die Cents niet herkende. Wat je één keer kiest, onthoudt Cents voor die winkel.'],
   ['Potje', 'Geld dat je opzij zet voor een doel, zoals een vakantie. Het blijft gewoon op je spaarrekening staan; Cents houdt bij welk deel van wie is.'],
+  ['Extra inkomen', 'Loon dat niet elke maand komt, zoals vakantiegeld, een dertiende maand of een bonus. Telt pas mee in Nog te besteden als het binnen is.'],
   ['Vaste lasten', 'Wat elke maand of elk jaar terugkomt en lastig te schrappen is: wonen, energie, verzekeringen, abonnementen.'],
   ['Dagelijks', 'Uitgaven die je zelf kiest en die wisselen: boodschappen, uit eten, kleding. Het onregelmatige deel (vakantie, kleding, cadeaus, huis & tuin) komt een paar keer per jaar.'],
   ['Normaal', 'Wat een bakje in een gewone maand kost: het middelste bedrag van de afgelopen zes maanden. Halverwege de maand vergelijkt Cents met een gewone maand tot dezelfde dag.'],

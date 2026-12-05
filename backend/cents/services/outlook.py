@@ -43,6 +43,7 @@ STALE_DAYS = 5
 TEMPO_MONTHS = 3
 CHART_MONTHS = 12
 TYPICAL_MONTHS = 6
+PAYDAY_MAX_DAYS = 45    # a salary found further away than this is no salary: end of the period
 SETTLEMENTS = 3
 
 
@@ -90,8 +91,11 @@ def main_checking(conn: sqlite3.Connection, accounts: list[dict] | None = None) 
 
 
 def salary_item(lg: Ledger, items: list[dict]) -> dict | None:
+    # only vast inkomen: a yearly or half-yearly payment (vakantiegeld) is often bigger than one
+    # month's salary but is never the payday
     income = [i for i in items if i["direction"] == "in" and i["status"] != "ended"
-              and not i.get("own_account") and _group(lg, i) == INCOME]
+              and not i.get("own_account") and i["frequency"] in recurring.REGULAR_FREQUENCIES
+              and _group(lg, i) == INCOME]
     return max(income, key=lambda i: i["amount_cents"]) if income else None
 
 
@@ -113,7 +117,7 @@ def next_payday(conn: sqlite3.Connection, lg: Ledger, items: list[dict],
         return (d if d > base else _next_month(d, setting)), "setting"
     main = salary_item(lg, items)
     if main:
-        nxt = recurring.occurrences(main, base + timedelta(days=1), base + timedelta(days=400))
+        nxt = recurring.occurrences(main, base + timedelta(days=1), base + timedelta(days=PAYDAY_MAX_DAYS))
         if nxt:
             return nxt[0], "salary"
     return lg.current().end, "period"
@@ -301,7 +305,7 @@ def free(conn: sqlite3.Connection, lg: Ledger, items: list[dict], buf: dict | No
     main = salary_item(lg, items)
     incoming = [{"name": i["name"], "date": d.isoformat(), "cents": i["amount_cents"]}
                 for i, d in _spend_items(lg, items, start, pay, (INCOME,), direction="in")
-                if not main or i["key"] != main["key"]]
+                if (not main or i["key"] != main["key"]) and not recurring.is_extra_income(lg, i)]
     income_cents = sum(x["cents"] for x in incoming)
     card = expected_settlement(lg, start - timedelta(days=1), pay)
     rate = daily_rate(lg)
@@ -393,7 +397,8 @@ def checking_warning(conn: sqlite3.Connection, lg: Ledger, items: list[dict], pa
     due: dict[date, int] = {}
     moves = (_spend_items(lg, items, start, pay, (FIXED, SAVING))
              + [m for m in _spend_items(lg, items, start, pay, (INCOME,), direction="in")
-                if not (salary := salary_item(lg, items)) or m[0]["key"] != salary["key"]]
+                if (not (salary := salary_item(lg, items)) or m[0]["key"] != salary["key"])
+                and not recurring.is_extra_income(lg, m[0])]
              + _own_moves(items, start, pay))
     for i, d in moves:
         due[d] = due.get(d, 0) + i["amount_cents"]

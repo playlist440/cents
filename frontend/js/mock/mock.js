@@ -9,7 +9,7 @@
 import { generate } from './data.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.3.3-mock';
+const VERSION = '1.4.0-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -519,7 +519,7 @@ function overview(pid) {
   // expected in this period, date passed without showing up: "achterstallig?" (not still to come)
   const overdueUp = p.is_current ? rec.filter((it) => it.direction === 'out' && isGrp(it, 'fixed') && it.status !== 'ended' && it.next_date >= p.from && it.next_date < db.today) : [];
   const fixed_overdue_cents = overdueUp.reduce((s, it) => s - it.amount_cents, 0);
-  const incomeItems = rec.filter((it) => it.direction === 'in' && isGrp(it, 'income') && it.status !== 'ended');
+  const incomeItems = rec.filter((it) => it.direction === 'in' && REGULAR_FREQS.includes(it.frequency) && isGrp(it, 'income') && it.status !== 'ended');
   const mainSalary = incomeItems.length ? incomeItems.reduce((x, y) => (y.amount_cents > x.amount_cents ? y : x)) : null;
   const salaryUp = p.is_current && mainSalary && mainSalary.next_date >= p.from && mainSalary.next_date <= p.to ? [mainSalary.next_date] : [];
   const saving_upcoming_cents = savingUp.reduce((s, it) => s - it.amount_cents, 0);
@@ -682,6 +682,11 @@ function dayInMonth(ym, day) {
   return `${ym}-${String(Math.min(day, dim)).padStart(2, '0')}`;
 }
 
+// only income at most a month apart can be the payday; pay from work (Salaris bakje) at a slower
+// rhythm (vakantiegeld, bonus) is extra inkomen: not counted before it lands (recurring.is_extra_income)
+const REGULAR_FREQS = ['weekly', '2-weekly', '4-weekly', 'monthly'];
+const isExtraIncome = (i) => i.direction === 'in' && !i.own_account && !i.manual && !REGULAR_FREQS.includes(i.frequency) && catById(i.category_id)?.key === 'salaris';
+
 /** Next salary after `base` (the main checking account's balance date, not today: a salary that
  *  is due but not imported yet is still the upcoming payday). */
 function payday(rec, base = db.today) {
@@ -691,10 +696,10 @@ function payday(rec, base = db.today) {
     if (d <= base) d = dayInMonth(shiftPeriod(base.slice(0, 7), 1), set);
     return [d, 'setting'];
   }
-  const income = rec.filter((i) => i.direction === 'in' && i.status !== 'ended' && catById(i.category_id)?.grp === 'income');
+  const income = rec.filter((i) => i.direction === 'in' && !i.own_account && REGULAR_FREQS.includes(i.frequency) && i.status !== 'ended' && catById(i.category_id)?.grp === 'income');
   if (income.length) {
     const main = income.reduce((a, b) => (b.amount_cents > a.amount_cents ? b : a));
-    const next = occurrences(main, addDays(base, 1), addDays(base, 400))[0];
+    const next = occurrences(main, addDays(base, 1), addDays(base, 45))[0];
     if (next) return [next, 'salary'];
   }
   return [addDays(periodObj(currentPeriod()).to, 1), 'period'];
@@ -761,8 +766,8 @@ function outlook() {
       .map((it) => ({ name: it.name, date: it.next_date, cents: -it.amount_cents })).sort((x, y) => (x.date < y.date ? -1 : 1));
     const overdueCents = overdue.reduce((s, x) => s + x.cents, 0);
     const toSavings = [...due(start, pay, ['saving']), ...ownMoves(start, pay)].reduce((s, [it]) => s - it.amount_cents, 0);
-    const salary = rec.filter((it) => it.direction === 'in' && !it.own_account && it.status !== 'ended' && grp(it) === 'income').sort((x, y) => y.amount_cents - x.amount_cents)[0];
-    const incoming = due(start, pay, ['income'], 'in').filter(([it]) => !salary || it.key !== salary.key).map(([it, d]) => ({ name: it.name, date: d, cents: it.amount_cents }));
+    const salary = rec.filter((it) => it.direction === 'in' && !it.own_account && REGULAR_FREQS.includes(it.frequency) && it.status !== 'ended' && grp(it) === 'income').sort((x, y) => y.amount_cents - x.amount_cents)[0];
+    const incoming = due(start, pay, ['income'], 'in').filter(([it]) => (!salary || it.key !== salary.key) && !isExtraIncome(it)).map(([it, d]) => ({ name: it.name, date: d, cents: it.amount_cents }));
     const incomeCents = incoming.reduce((s, x) => s + x.cents, 0);
     // next credit-card settlement: median unexplained part of the last three, one month on
     const unexpl = settlementUnexplained().map;
@@ -813,7 +818,7 @@ function outlook() {
     const floor = a.checking_floor_cents.cents;
     const start = chk.as_of ? addDays(chk.as_of, 1) : db.today;
     const dueBy = new Map();
-    for (const [it, d] of [...due(start, pay, ['fixed', 'saving']), ...due(start, pay, ['income'], 'in'), ...ownMoves(start, pay)]) dueBy.set(d, (dueBy.get(d) || 0) + it.amount_cents);
+    for (const [it, d] of [...due(start, pay, ['fixed', 'saving']), ...due(start, pay, ['income'], 'in').filter(([it]) => !isExtraIncome(it)), ...ownMoves(start, pay)]) dueBy.set(d, (dueBy.get(d) || 0) + it.amount_cents);
     if (free) {
       // the same items as Nog te besteden (services/outlook.py checking_warning)
       dueBy.set(start, (dueBy.get(start) || 0) - free.fixed_overdue_cents);
@@ -2303,8 +2308,8 @@ const ROUTES = [
     const inc = incomeAvg();
     return ok({ income_cents: inc ? inc.income_cents : null, repaid_cents: inc ? inc.repaid_cents : 0,
       share_of_income: inc && inc.income_cents > 0 && monthly_out_cents - inc.repaid_cents > 0 ? Math.round(((monthly_out_cents - inc.repaid_cents) / inc.income_cents) * 1000) / 1000 : null,   // without aflossing (services/health.py fixed_share)
-      monthly_out_cents, monthly_in_cents: active.filter((i) => i.direction === 'in' && catById(i.category_id)?.grp === 'income').reduce((s, i) => s + i.per_month_cents, 0), yearly_out_cents: monthly_out_cents * 12, subscriptions,
-      items: items.map((i) => (i.direction === 'out' && allSplits().has(i.merchant_key) ? { ...i, repaid_per_month_cents: Math.round(Math.abs(i.per_month_cents) * allSplits().get(i.merchant_key)) } : i)).concat(manual) });
+      monthly_out_cents, monthly_in_cents: active.filter((i) => i.direction === 'in' && !i.own_account && !isExtraIncome(i) && catById(i.category_id)?.grp === 'income').reduce((s, i) => s + i.per_month_cents, 0), yearly_out_cents: monthly_out_cents * 12, subscriptions,
+      items: items.map((i) => (isExtraIncome(i) ? { ...i, extra_income: true } : i)).map((i) => (i.direction === 'out' && allSplits().has(i.merchant_key) ? { ...i, repaid_per_month_cents: Math.round(Math.abs(i.per_month_cents) * allSplits().get(i.merchant_key)) } : i)).concat(manual) });
   }],
   ['POST', /^\/recurring\/pins\/preview$/, ({ body }) => {
     const t = db.transactions.find((x) => x.id === Number(body.transaction_id)); if (!t || !t.merchant_key) return fail(422, 'not_recurring', 'Deze betaling kan geen abonnement zijn.');

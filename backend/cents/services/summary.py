@@ -87,7 +87,8 @@ def build_overview(conn: sqlite3.Connection, lg: Ledger, p: Period) -> dict:
     upcoming = upcoming_items(lg, items, p)
     fixed_up = [(i, d) for i, d in upcoming if i["direction"] == "out" and group(i) == FIXED]
     saving_up = [(i, d) for i, d in upcoming if i["direction"] == "out" and group(i) == SAVING]
-    income_up = [(i, d) for i, d in upcoming if i["direction"] == "in"
+    # extra inkomen (vakantiegeld, bonus) only counts once it has landed
+    income_up = [(i, d) for i, d in upcoming if i["direction"] == "in" and not recurring.is_extra_income(lg, i)
                  and (group(i) == INCOME or lg.categories.get(i["category_id"] or -1, {}).get("key") == "unsorted")]
     # an expected payment whose date has passed without showing up is "achterstallig?", not
     # still to come

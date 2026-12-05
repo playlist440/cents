@@ -28,6 +28,10 @@ FREQUENCIES: dict[str, tuple[int, int, float, int]] = {
     "half-year": (165, 200, 1 / 6, 182),
     "yearly": (340, 390, 1 / 12, 365),
 }
+# only income at these frequencies can be the salary (the payday); pay from work at a slower
+# rhythm (vakantiegeld, a thirteenth month, a bonus) is extra inkomen (is_extra_income): not
+# counted before it lands, not in the monthly vast inkomen
+REGULAR_FREQUENCIES = ("weekly", "2-weekly", "4-weekly", "monthly")
 SUBSCRIPTION_FREQUENCIES = ("monthly", "quarterly", "half-year", "yearly")
 SERVICE_FREQUENCIES = ("2-weekly", "4-weekly")    # daily bakjes, not by card (cleaner, window cleaner)
 PER_YEAR = {"weekly": 52, "2-weekly": 26, "4-weekly": 13, "monthly": 12, "quarterly": 4,
@@ -585,14 +589,24 @@ def group_of(lg: ledger_mod.Ledger, item: dict) -> str | None:
     return "daily" if cat.get("key") == "unsorted" else cat.get("grp")
 
 
+def is_extra_income(lg: ledger_mod.Ledger, item: dict) -> bool:
+    """Pay from work that does not come every month (vakantiegeld, dertiende maand, bonus): in
+    the Salaris bakje at a quarterly, half-yearly or yearly rhythm. Kinderbijslag per kwartaal
+    (Toeslagen) is not: that is fixed income that just comes less often."""
+    return (item["direction"] == "in" and not item.get("own_account") and not item.get("manual")
+            and item["frequency"] not in REGULAR_FREQUENCIES
+            and lg.categories.get(item["category_id"] or -1, {}).get("key") == "salaris")
+
+
 def recurring_json(conn: sqlite3.Connection) -> dict:
     lg = ledger_mod.get(conn)
-    all_items = items(conn)
+    all_items = [{**i, "extra_income": True} if is_extra_income(lg, i) else i for i in items(conn)]
     live = [i for i in all_items if i["status"] != "ended"]
     monthly_out = -sum(i["per_month_cents"] for i in live
                        if i["direction"] == "out" and not i.get("own_account") and group_of(lg, i) == "fixed")
     monthly_in = sum(i["per_month_cents"] for i in live
-                     if i["direction"] == "in" and not i.get("own_account") and group_of(lg, i) == "income")
+                     if i["direction"] == "in" and not i.get("own_account") and not is_extra_income(lg, i)
+                     and group_of(lg, i) == "income")
     subs = [i for i in live if i["direction"] == "out"
             and lg.categories.get(i["category_id"] or -1, {}).get("key") in SUBSCRIPTION_BAKJES]
     from . import health                    # local import: health reads networth

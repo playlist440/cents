@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0 — 2026-12-05
+
+- Extra inkomen: vakantiegeld, een dertiende maand of een bonus (in het bakje Salaris, per kwartaal, half jaar of jaar) staat op Vaste lasten onder een eigen kopje en telt niet meer mee in het vaste inkomen per maand.
+- De betaaldag komt alleen nog van inkomen dat elke maand (of elke 2 of 4 weken) binnenkomt. Was vakantiegeld groter dan het salaris, dan rekende Nog te besteden tot eind mei en gaf het een groot tekort.
+- Nog te besteden en de verwachting voor de maand tellen extra inkomen pas mee als het binnen is. Kinderbijslag per kwartaal blijft gewoon vast inkomen.
+
 ## 1.3.3 — 2026-11-19
 
 - Koersen: vindt Yahoo een aandeel niet op ISIN (vaak bij Amerikaanse aandelen), dan zoekt Cents ook op ticker en op naam.

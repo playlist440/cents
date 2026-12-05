@@ -448,3 +448,48 @@ def test_irregular_part_of_daily(client, book):
     book.commit()
     o = client.get("/api/overview?period=2026-02").json()
     assert o["irregular_cents"] == 80000 and o["daily_cents"] == 60000 + 80000
+
+
+def test_holiday_pay_is_never_the_payday(client, book):
+    """Half-yearly vakantiegeld bigger than the salary: extra inkomen, not the salary. The
+    payday stays the monthly salary and the extra is not counted before it lands."""
+    chk, _ = household(book)
+    for d in ("2024-05-29", "2024-11-28", "2025-05-29", "2025-11-27"):
+        book.tx(chk, d, 450000, "salaris", "Vakantiegeld BV")
+    book.commit()
+    f = overview(client)["free"]
+    assert f["payday"] == "2026-03-25" and f["payday_source"] == "salary"
+    assert f["income_until_payday_cents"] == 0
+    rec = client.get("/api/recurring").json()
+    extra = [i for i in rec["items"] if i.get("extra_income")]
+    assert [i["name"] for i in extra] == ["Vakantiegeld BV"]
+    assert extra[0]["frequency"] == "half-year"
+    assert rec["monthly_in_cents"] == 300000                # the salary only
+
+
+def test_extra_income_due_before_payday_is_not_counted(client, book, today):
+    """Vakantiegeld expected a few days before the salary: Nog te besteden waits for it."""
+    today("2026-03-15")
+    chk, _ = household(book)
+    for d in ("2024-03-20", "2024-09-19", "2025-03-20", "2025-09-18"):
+        book.tx(chk, d, 450000, "salaris", "Vakantiegeld BV")
+    book.commit()
+    f = overview(client)["free"]
+    assert f["payday"] == "2026-03-25"
+    assert f["income_until_payday_cents"] == 0
+
+
+def test_quarterly_child_benefit_stays_fixed_income(client, book, today):
+    """Kinderbijslag per kwartaal is vast inkomen that comes less often, not extra inkomen: it
+    counts before payday when due, but is never the payday itself."""
+    today("2026-03-15")
+    chk, _ = household(book)
+    for d in ("2025-03-20", "2025-06-19", "2025-09-18", "2025-12-18"):
+        book.tx(chk, d, 40000, "toeslagen", "SVB")
+    book.commit()
+    f = overview(client)["free"]
+    assert f["payday"] == "2026-03-25"
+    assert f["income_until_payday_cents"] == 40000
+    rec = client.get("/api/recurring").json()
+    svb = next(i for i in rec["items"] if i["name"] == "SVB")
+    assert svb["frequency"] == "quarterly" and not svb.get("extra_income")

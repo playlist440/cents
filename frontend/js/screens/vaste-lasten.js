@@ -46,6 +46,7 @@ const SECTIONS = [
   { id: 'daily', title: 'Ook regelmatig, buiten de vaste lasten' },
   { id: 'saving', title: 'Sparen en potjes' },
   { id: 'income', title: 'Vast inkomen' },
+  { id: 'extra', title: 'Extra inkomen (vakantiegeld, bonus: telt pas mee als het binnen is)' },
   { id: 'manual', title: 'Met de hand toegevoegd (telt niet mee in de bedragen)' },
 ];
 function sectionOf(it) {
@@ -53,7 +54,7 @@ function sectionOf(it) {
   const g = categoryById(it.category_id)?.grp;
   // to or from your own account (savings, potjes, terugstorten): never income or a fixed cost
   if (it.own_account || g === 'saving') return 'saving';
-  if (it.direction === 'in') return 'income';
+  if (it.direction === 'in') return it.extra_income ? 'extra' : 'income';
   if (g === 'fixed') return 'fixed';
   return 'daily';
 }
@@ -195,7 +196,7 @@ function VLTable({ items, selKey, onSelect }) {
         const act = s.rows.filter(live);
         const pm = act.reduce((t, i) => t + Math.abs(i.per_month_cents), 0);
         const py = act.reduce((t, i) => t + perYear(i), 0);
-        const inc = s.id === 'income';
+        const inc = s.id === 'income' || s.id === 'extra';
         return html`<div class="vl2-section" role="rowgroup" key=${s.id} aria-label=${s.title}>
           <div class="vl2-sec-h" role="row">
             <span class="vl2-sec-title" role="rowheader">${s.title}<span class="vl2-sec-n num">${act.length}</span></span>
@@ -238,7 +239,7 @@ function Sections({ items, onPick }) {
     const rows = t.rows(items.filter((i) => sectionOf(i) === s.id)).sort((a, b) => live(b) - live(a));
     if (!rows.length) return null;
     const act = rows.filter(live);
-    const inc = s.id === 'income';
+    const inc = s.id === 'income' || s.id === 'extra';
     return html`<section class="vl-group" key=${s.id} aria-label=${s.title}>
       <h2 class="vl-group-h">
         <span class="vl-group-name">${s.title}</span>
