@@ -32,7 +32,8 @@ INCLUDE_SETTING = "mortgage_include_home"
 
 
 def parts(conn: sqlite3.Connection) -> list[dict]:
-    return db.rows(conn, "SELECT id, name, sort FROM mortgage_parts ORDER BY sort, id")
+    return db.rows(conn, "SELECT id, name, sort, kind, rate, fixed_until, start_date, end_date, amount_cents "
+                         "FROM mortgage_parts ORDER BY sort, id")
 
 
 def statements(conn: sqlite3.Connection) -> dict[int, dict[int, dict]]:
@@ -142,7 +143,7 @@ class Estimator:
         self.st = statements(conn)
         self.weights = _weights(conn, self.parts, self.st)
         self.events = _repaid_events(lg, linked_merchant(conn)[0])
-        self.homes = db.rows(conn, "SELECT id, date, value_cents FROM home_values ORDER BY date, id")
+        self.homes = db.rows(conn, "SELECT id, date, value_cents, kind FROM home_values ORDER BY date, id")
 
     def _repaid_between(self, after: str, upto: str) -> int:
         return sum(v for d, v in self.events if after < d <= upto)
@@ -185,6 +186,9 @@ class Estimator:
 def part_original(conn: sqlite3.Connection, part_id: int) -> int | None:
     """The amount borrowed for one part: the start of its first entered year (hoofdsom for a
     loan that began that year, else restant op 1 januari = end + repaid)."""
+    entered = db.value(conn, "SELECT amount_cents FROM mortgage_parts WHERE id = ?", (part_id,))
+    if entered:
+        return entered          # the hoofdsom from the details of the part wins
     first = db.row(conn, "SELECT * FROM mortgage_years WHERE part_id = ? ORDER BY year LIMIT 1", (part_id,))
     if not first:
         return None
@@ -230,7 +234,9 @@ def summary(conn: sqlite3.Connection, lg) -> dict:
     last_complete = lg.today.year - 1
     return {
         "exists": bool(plist),
-        "parts": [{"id": p["id"], "name": p["name"],
+        "parts": [{"id": p["id"], "name": p["name"], "kind": p["kind"], "rate": p["rate"],
+                   "fixed_until": p["fixed_until"], "start_date": p["start_date"], "end_date": p["end_date"],
+                   "amount_cents": p["amount_cents"],
                    "debt_cents": est.part_debt(p["id"], today),
                    "original_cents": part_original(conn, p["id"]),
                    "years": [{"year": y, "debt_end_cents": per[p["id"]]["debt_end_cents"],

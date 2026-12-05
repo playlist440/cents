@@ -463,13 +463,20 @@ export function generate({ today = todayISO(), empty = false } = {}) {
   // Fictitious mortgage (SPEC §7.2): two parts, the statement of last year (the only one a
   // household has before spring), one WOZ value. The monthly payment to Florius is the linked direct debit.
   const y = Number(today.slice(0, 4));
-  db.mortgage_parts = [{ id: 1, name: 'Deel 1 – annuïtair', sort: 0 }, { id: 2, name: 'Deel 2 – aflossingsvrij', sort: 1 }];
+  db.mortgage_parts = [
+    { id: 1, name: 'Deel 1 – annuïtair', sort: 0, kind: 'annuity', rate: 1.76, fixed_until: '2029-06-01', start_date: '2019-06-01', end_date: '2049-06-01', amount_cents: 27000000 },
+    { id: 2, name: 'Deel 2 – aflossingsvrij', sort: 1, kind: 'interest_only', rate: 2.15, fixed_until: '2034-06-01', start_date: '2019-06-01', end_date: '2049-06-01', amount_cents: 6000000 },
+  ];
   db.mortgage_years = [
     { part_id: 1, year: y - 1, debt_end_cents: 23814600, interest_cents: 602000, repaid_cents: 541000 },
     { part_id: 2, year: y - 1, debt_end_cents: 6000000, interest_cents: 234000, repaid_cents: 0 },
   ];
-  db.home_values = [{ id: 1, date: `${y}-01-01`, value_cents: 43100000 }];
-  db.seq.home = 1;
+  // koopsom 2019 and the WOZ per peildatum since (the WOZ of a year is on the aanslag of the next)
+  db.home_values = [
+    { id: 1, date: '2019-05-15', value_cents: 34500000, kind: 'koop' },
+    ...[33200000, 35900000, 40100000, 41500000, 40600000, 43100000].map((v, i) => ({ id: i + 2, date: `${y - 6 + i}-01-01`, value_cents: v, kind: 'woz' })),
+  ];
+  db.seq.home = 7;
   db.seq.part = 2;
   return db;
 }

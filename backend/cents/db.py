@@ -401,9 +401,23 @@ UPDATE goals SET kind = CASE
     ELSE 'goal' END;
 """
 
+# v16: mortgage details per part for the projection (services/mortgage_plan.py): repayment form
+# (annuity, linear, interest_only), the current nominal rate in percent, the end of the fixed-rate
+# period, start and end date and the amount borrowed. A home value gets a kind: woz (date =
+# peildatum), taxatie, koop (purchase price) or NULL (unknown, older entries).
+SCHEMA_V16 = """
+ALTER TABLE mortgage_parts ADD COLUMN kind TEXT NOT NULL DEFAULT 'annuity';
+ALTER TABLE mortgage_parts ADD COLUMN rate REAL;
+ALTER TABLE mortgage_parts ADD COLUMN fixed_until TEXT;
+ALTER TABLE mortgage_parts ADD COLUMN start_date TEXT;
+ALTER TABLE mortgage_parts ADD COLUMN end_date TEXT;
+ALTER TABLE mortgage_parts ADD COLUMN amount_cents INTEGER;
+ALTER TABLE home_values ADD COLUMN kind TEXT;
+"""
+
 MIGRATIONS: list[str] = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8,
                          SCHEMA_V9, SCHEMA_V10, SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14,
-                         SCHEMA_V15]
+                         SCHEMA_V15, SCHEMA_V16]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 DEFAULT_SETTINGS: dict[str, Any] = {"month_start_day": 1, "household_name": ""}

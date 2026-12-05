@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.10.0 — 2026-12-05
+
+Woning en hypotheek, veel uitgebreider
+- Per leningdeel vul je vorm (annuïtair, lineair, aflossingsvrij), rente, rentevast tot, ingangsdatum, einddatum en hoofdsom in. Daarmee rekent Cents je hypotheek vooruit tot de einddatum.
+- Nu: woningwaarde, schuld, overwaarde, afgelost, gemiddelde rente en wanneer je schuldvrij bent (of welke restschuld er overblijft).
+- Schuld tegenover woningwaarde: je percentage met de risicoklassen 60–100%, hoeveel extra aflossen je nodig hebt voor de volgende klasse en wanneer je er vanzelf komt.
+- Per maand: bruto maandlast als rente en aflossing, de renteaftrek min het eigenwoningforfait, de netto maandlast en een check tegen de afschrijving van je bank.
+- Per jaar: schuld en betalingen (rente en aflossing) van je jaaropgaven en de verwachting tot het eind.
+- Renteherziening: wat je maandlast doet als een rentevaste periode afloopt, met een rente die je zelf kiest.
+- Extra aflossen: kies een leningdeel en bedrag en zie hoeveel lager je maandlast wordt, hoeveel rente je bespaart (ook na belasting), het netto rendement en je boetevrije ruimte per jaar.
+- WOZ en woningwaarde: WOZ per jaar (met peildatum), taxatie of koopsom, met de stijging per jaar en sinds aankoop. Cents haalt WOZ-waarden niet automatisch op (dat staat de Wet WOZ niet toe), maar linkt naar het WOZ-waardeloket.
+- Aannames (rente na herziening, aftrektarief, boetevrij %) zijn aan te passen. Uitleg staat onder (i).
+
 ## 1.9.0 — 2026-12-05
 
 Een fonds openen, zoals in een beleggingsapp

@@ -8,10 +8,10 @@ from fastapi import APIRouter, Depends
 
 from .. import db
 from ..errors import ApiError, not_found
-from ..schemas import (HomeValueBody, MortgageCreate, MortgagePartName, MortgagePatch,
+from ..schemas import (HomeValueBody, MortgageCreate, MortgagePartPatch, MortgagePatch,
                        MortgageYearBody, iso_date)
 from ..services import ledger as ledger_mod
-from ..services import mortgage, periods
+from ..services import mortgage, mortgage_plan, periods
 from .deps import get_conn
 
 router = APIRouter()
@@ -53,22 +53,56 @@ def patch_mortgage(body: MortgagePatch, conn: sqlite3.Connection = Depends(get_c
             conn.execute("DELETE FROM settings WHERE key = ?", (mortgage.MERCHANT_SETTING,))
         else:
             db.set_setting(conn, mortgage.MERCHANT_SETTING, key)
+    for field, key in (("scenario_rate", mortgage_plan.SCENARIO_SETTING), ("tax_rate", mortgage_plan.TAX_SETTING),
+                       ("free_repay_pct", mortgage_plan.FREE_SETTING)):
+        if field in sent:
+            value = getattr(body, field)
+            if value is None:
+                conn.execute("DELETE FROM settings WHERE key = ?", (key,))
+            else:
+                db.set_setting(conn, key, value)
     return _out(conn)
+
+
+@router.get("/mortgage/plan")
+def get_plan(extra_cents: int | None = None, extra_part: int | None = None,
+             conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    if extra_cents is not None and not 0 <= extra_cents <= 10 ** 12:
+        raise ApiError(422, "invalid", "Dit bedrag klopt niet.")
+    return mortgage_plan.plan(conn, ledger_mod.get(conn), extra_cents, extra_part)
 
 
 @router.delete("/mortgage")
 def delete_mortgage(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
     for table in ("mortgage_years", "mortgage_parts", "home_values"):
         conn.execute(f"DELETE FROM {table}")
-    conn.execute("DELETE FROM settings WHERE key IN (?, ?)",
-                 (mortgage.MERCHANT_SETTING, mortgage.INCLUDE_SETTING))
+    conn.execute("DELETE FROM settings WHERE key IN (?, ?, ?, ?, ?)",
+                 (mortgage.MERCHANT_SETTING, mortgage.INCLUDE_SETTING, mortgage_plan.SCENARIO_SETTING,
+                  mortgage_plan.TAX_SETTING, mortgage_plan.FREE_SETTING))
     return {"ok": True}
 
 
 @router.patch("/mortgage/parts/{part_id}")
-def rename_part(part_id: int, body: MortgagePartName, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
-    if not db.update(conn, "mortgage_parts", part_id, {"name": body.name.strip()}):
+def patch_part(part_id: int, body: MortgagePartPatch, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    if not db.value(conn, "SELECT 1 FROM mortgage_parts WHERE id = ?", (part_id,)):
         raise not_found("Dit leningdeel bestaat niet (meer).")
+    sent = body.model_fields_set
+    changes: dict = {}
+    if "name" in sent and body.name is not None:
+        changes["name"] = body.name.strip()
+    if "kind" in sent and body.kind is not None:
+        changes["kind"] = body.kind
+    for k in ("rate", "amount_cents"):
+        if k in sent:
+            changes[k] = getattr(body, k)
+    for k, label in (("fixed_until", "rentevast tot"), ("start_date", "ingangsdatum"), ("end_date", "einddatum")):
+        if k in sent:
+            changes[k] = iso_date(getattr(body, k), label) if getattr(body, k) else None
+    row = {**db.row(conn, "SELECT start_date, end_date FROM mortgage_parts WHERE id = ?", (part_id,)), **changes}
+    if row.get("start_date") and row.get("end_date") and row["end_date"] <= row["start_date"]:
+        raise ApiError(422, "invalid", "De einddatum moet na de ingangsdatum liggen.")
+    if changes:
+        db.update(conn, "mortgage_parts", part_id, changes)
     return _out(conn)
 
 
@@ -102,7 +136,7 @@ def delete_year(year: int, conn: sqlite3.Connection = Depends(get_conn)) -> dict
 
 @router.post("/mortgage/home-values")
 def add_home_value(body: HomeValueBody, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
-    db.insert(conn, "home_values", {"date": iso_date(body.date), "value_cents": body.value_cents})
+    db.insert(conn, "home_values", {"date": iso_date(body.date), "value_cents": body.value_cents, "kind": body.kind})
     return _out(conn)
 
 

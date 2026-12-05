@@ -33,6 +33,7 @@ import { colorVar } from '../colors.js';
 import { Icon } from '../icons.js';
 import { PossessionSheet } from './_costs.js';
 import { Iban } from '../components/Iban.js';
+import { MortgagePartSheet, KIND_LABEL, ratePct, HOME_KIND, WOZ_LOKET } from './woning.js';
 
 export const TYPES = [
   { type: 'checking', label: 'Betaalrekening', group: 'Betaalrekeningen', icon: 'wallet', color: 'blue' },
@@ -567,8 +568,9 @@ function MortgageDetail({ m, onChange, close }) {
     </div>`}
     <${List} header=${m.latest_year ? `Hypotheek · jaaropgave ${m.latest_year}` : 'Hypotheek'}>
       ${m.parts.map((p) => html`<${ListRow} key=${p.id} title=${p.name}
-        subtitle=${p.original_cents ? `geleend ${euros(p.original_cents)}` : null}
-        value=${html`<span class="num">${p.debt_cents == null ? '—' : money(-p.debt_cents, { negative: true })}</span>`} />`)}
+        subtitle=${[p.rate != null && `${KIND_LABEL[p.kind] || ''} ${ratePct(p.rate)}`, p.end_date && `tot ${p.end_date.slice(0, 4)}`, p.original_cents && `geleend ${euros(p.original_cents)}`].filter(Boolean).join(' · ') || 'Rente en looptijd invullen'}
+        value=${html`<span class="num">${p.debt_cents == null ? '—' : money(-p.debt_cents, { negative: true })}</span>`}
+        chevron onClick=${() => openSheet(MortgagePartSheet, { part: p })} />`)}
       ${m.repaid_this_year_cents > 0 && html`<${ListRow} title="Afgelost sinds jaaropgave" value=${html`<span class="num">${money(m.repaid_this_year_cents)}</span>`} />`}
       ${m.parts.length > 1 && m.debt_cents != null && html`<${ListRow} title=${html`<strong>Totaal</strong>`}
         subtitle=${m.original_cents ? `geleend ${euros(m.original_cents)}` : null}
@@ -666,13 +668,17 @@ function YearForm({ m, onChange }) {
 
 function HomeValue({ m, onChange }) {
   const [cents, setCents] = useState(null);
-  const [date, setDate] = useState(todayISO());
+  const [kind, setKind] = useState('woz');
+  // WOZ: peildatum 1 januari van het jaar ervoor (de aanslag van dit jaar)
+  const wozDate = () => `${Number(todayISO().slice(0, 4)) - 1}-01-01`;
+  const [date, setDate] = useState(wozDate());
+  const pickKind = (k) => { setKind(k); setDate(k === 'woz' ? wozDate() : todayISO()); };
   const [busy, setBusy] = useState(false);
   const add = async () => {
     if (!(cents > 0) || busy) return;
     setBusy(true);
     try {
-      await api.addHomeValue({ date: date || todayISO(), value_cents: cents });
+      await api.addHomeValue({ date: date || todayISO(), value_cents: cents, kind });
       setCents(null);
       onChange();
       toast({ text: `Woningwaarde ${money(cents)} bewaard` });
@@ -686,12 +692,17 @@ function HomeValue({ m, onChange }) {
     onSelect: () => api.deleteHomeValue(v.id).then(onChange, apiFail) }]);
   return html`
     <${List} header=${last ? html`Woningwaarde · <span class="num">${euros(last.value_cents)}</span> sinds ${shortDate(last.date)}` : 'Woningwaarde'}>
-      <${AmountField} label="WOZ-waarde" cents=${cents} onChange=${setCents} />
-      <${DateField} label="Peildatum" value=${date} onChange=${setDate} max=${todayISO()} />
+      <li class="field-row"><span class="field-label">Soort</span>
+        <${Segmented} value=${kind} onChange=${pickKind} size="small" label="Soort waarde"
+          options=${[['woz', 'WOZ'], ['taxatie', 'Taxatie'], ['koop', 'Koopsom']]} /></li>
+      <${AmountField} label=${kind === 'woz' ? 'WOZ-waarde' : kind === 'koop' ? 'Koopsom' : 'Taxatiewaarde'} cents=${cents} onChange=${setCents} />
+      <${DateField} label=${kind === 'woz' ? 'Peildatum' : 'Datum'} value=${date} onChange=${setDate} max=${todayISO()} />
+      ${kind === 'woz' && html`<li class="field-row"><a class="section-link" href=${WOZ_LOKET} target="_blank" rel="noopener noreferrer">WOZ per jaar opzoeken op het WOZ-waardeloket</a></li>`}
       <li class="field-row vm-add-row"><${Button} variant="tinted" size="medium" block onClick=${add} disabled=${!(cents > 0)} loading=${busy}>Bewaar waarde</${Button}></li>
     </${List}>
     ${m.home_values.length > 1 && html`<${List} header="Eerdere waarden">
-      ${[...m.home_values].reverse().map((v) => html`<${ListRow} key=${v.id} title=${longDate(v.date)} value=${html`<span class="num">${money(v.value_cents)}</span>`}
+      ${[...m.home_values].reverse().map((v) => html`<${ListRow} key=${v.id} title=${v.kind === 'woz' ? `WOZ ${v.date.slice(0, 4)}` : longDate(v.date)}
+        subtitle=${v.kind && v.kind !== 'woz' ? HOME_KIND[v.kind] : v.kind === 'woz' ? `peildatum ${longDate(v.date)}` : null} value=${html`<span class="num">${money(v.value_cents)}</span>`}
         onClick=${(e) => remove(e, v)} label=${`${longDate(v.date)}, ${money(v.value_cents)}. Opties`} />`)}
     </${List}>`}`;
 }

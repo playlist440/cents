@@ -7,9 +7,10 @@
 // Mock password: demo1234. Latency: ?latency=ms (default 90–220 ms random).
 
 import { generate } from './data.js';
+import { mortgagePlan } from './mortgage-plan.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.9.0-mock';
+const VERSION = '1.10.0-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -1861,17 +1862,14 @@ function homeOut() {
   if (!db.mortgage_parts.length && !db.home_values.length) return null;
   const home = homeAt(db.today);
   const debt = debtAt(db.today);
-  let original = 0;
-  for (const p of db.mortgage_parts) {
-    const first = db.mortgage_years.filter((e) => e.part_id === p.id).sort((a, b) => a.year - b.year)[0];
-    if (first) original += first.principal_cents != null ? first.principal_cents : first.debt_end_cents + (first.repaid_cents || 0);
-  }
-  original = original || null;
+  const original = db.mortgage_parts.reduce((t, p) => t + (partOriginal(p.id) || 0), 0) || null;
   return { home_cents: home, debt_cents: debt, equity_cents: home == null ? null : home - (debt || 0),
     original_cents: original, repaid_pct: original && debt != null ? Math.max(0, original - debt) / original : null,
     included: db.settings.mortgage_include_home !== false && home != null };
 }
 function partOriginal(id) {
+  const entered = db.mortgage_parts.find((p) => p.id === id)?.amount_cents;
+  if (entered) return entered;
   const first = db.mortgage_years.filter((e) => e.part_id === id).sort((a, b) => a.year - b.year)[0];
   return first ? (first.principal_cents != null ? first.principal_cents : first.debt_end_cents + (first.repaid_cents || 0)) : null;
 }
@@ -1886,7 +1884,8 @@ function mortgageOut() {
   const share = mortgageShare();
   return {
     exists: db.mortgage_parts.length > 0,
-    parts: db.mortgage_parts.map((p) => ({ id: p.id, name: p.name, debt_cents: partDebt(p.id, db.today), original_cents: partOriginal(p.id),
+    parts: db.mortgage_parts.map((p) => ({ id: p.id, name: p.name, kind: p.kind || 'annuity', rate: p.rate ?? null, fixed_until: p.fixed_until || null,
+      start_date: p.start_date || null, end_date: p.end_date || null, amount_cents: p.amount_cents ?? null, debt_cents: partDebt(p.id, db.today), original_cents: partOriginal(p.id),
       years: db.mortgage_years.filter((e) => e.part_id === p.id).sort((a, b) => b.year - a.year).map(({ part_id, ...e }) => e) })),
     years, latest_year: mortgageLatestYear(), form_year: year - 1,
     missing_year: db.mortgage_parts.length && !years.includes(year - 1) ? year - 1 : null,
@@ -2782,6 +2781,11 @@ const ROUTES = [
   }],
   ['PATCH', /^\/mortgage$/, ({ body }) => {
     if (body.include_in_networth != null) db.settings.mortgage_include_home = !!body.include_in_networth;
+    for (const k of ['scenario_rate', 'tax_rate', 'free_repay_pct']) {
+      if (!(k in body)) continue;
+      const key = `mortgage_${k}`;
+      if (body[k] == null) delete db.settings[key]; else db.settings[key] = Number(body[k]);
+    }
     if ('merchant_key' in body) {
       if (body.merchant_key === null) delete db.settings.mortgage_merchant_key;
       else {
@@ -2793,10 +2797,25 @@ const ROUTES = [
   }],
   ['DELETE', /^\/mortgage$/, () => {
     db.mortgage_parts = []; db.mortgage_years = []; db.home_values = [];
-    delete db.settings.mortgage_merchant_key; delete db.settings.mortgage_include_home;
+    for (const k of ['merchant_key', 'include_home', 'scenario_rate', 'tax_rate', 'free_repay_pct']) delete db.settings[`mortgage_${k}`];
     return ok({ ok: true });
   }],
-  ['PATCH', /^\/mortgage\/parts\/(\d+)$/, ({ params: [id], body }) => { need(db.mortgage_parts.find((p) => p.id === id)).name = String(body.name || '').trim(); return ok(mortgageOut()); }],
+  ['PATCH', /^\/mortgage\/parts\/(\d+)$/, ({ params: [id], body }) => {
+    const p = need(db.mortgage_parts.find((x) => x.id === id), 'Dit leningdeel bestaat niet (meer).');
+    const next = { ...p };
+    if (body.name) next.name = String(body.name).trim();
+    if (body.kind) next.kind = body.kind;
+    for (const k of ['rate', 'amount_cents', 'fixed_until', 'start_date', 'end_date']) if (k in body) next[k] = body[k] ?? null;
+    if (next.rate != null && !(next.rate >= 0 && next.rate <= 20)) fail(422, 'invalid', 'Deze rente klopt niet.');
+    if (next.start_date && next.end_date && next.end_date <= next.start_date) fail(422, 'invalid', 'De einddatum moet na de ingangsdatum liggen.');
+    Object.assign(p, next);
+    return ok(mortgageOut());
+  }],
+  ['GET', /^\/mortgage\/plan$/, ({ query }) => ok(mortgagePlan({
+    today: db.today, parts: db.mortgage_parts, statements: db.mortgage_years, homes: db.home_values,
+    partDebt, homeAt, original: partOriginal, settings: db.settings,
+    paidCents: (() => { const k = mortgageLinked().key; const t = k && db.transactions.filter((x) => x.merchant_key === k && x.amount_cents < 0).sort((a, b) => (a.date < b.date ? 1 : -1))[0]; return t ? -t.amount_cents : null; })(),
+  }, { cents: query.extra_cents != null ? Number(query.extra_cents) : null, part: query.extra_part != null ? Number(query.extra_part) : null }))],
   ['PUT', /^\/mortgage\/years\/(\d+)$/, ({ params: [year], body }) => {
     if (year >= Number(db.today.slice(0, 4))) fail(422, 'year_not_finished', `De jaaropgave over ${year} komt pas na afloop van dat jaar.`);
     const ids = (body.parts || []).map((x) => x.part_id);
@@ -2806,7 +2825,7 @@ const ROUTES = [
     return ok(mortgageOut());
   }],
   ['DELETE', /^\/mortgage\/years\/(\d+)$/, ({ params: [year] }) => { db.mortgage_years = db.mortgage_years.filter((e) => e.year !== year); return ok(mortgageOut()); }],
-  ['POST', /^\/mortgage\/home-values$/, ({ body }) => { db.seq.home = (db.seq.home || 0) + 1; db.home_values.push({ id: db.seq.home, date: body.date, value_cents: body.value_cents }); return ok(mortgageOut()); }],
+  ['POST', /^\/mortgage\/home-values$/, ({ body }) => { db.seq.home = (db.seq.home || 0) + 1; db.home_values.push({ id: db.seq.home, date: body.date, value_cents: body.value_cents, kind: body.kind ?? null }); return ok(mortgageOut()); }],
   ['DELETE', /^\/mortgage\/home-values\/(\d+)$/, ({ params: [id] }) => { db.home_values = db.home_values.filter((h) => h.id !== id); return ok(mortgageOut()); }],
   ['GET', /^\/accounts\/(\d+)\/holdings$/, ({ params: [id] }) => {
     const a = need(db.accounts.find((x) => x.id === id));

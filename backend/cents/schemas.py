@@ -237,6 +237,21 @@ class MortgageCreate(BaseModel):
 class MortgagePatch(BaseModel):
     include_in_networth: bool | None = None
     merchant_key: str | None = None             # null = automatic, "" = no link
+    # assumptions for the projection (null = the default of services/mortgage_plan.py)
+    scenario_rate: Annotated[float, Field(ge=0, le=20)] | None = None    # rate after a renteherziening
+    tax_rate: Annotated[float, Field(ge=0, le=60)] | None = None         # aftrektarief in percent
+    free_repay_pct: Annotated[float, Field(ge=0, le=100)] | None = None  # boetevrij extra aflossen per jaar
+
+
+class MortgagePartPatch(BaseModel):
+    """Every field optional: only what is sent changes (null clears a detail)."""
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    kind: Literal["annuity", "linear", "interest_only"] | None = None
+    rate: Annotated[float, Field(ge=0, le=20)] | None = None
+    fixed_until: str | None = None
+    start_date: str | None = None
+    end_date: str | None = None
+    amount_cents: Annotated[int, Field(gt=0, le=MONEY_LIMIT)] | None = None
 
 
 class MortgageYearPart(BaseModel):
@@ -255,6 +270,7 @@ class MortgageYearBody(BaseModel):
 class HomeValueBody(BaseModel):
     date: str
     value_cents: PositiveMoney
+    kind: Literal["woz", "taxatie", "koop"] | None = None
 
 
 class AssetCreate(BaseModel):

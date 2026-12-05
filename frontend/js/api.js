@@ -182,9 +182,11 @@ export const api = {
   updateMortgage: (changes) => patch('/mortgage', changes),
   deleteMortgage: () => del('/mortgage'),
   renameMortgagePart: (id, name) => patch(`/mortgage/parts/${id}`, { name }),
+  updateMortgagePart: (id, changes) => patch(`/mortgage/parts/${id}`, changes),
+  mortgagePlan: ({ cents, part } = {}) => get('/mortgage/plan', { extra_cents: cents ?? undefined, extra_part: part ?? undefined }),
   saveMortgageYear: (year, parts) => put(`/mortgage/years/${year}`, { parts }),
   deleteMortgageYear: (year) => del(`/mortgage/years/${year}`),
-  addHomeValue: ({ date, value_cents }) => post('/mortgage/home-values', { date, value_cents }),
+  addHomeValue: ({ date, value_cents, kind = null }) => post('/mortgage/home-values', { date, value_cents, kind }),
   deleteHomeValue: (id) => del(`/mortgage/home-values/${id}`),
 
   /* Pension, debt, other possessions (SPEC §7.3) */

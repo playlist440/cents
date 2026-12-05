@@ -21,7 +21,7 @@ import { Skeleton, EmptyState } from '../components/Feedback.js';
 import { LineChart } from '../charts/LineChart.js';
 import { useLayout } from '../hooks.js';
 import { colorVar } from '../colors.js';
-import { AccountSheet, AssetSheet, MortgageSheet, TYPES } from './vermogen.js';
+import { AccountSheet, AssetSheet, TYPES } from './vermogen.js';
 import { HoldingsPart, TradeRows, resultText, Allocation, PositionRow, FundTile, fundName } from './_holdings.js';
 
 const typeColor = (t) => (TYPES.find((x) => x.type === t) || TYPES[0]).color;
@@ -254,25 +254,6 @@ function FundStats({ data, nw }) {
   return html`<div class="vm-stats">
     ${stats.map(([k, v, t]) => html`<div class="vm-stat" key=${k}><div class="vm-stat-k">${k}</div><div class=${'vm-stat-v num' + (t || '')}>${v}</div></div>`)}
   </div>`;
-}
-
-/* ---------- Home ---------- */
-
-export function VermogenWoning() {
-  const nw = useQuery('networth', () => api.networth());
-  const home = nw.data?.home;
-  if (nw.data && !home) return html`<${NotFound} title="Woning" what="Woning" />`;
-  const edit = html`<${NavButton} text="Wijzig" onClick=${() => openSheet(MortgageSheet, {})} />`;
-  const repaid = home && home.original_cents != null && home.debt_cents != null ? Math.max(0, home.original_cents - home.debt_cents) : null;
-  return html`<${Screen} title="Woning" trailing=${edit} class="vm-detail">
-    <${HistoryCard} qkey="hist:home" load=${(r) => api.homeHistory(r)} color=${colorVar('green')}
-      label="Overwaarde" />
-    ${home && html`<${Section} title="Nu"><${List}>
-      ${home.home_cents != null && html`<${Row} title="Woning" value=${money(home.home_cents)} />`}
-      ${home.debt_cents != null && html`<${Row} title="Openstaande schuld" value=${money(-home.debt_cents, { negative: true })} />`}
-      ${repaid != null && html`<${Row} title="Afgelost" value=${money(repaid)} />`}
-    </${List}></${Section}>`}
-  </${Screen}>`;
 }
 
 /* ---------- Pension, debt, other, possession ---------- */

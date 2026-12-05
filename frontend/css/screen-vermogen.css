@@ -154,3 +154,17 @@
   .vm-hist-value { font-size: var(--fs-hero); }
 }
 .vm-detail-part { margin-top: 26px; }
+
+/* Woning (screens/woning.js): cards with one big figure, the LTV bar with band ticks */
+.wo-card { background: var(--bg-grouped-2, var(--surface)); border-radius: var(--r-list, 12px); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.wo-card + .list-group, .wo-card + .vm-stats, .list-group + .vm-stats { margin-top: 12px; }
+.wo-ltv-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.wo-big { font: 700 var(--fs-title2, 22px)/1.15 var(--font-rounded, var(--font)); }
+.wo-sub, .wo-foot { color: var(--label-2); font: 400 var(--fs-footnote)/1.35 var(--font); }
+.wo-note { font: 400 var(--fs-subhead, 15px)/1.4 var(--font); }
+.wo-ltv { position: relative; height: 10px; border-radius: 999px; background: var(--fill-3, rgba(127,127,127,.2)); margin: 4px 0 18px; }
+.wo-ltv-fill { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--tint); }
+.wo-ltv-tick { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--bg-grouped-2, var(--surface)); }
+.wo-ltv-tick i { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); font: 500 11px/1 var(--font); font-style: normal; color: var(--label-3, var(--label-2)); }
+.wo-ltv-tick.is-band i { color: var(--label); font-weight: 700; }
+.vm-woning .vm-stats + .vm-stats { margin-top: 12px; }

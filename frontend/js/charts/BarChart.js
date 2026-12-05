@@ -6,7 +6,8 @@
 //   html`<${BarChart} data=${[{ label: 'november 2026', short: 'nov', value: 41200 }, …]}
 //          average=${38000} selected=${i} onSelect=${setI} />`
 //   Stacked: data=${[{ label, short, values: [vast, dagelijks, gespaard] }]} series=${[{ name: 'Vast', color: 'var(--indigo)' }, …]}
-//   Per datum `partial: true` draws the bar lighter (an incomplete month; DECISIONS).
+//   Per datum `partial: true` draws the bar lighter (an incomplete month; DECISIONS); partialNote
+//   names it in the read-out (default "nog niet compleet", e.g. "verwachting" for a projection).
 //   readout: true (default on pointer devices) | false; readoutExtra(i) adds a line.
 
 import { html, useRef, useState } from '../vendor/preact-htm.js';
@@ -15,7 +16,7 @@ import { axisMoney, euros } from '../format.js';
 import { canHover } from '../hooks.js';
 import { drawIn, useFirstRender, SPRING } from '../anim.js';
 
-export function BarChart({ data, series, color = 'var(--tint)', height = 180, average = null, selected: selProp, onSelect, valueFormat = euros, label = 'Staafdiagram', highlight = null, line = null, readout, readoutExtra }) {
+export function BarChart({ data, series, color = 'var(--tint)', height = 180, average = null, selected: selProp, onSelect, valueFormat = euros, label = 'Staafdiagram', highlight = null, line = null, readout, readoutExtra, partialNote = 'nog niet compleet' }) {
   const [ref, w] = useWidth();
   const [selLocal, setSelLocal] = useState(null);
   const [hover, setHover] = useState(false);
@@ -104,7 +105,7 @@ export function BarChart({ data, series, color = 'var(--tint)', height = 180, av
         class=${'axis-label is-x' + (active === i ? ' is-active' : '')} text-anchor="middle">${d.short}</text>`)}
     </svg>
     ${ro && html`<${Readout} x=${sel * slot + slot / 2} width=${plotW} top=${-8}>
-      <div class="ro-title">${ro.label}${ro.partial ? html`<span class="ro-note"> · nog niet compleet</span>` : ''}</div>
+      <div class="ro-title">${ro.label}${ro.partial ? html`<span class="ro-note"> · ${partialNote}</span>` : ''}</div>
       ${stacked
         ? series.map((s, k) => html`<div class="ro-row"><i style=${{ background: s.color }}></i><span>${s.name}</span><b class="num">${valueFormat(ro.values[k])}</b></div>`)
         : html`<div class="ro-row"><b class="num">${valueFormat(ro.value)}</b></div>`}
@@ -113,7 +114,7 @@ export function BarChart({ data, series, color = 'var(--tint)', height = 180, av
     </${Readout}>`}
     <table class="vh">
       <caption>${label}</caption>
-      <tbody>${data.map((d, i) => html`<tr><th scope="row">${d.label}${d.partial ? ' (nog niet compleet)' : ''}</th>
+      <tbody>${data.map((d, i) => html`<tr><th scope="row">${d.label}${d.partial ? ` (${partialNote})` : ''}</th>
         <td>${stacked ? d.values.map((v, k) => `${series[k].name} ${valueFormat(v)}`).join(', ') : valueFormat(d.value)}</td>
         ${line && html`<td>${line.name} ${valueFormat(lineVals[i])}</td>`}</tr>`)}</tbody>
     </table>

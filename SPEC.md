@@ -335,6 +335,23 @@ changes (source `user`). Tags work the same way with `tag_always=true`.
   (`year_not_finished`); the form defaults to last year. Older years may be entered. Home values
   (`home_values`: date, value_cents, e.g. WOZ). Settings `mortgage_include_home` (default true)
   and `mortgage_merchant_key` (absent = automatic, `""` = no link).
+- **Details and projection** (v16, `services/mortgage_plan.py`). Per part: `kind` (annuity,
+  linear, interest_only), `rate` (nominal %, current), `fixed_until`, `start_date`, `end_date`,
+  `amount_cents` (hoofdsom; wins over the first statement as "geleend"). Home values get a `kind`
+  (woz with date = peildatum, taxatie, koop). With rate and end date for every part, the plan
+  projects each part monthly in arrears (monthly rate = rate / 12) from the Estimator's debt of
+  today (no statement: the schedule from start date and hoofdsom) to the end date; after
+  `fixed_until` at the scenario rate with the annuity recalculated. It reports per part and in
+  total the payment now (rente/aflossing), remaining interest, debt-free date or restschuld,
+  renteherzieningen with the payment change, debt and payments per year (statements, then the
+  projection), LTV against the latest home value with the risk bands 60–100 %, the amount and
+  month to reach the next lower band, the eigenwoningforfait (WOZ of peildatum 1 January of the
+  year before; brackets per year) and the refund at the aftrektarief (Hillen when the forfait
+  is higher), an extra aflossing simulation (lower payment, interest saved gross and net, net
+  rate, boetevrij room) and WOZ changes. Assumptions (settings, null = default):
+  `mortgage_scenario_rate` (4.3), `mortgage_tax_rate` (the year's maximum), `mortgage_free_repay_pct`
+  (10). WOZ values are entered by hand (the WOZ-waardeloket may not be read automatically,
+  art. 40a Wet WOZ); the UI links to it.
 - **Linked payment.** The lender's direct debit: a merchant paid from a checking account in
   bakje `wonen`. Automatic: the merchant whose name or descriptions contain "hypothe", else the
   Wonen merchant with the most payments (≥ 3). The user can pick another or none.
@@ -812,7 +829,12 @@ debt_end_cents, interest_cents, repaid_cents}]}], years, latest_year, form_year,
 repaid_share, debt_cents, repaid_this_year_cents, home_cents, home_values:[{id, date,
 value_cents}], equity_cents, include_in_networth, payment: {merchant_key, merchant_name,
 amount_cents, auto} | null, candidates:[{merchant_key, merchant_name, amount_cents, count,
-last_date, likely}]}` · `POST /mortgage {parts:[{name}]}` (409 when one exists) ·
+last_date, likely}]}` (parts also carry kind, rate, fixed_until, start_date, end_date,
+amount_cents) · `GET /mortgage/plan?extra_cents&extra_part` → the projection above ·
+`PATCH /mortgage/parts/{id} {name?, kind?, rate?, fixed_until?, start_date?, end_date?,
+amount_cents?}` (422 when the end is not after the start) · `PATCH /mortgage` also takes
+`scenario_rate`, `tax_rate`, `free_repay_pct` (null = default) · `POST /mortgage/home-values`
+takes `kind` · `POST /mortgage {parts:[{name}]}` (409 when one exists) ·
 `PATCH /mortgage {include_in_networth?, merchant_key?}` · `DELETE /mortgage` ·
 `PATCH /mortgage/parts/{id} {name}` · `PUT /mortgage/years/{year} {parts:[{part_id,
 debt_end_cents, interest_cents, repaid_cents}]}` (422 `year_not_finished` for this year or later)
