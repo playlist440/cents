@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.1 — 2026-12-05
+
+- Beleggingen: het rendement over een periode kon rood zijn terwijl je in de plus stond. Dat gebeurde als er meer gekocht was dan Cents aan overboekingen naar je broker zag, bijvoorbeeld door een storting van vóór je bankexport of herbelegd dividend. Ingelegd is nu nooit minder dan wat je aankopen en kosten nodig hadden (min dividend). Grafiek, rendement en Ingelegd kloppen weer met elkaar.
+
 ## 1.11.0 — 2026-12-05
 
 Bijsturen in plaats van alleen "Tekort"

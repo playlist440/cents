@@ -129,20 +129,8 @@ def _account_lines(conn: sqlite3.Connection, a: dict, lg) -> dict:
                 "first": state["events"][0][0] if state["events"] else None, "estimated": False, "known": []}
     if kind == "investment" and investments.has_holdings(conn, a["id"]):
         value_at, first_trade = investments.value_timeline(conn, a["id"])
-        deposits = investments._deposits(conn, a["id"])
-        dep_days = [d for d, _ in deposits]
-        trades = db.rows(conn, "SELECT date, value_eur_cents, fees_cents FROM trades WHERE account_id = ? "
-                               "ORDER BY date, id", (a["id"],))
-        fees = db.rows(conn, "SELECT date, amount_cents FROM cash_events WHERE account_id = ? AND kind = 'fee' "
-                             "ORDER BY date, id", (a["id"],))
-
-        def invested_at(day: str) -> int:
-            if deposits:
-                i = bisect.bisect_right(dep_days, day)
-                return deposits[i - 1][1] if i else 0
-            # same as holdings(): net bought (with trade costs) + separate costs
-            return (sum(-t["value_eur_cents"] + t["fees_cents"] for t in trades if t["date"] <= day)
-                    - sum(f["amount_cents"] for f in fees if f["date"] <= day))
+        dep_days = [d for d, _ in investments._deposits(conn, a["id"])]
+        invested_at = investments.invested_timeline(conn, a["id"])
         first = min([d for d in (first_trade, dep_days[0] if dep_days else None) if d], default=None)
         return {"value_at": value_at, "invested_at": invested_at, "first": first,
                 "estimated": False, "known": []}

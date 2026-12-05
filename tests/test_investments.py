@@ -137,7 +137,11 @@ def test_value_and_result_with_portfolio_prices(client):
     assert h["price_result_cents"] == market - cost_ex
     assert h["dividends_cents"] == 840 - 126 and h["costs_cents"] == 400 + 250
     assert h["result_cents"] == market - cost_ex + 714 - 650
-    assert h["invested_source"] == "degiro" and h["invested_cents"] == 150000 and h["cash_cents"] == 0
+    # the file shows 1.500 deposited but more was bought: ingelegd is at least what the trades
+    # and costs needed, minus dividends (else the chart shows a loss that is only missing data)
+    needed = cost_ex + 400 + 250 - 714
+    assert h["invested_source"] == "degiro" and h["invested_cents"] == needed and h["cash_cents"] == 0
+    assert h["chart"][-1]["invested_cents"] == needed
     assert h["chart"] and h["chart"][-1]["value_cents"] == market
 
 

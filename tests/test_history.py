@@ -174,3 +174,23 @@ def test_unknown_items_are_404(client, book):
     assert client.get("/api/networth/home/history").status_code == 404
     assert client.get("/api/networth/investments/history?range=2w").status_code == 422
     assert client.get("/api/networth/investments/history").json()["points"] == []
+
+
+def test_invested_is_at_least_what_was_bought(client, book):
+    """Deposits from before the bank export (or not recognised) must not turn a gain into a
+    loss: ingelegd follows the deposits seen, but never below what the trades needed."""
+    chk = book.account("Betaal", "checking", "NL01TEST0000000001")
+    deg = book.account("DEGIRO", "investment")
+    _fund(book, VWRL, "Vanguard FTSE All-World")
+    _trade(book, deg, "2026-01-05", VWRL, 10, 10000, fees=100)      # paid with an unseen deposit
+    book.tx(chk, "2026-02-01", -50000, "beleggen", "DEGIRO", kind="transfer", to=deg, balance=100000)
+    _trade(book, deg, "2026-02-03", VWRL, 4, 10000)
+    _price(book, VWRL, "2026-03-01", 110.0)
+    book.commit()
+    pts = {p["date"]: p for p in _pts(client, f"/api/networth/accounts/{deg}/history")}
+    assert pts["2026-01-10"]["invested_cents"] == 100100              # not 0
+    last = list(pts.values())[-1]
+    assert last["invested_cents"] == 140100 and last["value_cents"] == 154000
+    assert last["value_cents"] - last["invested_cents"] > 0             # a gain stays a gain
+    h = client.get(f"/api/accounts/{deg}/holdings").json()
+    assert h["invested_cents"] == 140100 and h["cash_cents"] == 0

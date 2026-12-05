@@ -449,10 +449,14 @@ def holdings(conn: sqlite3.Connection, account_id: int, today: str | None = None
     price_result = sum(h["price_result_cents"] for h in items)
     deposits = _deposits(conn, account_id)
     bank_invested = deposits[-1][1] if deposits else None
+    # what must have come in to pay for the trades and costs (dividends paid for part of it):
+    # when the deposits seen are less (a deposit before the bank export, a transfer not
+    # recognised), ingelegd is at least this, never a loss that is only missing data
+    needed = net_bought + fee_events - (dividends - div_tax)
     cash = 0
     if bank_invested is not None:
-        cash = max(0, bank_invested - net_bought - fee_events + dividends - div_tax)
-    invested = bank_invested if bank_invested is not None else net_bought + fee_events
+        cash = max(0, bank_invested - needed)
+    invested = max(bank_invested, needed) if bank_invested is not None else net_bought + fee_events
     result = price_result + dividends - div_tax - trade_fees - fee_events
     base = invested if invested and invested > 0 else None
     stale = oldest_price is not None and oldest_price < (date.fromisoformat(today) - timedelta(days=STALE_DAYS)).isoformat()
@@ -515,27 +519,51 @@ def value_timeline(conn: sqlite3.Connection, account_id: int):
     return value_at, first
 
 
+def invested_timeline(conn: sqlite3.Connection, account_id: int):
+    """invested_at(day) -> cents, the same rule as holdings(): the deposits seen, but at least
+    what the trades and costs up to that day needed (minus dividends); without deposits, net
+    bought with costs."""
+    trades = db.rows(conn, "SELECT date, value_eur_cents, fees_cents FROM trades WHERE account_id = ? "
+                           "ORDER BY date, id", (account_id,))
+    events = db.rows(conn, "SELECT date, kind, amount_cents FROM cash_events WHERE account_id = ? "
+                           "AND kind IN ('dividend', 'dividend_tax', 'fee') ORDER BY date", (account_id,))
+    deposits = _deposits(conn, account_id)
+    dep_days = [d for d, _ in deposits]
+    trade_days = [t["date"] for t in trades]
+    ev_days = [e["date"] for e in events]
+    net_cum, run = [], 0
+    for t in trades:
+        run += -t["value_eur_cents"] + t["fees_cents"]
+        net_cum.append(run)
+
+    def invested_at(day: str) -> int:
+        n = bisect.bisect_right(trade_days, day)
+        net = net_cum[n - 1] if n else 0
+        evs = events[:bisect.bisect_right(ev_days, day)]
+        fees = -sum(e["amount_cents"] for e in evs if e["kind"] == "fee")
+        if not deposits:
+            return net + fees
+        div = sum(e["amount_cents"] for e in evs if e["kind"] != "fee")       # dividend − tax
+        i = bisect.bisect_right(dep_days, day)
+        return max(deposits[i - 1][1] if i else 0, net + fees - div)
+
+    return invested_at
+
+
 def chart(conn: sqlite3.Connection, account_id: int, today: str | None = None) -> list[dict]:
     """Weekly points (plus today) of value and money put in, from the first trade."""
     today = today or date.today().isoformat()
     value_at, first = value_timeline(conn, account_id)
     if not first:
         return []
-    deposits = _deposits(conn, account_id)
-    dep_days = [d for d, _ in deposits]
-    trades = db.rows(conn, "SELECT date, value_eur_cents, fees_cents FROM trades WHERE account_id = ? ORDER BY date", (account_id,))
+    invested_at = invested_timeline(conn, account_id)
     out = []
     day = date.fromisoformat(first)
     end = date.fromisoformat(today)
     step = timedelta(days=7 if (end - day).days <= 3 * 366 else 14)
     while True:
         iso = min(day, end).isoformat()
-        if deposits:
-            i = bisect.bisect_right(dep_days, iso)
-            inv = deposits[i - 1][1] if i else 0
-        else:
-            inv = sum(-t["value_eur_cents"] + t["fees_cents"] for t in trades if t["date"] <= iso)
-        out.append({"date": iso, "value_cents": value_at(iso) or 0, "invested_cents": inv})
+        out.append({"date": iso, "value_cents": value_at(iso) or 0, "invested_cents": invested_at(iso)})
         if day >= end:
             break
         day += step
