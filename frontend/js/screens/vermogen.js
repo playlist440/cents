@@ -6,7 +6,7 @@
 // statement form, home value, include switch and the linked payment. Pensioen, Schulden and
 // Overig bezit (SPEC §7.3): only shown once added via `+`; one sheet per item with dated
 // entries, the "Meetellen in vermogen" switch and (debt) the linked payment.
-// Drill-down (screens/vermogen-detail.js): an account row, the Beleggingen and Vastgoed titles
+// Drill-down (screens/vermogen-detail.js): an account row, the Beleggingen and Woning titles
 // and an item with dated values open their history over time; "Wijzig" there opens the sheet.
 
 import { html, useState } from '../vendor/preact-htm.js';
@@ -216,15 +216,15 @@ function InvestPillar({ accounts, total, share }) {
 
 function HomePillar({ home, share }) {
   if (!home) {
-    return html`<section class="vm-pillar is-empty" aria-label="Vastgoed">
-      <${PillarHead} kind="home" icon="vermogen" title="Vastgoed" cents=${null} />
+    return html`<section class="vm-pillar is-empty" aria-label="Woning">
+      <${PillarHead} kind="home" icon="vermogen" title="Woning" cents=${null} />
       <button class="section-link" onClick=${() => openSheet(MortgageSheet, {})}>Hypotheek toevoegen</button>
     </section>`;
   }
   const pct = home.repaid_pct;
   const repaid = home.original_cents != null && home.debt_cents != null ? Math.max(0, home.original_cents - home.debt_cents) : null;
-  return html`<section class="vm-pillar" aria-label="Vastgoed">
-    <${PillarHead} kind="home" icon="vermogen" title="Vastgoed" cents=${home.equity_cents} share=${share} to="/vermogen/woning"
+  return html`<section class="vm-pillar" aria-label="Woning">
+    <${PillarHead} kind="home" icon="vermogen" title="Woning" cents=${home.equity_cents} share=${share} to="/vermogen/woning"
       note=${home.home_cents != null ? 'overwaarde' : null} excluded=${!home.included} />
     <div class="vm-p-facts">
       ${home.home_cents != null ? html`<${Fact} label="Woning" value=${money(home.home_cents, { whole: true })} />`
@@ -272,7 +272,7 @@ function Hero({ data, accounts, desk = false }) {
   // creditcard). De balk eronder toont hoe het hele vermogen over de drie pijlers verdeeld is.
   const { bank, free, invest, home, hasInvest } = pillarSplit(data, accounts || data.accounts || []);
   const segs = [['bank', 'Bank', bank], hasInvest && ['invest', 'Beleggingen', invest],
-    home != null && data.home?.included && ['home', 'Vastgoed', home]].filter(Boolean).map(([k, l, v]) => [k, l, Math.max(0, v || 0)]);
+    home != null && data.home?.included && ['home', 'Woning', home]].filter(Boolean).map(([k, l, v]) => [k, l, Math.max(0, v || 0)]);
   const whole = segs.reduce((t, [, , v]) => t + v, 0);
   return html`<section class="vm-hero" aria-label="Vermogen">
     <div class="vm-hero-label">Geld op de bank</div>
@@ -289,7 +289,7 @@ function Hero({ data, accounts, desk = false }) {
       ? (scrub > 0 ? deltaText(sel.total_cents - pts[scrub - 1].total_cents, 'die maand') : ' ')
       : diff != null ? deltaText(diff, span) : ' '}</div>
     ${!sel && diff != null && homeDiff != null && Math.abs(homeDiff) >= 100 && html`<div class="vm-hero-note vm-hero-split num">
-      <span>Woning ${money(homeDiff, { whole: true, signed: true })}</span><span>Rekeningen en beleggingen ${money(diff - homeDiff, { whole: true, signed: true })}</span></div>`}
+      <span>Overwaarde woning ${money(homeDiff, { whole: true, signed: true })}</span><span>Rekeningen en beleggingen ${money(diff - homeDiff, { whole: true, signed: true })}</span></div>`}
     ${data.pension_excluded_cents != null && html`<div class="vm-hero-note num">Pensioen <span class="vm-excluded">${euros(data.pension_excluded_cents)}</span></div>`}
     ${desk && points.length > 1 && html`<div class="vm-range is-top"><${Segmented} value=${range} onChange=${(r) => { setRange(r); setScrub(null); }} options=${RANGES} label="Periode" size="small" /></div>`}
     ${desk && points.length > 1 && html`<div class="vm-chart">
@@ -356,7 +356,7 @@ function subtitleFor(a) {
   if (a.type === 'investment') {
     if (a.invested_cents == null) return '';
     const stale = a.has_holdings && a.price_stale && a.as_of ? ` · koers van ${shortDate(a.as_of)}` : '';
-    return `inleg ${euros(a.invested_cents)}${stale}`;
+    return `ingelegd ${euros(a.invested_cents)}${stale}`;
   }
   if (a.type === 'credit') return a.outstanding_cents > 0 ? 'open' : 'niets open';
   if (a.iban) return html`<${Iban} iban=${a.iban} />`;
@@ -585,7 +585,7 @@ function MortgageDetail({ m, onChange, close }) {
           onChange=${(on) => api.updateMortgage({ include_in_networth: on }).then(onChange, apiFail)} /></li>
       <${ListRow} title="Betaling" value=${html`<span class="vm-mg-pay">${m.payment ? m.payment.merchant_name : 'Geen'}</span>`}
         chevron onClick=${setLink} label=${`Gekoppelde betaling: ${m.payment ? m.payment.merchant_name : 'geen'}. Wijzig`} />
-      ${m.repaid_share != null && m.payment && html`<${ListRow} title="Afgelost per betaling" value=${html`<span class="num">${String(Math.round(m.repaid_share * 1000) / 10).replace('.', ',')} %</span>`} />`}
+      ${m.repaid_share != null && m.payment && html`<${ListRow} title="Afgelost per betaling" value=${html`<span class="num">${String(Math.round(m.repaid_share * 1000) / 10).replace('.', ',')}%</span>`} />`}
     </${List}>
     <${List}><${ListRow} title="Verwijder hypotheek" destructive onClick=${remove} /></${List}>`;
 }
@@ -653,9 +653,9 @@ function YearForm({ m, onChange }) {
       <button class="section-link" onClick=${other}>Ander jaar</button>
     </div>
     ${m.parts.map((p) => html`<${List} key=${p.id} header=${m.parts.length > 1 ? p.name : null}>
-      <${AmountField} label=${`Restant op 01-01-${year}`} cents=${vals[p.id]?.debt_start_cents} onChange=${(c) => set(p.id, 'debt_start_cents', c)} />
+      <${AmountField} label=${`Restant op 1 januari ${year}`} cents=${vals[p.id]?.debt_start_cents} onChange=${(c) => set(p.id, 'debt_start_cents', c)} />
       ${vals[p.id]?.debt_start_cents === 0 && html`<${AmountField} label="Bedrag bij ingang" cents=${vals[p.id]?.principal_cents} onChange=${(c) => set(p.id, 'principal_cents', c)} />`}
-      <${AmountField} label=${`Restant op 31-12-${year}`} cents=${vals[p.id]?.debt_end_cents} onChange=${(c) => set(p.id, 'debt_end_cents', c)} />
+      <${AmountField} label=${`Restant op 31 december ${year}`} cents=${vals[p.id]?.debt_end_cents} onChange=${(c) => set(p.id, 'debt_end_cents', c)} />
       <${AmountField} label="Betaalde rente" cents=${vals[p.id]?.interest_cents} onChange=${(c) => set(p.id, 'interest_cents', c)} />
       <${ListRow} title="Afgelost" value=${html`<span class="num">${money(repaid(vals[p.id]))}</span>`} />
       <${AmountField} label="Waarvan extra afgelost" cents=${vals[p.id]?.extra_repaid_cents} onChange=${(c) => set(p.id, 'extra_repaid_cents', c)} />
@@ -825,7 +825,7 @@ function AssetDetail({ a, k, candidates, onChange, close }) {
           onChange=${(on) => api.updateAsset(a.id, { include: on }).then(onChange, apiFail)} /></li>
       ${debt && html`<${ListRow} title="Betaling" value=${html`<span class="vm-mg-pay">${a.payment ? a.payment.merchant_name : 'Geen'}</span>`}
         chevron onClick=${setLink} label=${`Gekoppelde betaling: ${a.payment ? a.payment.merchant_name : 'geen'}. Wijzig`} />`}
-      ${debt && a.repaid_share != null && a.payment && html`<${ListRow} title="Afgelost per betaling" value=${html`<span class="num">${Math.round(a.repaid_share * 100)} %</span>`} />`}
+      ${debt && a.repaid_share != null && a.payment && html`<${ListRow} title="Afgelost per betaling" value=${html`<span class="num">${Math.round(a.repaid_share * 100)}%</span>`} />`}
     </${List}>
     <${List}><${ListRow} title="Verwijder" destructive onClick=${remove} /></${List}>`;
 }

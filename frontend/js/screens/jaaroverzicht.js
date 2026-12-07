@@ -21,7 +21,7 @@ import { drawIn, useFirstRender } from '../anim.js';
 import { useTable, SortHead, TableTools } from '../components/SortableTable.js';
 
 const SERIES = [
-  { key: 'fixed_cents', name: 'Vast', color: 'var(--chart-fixed)' },
+  { key: 'fixed_cents', name: 'Vaste lasten', color: 'var(--chart-fixed)' },
   { key: 'daily_cents', name: 'Dagelijks', color: 'var(--chart-daily)' },
   { key: 'saved_cents', name: 'Gespaard', color: 'var(--chart-saved)' },
 ];
@@ -95,7 +95,7 @@ function ChartCard({ periods, sel, setSel, desk = false }) {
     </div>
     <div class="jo-stats">
       <${Stat} color="var(--green)" label="Inkomen" cents=${v.income} />
-      <${Stat} color="var(--chart-fixed)" label="Vast" cents=${v.fixed} />
+      <${Stat} color="var(--chart-fixed)" label="Vaste lasten" cents=${v.fixed} />
       <${Stat} color="var(--chart-daily)" label="Dagelijks" cents=${v.daily} />
       <${Stat} color="var(--chart-saved)" label="Gespaard" cents=${v.saved} />
       ${v.repaid > 0 && html`<${Stat} color="var(--chart-saved)" label="waarvan aflossing" cents=${v.repaid} />`}

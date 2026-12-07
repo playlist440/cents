@@ -59,7 +59,8 @@ def test_free_breakdown_and_payday(client, book):
     assert f["as_of"] == "2026-03-14" and f["stale"] is False
     # savings are next to it: € 5.000 minus the buffer (3 months of € 1.100 fixed costs)
     assert f["savings"]["balance_cents"] == 500000 and f["savings"]["goals_cents"] == 0
-    assert f["savings"]["buffer_cents"] == 330000 and f["savings"]["free_cents"] == 170000
+    # buffer: 3 months of costs (110.000 fixed + 60.000 groceries) = 510.000, more than saved
+    assert f["savings"]["buffer_cents"] == 500000 and f["savings"]["free_cents"] == 0
 
 
 def test_transfer_between_own_accounts_moves_between_free_and_savings(client, book):
@@ -74,7 +75,7 @@ def test_transfer_between_own_accounts_moves_between_free_and_savings(client, bo
     after = overview(client)["free"]
     assert after["balances_cents"] == 150000
     assert after["total_cents"] == before - 50000
-    assert after["savings"]["free_cents"] == before_free_savings + 50000
+    assert after["savings"]["free_cents"] == before_free_savings + 550000 - 3 * (110000 + 60000)
     # and back again
     book.tx(chk, "2026-03-14", 20000, "sparen", "Spaar", kind="transfer", to=sav,
             method="internal", balance=170000)
@@ -117,7 +118,7 @@ def test_potjes_and_buffer_are_savings_not_free(client, book):
     book.conn.execute("UPDATE goals SET target_cents = 0 WHERE id = ?", (pot["id"],))
     book.commit()
     b = overview(client)["buffer"]
-    assert b["target_cents"] == 3 * 110000 and b["target_source"] == "assumption"
+    assert b["target_cents"] == 3 * (110000 + 60000) and b["target_source"] == "assumption"
 
 
 def test_buffer_insight_uses_the_buffer_definition(client, book):
@@ -127,10 +128,10 @@ def test_buffer_insight_uses_the_buffer_definition(client, book):
     p = lg.current()
     ov = summary.build_overview(book.conn, lg, p)
     found = {i["kind"]: i for i in insights.candidates(book.conn, lg, p, ov)}
-    # savings € 5.000 outside potjes, capped at the € 3.300 target = 3 months of fixed costs
-    assert ov["buffer"]["saved_cents"] == 330000
-    assert found["buffer"]["title"] == "Je buffer dekt 3,0 maanden vaste lasten"
-    assert found["buffer"]["tone"] == "good"
+    # savings € 5.000 outside potjes, under the € 5.100 target = 3 months of costs
+    assert ov["buffer"]["saved_cents"] == 500000
+    assert found["buffer"]["title"] == "Je buffer dekt 2,9 maanden uitgaven"
+    assert found["buffer"]["tone"] == "warn"                           # just under the target
     # informational: not on the Overzicht
     assert "buffer" not in {i["kind"] for i in ov["insights"]}
 
@@ -563,8 +564,9 @@ def test_fuel_stays_checking_spending_with_an_auto_potje(client, book):
 
 
 def test_prevent_shortfall_cuts_easy_bakjes_first(client, book):
-    """Instead of only "Tekort": what to spend less on until the low point, eating out first,
-    groceries only a little and only when needed (SPEC 9 Voorkom een tekort)."""
+    """Instead of only "Tekort": what to spend less on until the low point. Only the easy bakjes
+    are cut; necessities stay as they are and the buffer or free savings fill the rest (SPEC 9
+    Voorkom een tekort, audit 2026-12 M1)."""
     chk, _ = household(book)
     for m in MONTHS:
         book.tx(chk, f"{m}-15", -31000, "uit-eten", "Restaurant", method="card")
@@ -580,20 +582,31 @@ def test_prevent_shortfall_cuts_easy_bakjes_first(client, book):
     assert p and p["short_cents"] == -f["total_cents"] and p["date"] == f["low_date"]
     days = p["days"]
     assert [c["name"] for c in p["cuts"]] == ["Uit eten & bezorgen"] and p["covered"]
-    assert p["cuts"][0]["cut_cents"] >= p["short_cents"]
+    assert p["cuts"][0]["cut_cents"] >= p["short_cents"] and p["cuts"][0]["share"] <= 0.6 + 0.01
     assert p["cuts"][0]["normal_cents"] == round(1000 * days)          # 310 per 31 days
-    # a larger one: eating out up to 60 %, groceries up to 15 %, then further, until covered
+    assert p["topup_cents"] == 0 and p["topup_date"] is None
+    # a larger one: eating out to 60 %, groceries untouched, the rest from savings in fifties
     set_assumption(client, "checking_floor_cents", {"cents": low + 12000})
     p = overview(client)["free"]["prevent"]
-    by = {c["name"]: c for c in p["cuts"]}
-    eat, food = by["Uit eten & bezorgen"], by["Boodschappen"]
-    assert p["covered"] and p["rest_cents"] == 0 and p["step"] >= 2
-    assert eat["share"] >= 0.6 and food["share"] <= 0.5 and food["basic"] and not eat["basic"]
-    # beyond what can be cut (all eating out, half the groceries): the rest from savings
-    set_assumption(client, "checking_floor_cents", {"cents": low + 200000})
+    assert [c["name"] for c in p["cuts"]] == ["Uit eten & bezorgen"] and p["step"] == 1
+    assert not p["covered"] and p["rest_cents"] > 0 and p["from_savings"]
+    assert p["topup_cents"] % 5000 == 0 and p["topup_cents"] >= p["rest_cents"]
+    assert p["topup_date"] is not None and p["topup_date"] <= p["date"]
+    # beyond the savings too: eating out goes all the way, groceries still untouched
+    set_assumption(client, "checking_floor_cents", {"cents": low + 900000})
     p = overview(client)["free"]["prevent"]
-    by = {c["name"]: c for c in p["cuts"]}
-    assert not p["covered"] and p["step"] == 4
-    assert by["Uit eten & bezorgen"]["budget_cents"] == 0
-    assert by["Boodschappen"]["cut_cents"] <= by["Boodschappen"]["normal_cents"] // 2
-    assert p["rest_cents"] == p["short_cents"] - p["cut_cents"]
+    assert p["step"] == 2 and not p["from_savings"]
+    assert [c["name"] for c in p["cuts"]] == ["Uit eten & bezorgen"] and p["cuts"][0]["budget_cents"] == 0
+
+
+def test_prevent_cuts_do_not_help_an_early_dip():
+    """Cuts build up day by day: an early dip below the floor needs topping up before that day,
+    even when the cuts cover the low point (audit 2026-12 H1)."""
+    from datetime import date
+    from cents.services.outlook import _uncovered
+    d = [date(2026, 3, k) for k in (15, 16, 17, 18, 19, 20)]
+    # 10 days of cuts, 300 in all: 30 a day. Day 2 is already 140 short, day 6 is 150 short.
+    deficits = [(d[0], -50, 1), (d[1], 140, 2), (d[2], 120, 3), (d[3], 100, 4), (d[4], 120, 5), (d[5], 150, 10)]
+    worst, first = _uncovered(deficits, 300, 10)
+    assert first == d[1] and worst == 140 - 60
+    assert _uncovered([(d[5], 150, 10)], 300, 10) == (0.0, None)

@@ -187,6 +187,10 @@ CSV and once as CAMT must produce the same key (verify against `../Voorbeelden/`
 match). Otherwise `sha1(iban, date, amount, counterparty iban, AcctSvcrRef or EndToEndId,
 description)`. On a duplicate, **enrich**: fill fields that the stored row lacks (bank category,
 MCC, balance, counterparty) and re-classify if the category was not set by the user or a rule.
+**Manual entry, then the bank** (`imports._merge_manual`): a new bank row with the same account
+and amount as a hand-entered transaction, at most three days apart, is that payment: the manual
+row takes the bank's facts (date, description, dedupe key, `manual = 0`) and keeps its bakje,
+note, tags and links; the new row goes. The import result counts it as `merged`.
 
 **Accounts** are created automatically from the IBAN in the file. First account → `checking`.
 A new IBAN that already appears as counterparty of transactions that the bank labels `Sparen`
@@ -347,8 +351,14 @@ changes (source `user`). Tags work the same way with `tag_always=true`.
   projection), LTV against the latest home value with the risk bands 60–100 %, the amount and
   month to reach the next lower band, the eigenwoningforfait (WOZ of peildatum 1 January of the
   year before; brackets per year) and the refund at the aftrektarief (Hillen when the forfait
-  is higher), an extra aflossing simulation (lower payment, interest saved gross and net, net
-  rate, boetevrij room) and WOZ changes. Assumptions (settings, null = default):
+  is higher), an extra aflossing simulation (lower payment or months shorter, interest saved,
+  net return = the first year's interest saved minus the refund it costs, boetevrij room; the
+  default part is the one with the highest net return) and WOZ changes. The tax is per calendar
+  year (months already gone count at today's interest); only parts with `deductible` count
+  (column v17, null = `kind != interest_only`: aflossingsvrij since 2013 gives no aftrek; set by
+  hand for overgangsrecht). Figures of a year that is not final (2027) are marked `provisional`.
+  LTV uses the latest taxatie when there is one, else the latest home value. A rate fixed
+  "until" the first of a month applies the new rate from that month's payment. Assumptions (settings, null = default):
   `mortgage_scenario_rate` (4.3), `mortgage_tax_rate` (the year's maximum), `mortgage_free_repay_pct`
   (10). WOZ values are entered by hand (the WOZ-waardeloket may not be read automatically,
   art. 40a Wet WOZ); the UI links to it.
@@ -356,12 +366,15 @@ changes (source `user`). Tags work the same way with `tag_always=true`.
   bakje `wonen`. Automatic: the merchant whose name or descriptions contain "hypothe", else the
   Wonen merchant with the most payments (≥ 3). The user can pick another or none.
 - **Split.** `share = Σ repaid / Σ (repaid + interest)` of the most recent entered year (all
-  parts). Each linked payment (in group `fixed`) splits into `repaid = round(amount × share)` and
-  interest = the rest. Interest stays a fixed cost in bakje Wonen; repaid counts as saved
+  parts); for payments after that year the share of the schedule (debt, rate and end date) when
+  known. Each linked payment (in group `fixed`) splits into `repaid = round(amount × share)` and
+  interest = the rest. A payment above 1,5 × the merchant's median payment holds an extra
+  aflossing: paid on its own within 20 days of a regular payment it is repayment only; else one
+  regular payment of it splits and the rest is repaid. Interest stays a fixed cost in bakje Wonen; repaid counts as saved
   (`Flows.repaid`, `repaid_cents` in overviews: "Afgelost", part of `saved_cents`). So
   `result_cents`, Tempo and over/tekort improve; `net_cents` (cash) does not change. Nog te
-  besteden, recurring items, the expected checking balance and the buffer's "months of fixed
-  costs" keep the full payment (cash leaves). Year mode sums the months.
+  besteden, recurring items, the expected checking balance and the buffer's "months of
+  uitgaven" keep the full payment (cash leaves). Year mode sums the months.
 - **Estimated debt** per part on a day: the latest statement on or before it, minus the part's
   share of the repaid amounts of linked payments after that 31 December (share = the part's
   repaid amount in the latest year / all repaid; aflossingsvrij gets 0); before the first
@@ -495,7 +508,7 @@ fly and cached until the next write:
   (`income_until_payday`, toeslagen, kinderbijslag) − recurring savings and investment
   transfers before payday − outstanding manual credit-card purchases − the expected
   next credit-card settlement (`card_settlement`: median unexplained part of the last three
-  settlements, one month after the latest; only when it falls before payday) − typical daily
+  settlements, fully explained ones counting 0, one month after the latest; only when it falls before payday) − typical daily
   spending for the days from the balance date to payday (`daily_rate` = median per-day daily
   spending of the last six complete periods, without credit-card settlement lumps and spread
   parts). Savings are **not** in it (expert review 2026-11: spaargeld is not "te besteden"):
@@ -521,9 +534,10 @@ fly and cached until the next write:
   `saved_cents` = the saldo of a potje whose name contains "buffer", else the savings balance
   outside potjes capped at the target; `target_cents` = the target of that buffer potje when it
   has one (`target_source: "potje"`, Slimme aannames then shows the potje's target and links to
-  it), else assumption `buffer` (`amount_cents`, else `months` × **vaste lasten per maand**;
-  `target_source: "assumption"`); `months` / `target_months` = in months of vaste lasten per
-  maand; `goal_id` = the buffer potje.
+  it), else assumption `buffer` (`amount_cents`, else `months` × **uitgaven per maand** = vaste
+  lasten per maand + normal daily spending per month (median of daily − spread parts over the
+  last six complete periods); `target_source: "assumption"`); `months` / `target_months` = in
+  months of uitgaven (`monthly_costs_cents`); `goal_id` = the buffer potje.
 - **Vaste lasten per maand** (`outlook.monthly_fixed`, `buffer.monthly_fixed_cents`): one
   figure everywhere (Vaste lasten screen total, Hoe staan we ervoor, buffer months, the
   `fixed_share` insight): the live recurring fixed-bakje items per month (the full mortgage
@@ -544,19 +558,24 @@ fly and cached until the next write:
   last day, minus the typical daily rate per day. With one checking account its last day is
   Nog te besteden, so the two never tell different stories. If the lowest point from
   today on is below assumption `checking_floor_cents` (default 0) →
-  `{date, low_cents, floor_cents, suggest_cents, account_id, payday}`; `suggest_cents` = the
-  shortfall rounded up to € 50, `null` when the savings balance does not cover it. Else `null`.
-- **Voorkom een tekort** (`free.prevent`, `services/outlook.py prevent`): with a shortfall at the
-  low point, what to spend less on until that day (what is already spent stays spent). Per daily
-  bakje its typical spending per day (median of the last six complete periods) × the days until
-  the low point; cutting back tries to cover all of it, in steps: eating out, shopping,
-  clothes, leisure and the like up to 60 % of their normal, then groceries, care, transport,
-  children and pets up to 15 %, then the easy ones up to 100 %, then the necessities up to
-  50 %; in proportion within a step; bakjes paid from a potje stay out. `{date, days,
-  short_cents, cuts: [{category_id, name, emoji, color, basic, normal_cents, cut_cents,
-  budget_cents, share, week_budget_cents}], cut_cents, covered, rest_cents, step, normal_cents,
-  floor_cents, day_budget_cents, normal_day_cents}`. The UI says "Minder uitgeven tot …" when the cuts cover
-  it, else "Bijvullen vóór …" with only the rest to move from savings; the card opens a popup per bakje.
+  `{date, first_date, low_cents, floor_cents, suggest_cents, account_id, payday}`; `first_date` =
+  the first day below the floor; `suggest_cents` = the shortfall rounded up to € 50, `null` when
+  the savings balance does not cover it. Else `null`.
+- **Voorkom een tekort** (`free.prevent`, `services/outlook.py prevent`): with a shortfall, what
+  to do until the low point (what is already spent stays spent). Per easy bakje (eating out,
+  shopping, clothes, leisure, gifts, home and garden, cash, other) its typical spending per day
+  (median of the last six complete periods) × the days until the low point. Necessities
+  (groceries, care, transport) are never cut: a buffer is there for a dip like this. Step 1:
+  the easy bakjes to 60 % of their normal; what that leaves comes from the buffer or free
+  savings (`spare_cents`). Step 2, only when that is not enough: the easy bakjes all the way.
+  Coverage is checked per day (a dip before the cuts add up stays uncovered). Bakjes paid from a
+  potje stay out. `{date, days, short_cents, cuts: [{category_id, name, emoji, color,
+  normal_cents, cut_cents, budget_cents, share, week_budget_cents}], cut_cents, covered,
+  rest_cents, topup_cents (rest rounded up to € 50), topup_date (first uncovered day),
+  spare_cents, from_savings, step, normal_cents, floor_cents, day_budget_cents,
+  normal_day_cents}`. The UI says "Minder uitgeven tot …" when the cuts cover it, else
+  "Bijvullen vóór …" with one amount (`topup_cents`) from the buffer or free savings; the card
+  opens a popup per bakje.
 - `pace`: cumulative daily-spending series for this period and the typical series (median of
   the previous up to six complete periods at the same day index). The UI shows it as
   "Dagelijkse uitgaven – nog over" (normal month's total minus spending; may go below zero),
@@ -571,7 +590,8 @@ that have started on today. The running year is year to date (`period.ytd`, labe
 nu", `to` = today; the running month counts as far as it goes); a past year has all twelve.
 A year that has not started is a 400 (`future_year`). Totals (`income`, `fixed`, `daily`,
 `saved`, `net`, per bakje, income per category) are the sums of those periods, so they always
-equal the sum of the month overviews. `per_month` divides by the months that have data.
+equal the sum of the month overviews. `per_month` divides by the complete months that have data
+(the running month is left out; `months` = that count).
 "Normaal" for a year is the same months one year earlier (`previous_year`, per bakje
 `avg_cents`), only when the data covers all of them (else `null` / 0). Now-only figures
 (`free`, `tempo`, `checking_warning`, `left`, `per_day_left`, `expected_end`, `pace`,
@@ -581,7 +601,7 @@ equal the sum of the month overviews. `per_month` divides by the months that hav
 **Hoe staan we ervoor** (`health`, current period only; `services/health.py`): five calm
 read-outs for people without a financial background, each with one plain sentence in the UI and
 no traffic lights. Averages over the last up to twelve complete periods (at least two), without
-spread parts: `buffer` (as above, in months of fixed costs), `housing` (bakjes Wonen with the
+spread parts: `buffer` (as above, in months of uitgaven), `housing` (bakjes Wonen with the
 full mortgage payment, Energie & water, Belastingen & gemeente; per month and as a share of
 income), `fixed` (vaste lasten per maand, share, and `rest_cents` = income − fixed), `saving` (to savings and investments without the repayment, share, and
 `repaid_cents` separately; the UI mentions 10 % as a common rule of thumb), `debts` (the
@@ -641,7 +661,7 @@ Overzicht shows only actionable kinds: `fixed_share`, `last_year`, `savings_rate
 7. `large` — an unusually large single expense (> 3× the merchant's or bakje's typical amount
    and > €150).
 8. `savings_rate` — share of income saved or invested this period / this year.
-9. `buffer` — the buffer (as `buffer` above) in months of fixed costs; warn below the target.
+9. `buffer` — the buffer (as `buffer` above) in months of uitgaven; warn below the target.
 10. `left_over` — a finished period's `result` ≥ € 50: "€ X over in <maand>"; a potje is
     suggested only for the part not yet saved, never when the month drew on savings.
 11. `unsorted` — merchants waiting to be sorted (links to Sorteren).
@@ -672,7 +692,8 @@ Tone: `good`, `warn`, `info`. Never moralise.
 - `monthly_advice = max(0, target − saldo) / months left` (rounded up to a multiple of €5, at
   least one month). When behind, also return `catch_up_cents`: the monthly amount that still
   reaches the target in time. `status`: `reached`, `on_track` (average contribution of the last three periods ≥
-  90 % of the advice), `behind`, `no_date`. A `yearly` goal rolls its date forward one year
+  90 % of the advice), `behind` (also without any deposit when the saldo is short of the advice
+  by more than 10 %), `no_date`. A `yearly` goal rolls its date forward one year
   after it passes and keeps the saldo above zero that remains.
 - `room`: the real money left over per month in the last three complete periods: income − fixed
   costs with the full mortgage/debt payment (the repayment is saving for the result, but it is
@@ -682,7 +703,7 @@ Tone: `good`, `warn`, `info`. Never moralise.
   (`income_cents`, `fixed_cents`, `daily_cents`, `repaid_cents`, `investing_cents`, `months`)
   so the UI can say what "meestal over" is.
 - `suggestions`: a buffer goal (the assumed buffer target above, rounded up to € 100, reason
-  e.g. "3 maanden vaste lasten") when no potje's name contains "buffer"; a "Jaarlijkse
+  e.g. "3 maanden uitgaven") when no potje's name contains "buffer"; a "Jaarlijkse
   rekeningen" goal summing yearly recurring items ÷ 12; `irregular` goals (at most two) for
   Vakantie, Kleding, Cadeaus and Huis & tuin when last year's total was ≥ € 300 and one month
   carried ≥ 35 % of it, with that total as target ("vorig jaar € 1.800: € 150 per maand

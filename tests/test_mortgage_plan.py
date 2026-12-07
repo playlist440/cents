@@ -106,7 +106,9 @@ def test_plan_totals_reset_ltv_tax_and_extra(client, book, today):
     ex = plan["extra"]
     assert ex["part_id"] == p1["id"] and ex["amount_cents"] == 1_000_000
     assert ex["free_repay_cents"] == 2_000_000 and ex["monthly_lower_cents"] > 0
-    assert ex["interest_saved_cents"] > 0 and ex["net_rate"] == round(4.0 * (1 - 0.3756), 2)
+    # net return: the first year's interest saved minus the deduction it loses (≈ rate × (1 − tarief))
+    assert ex["interest_saved_cents"] > 0 and abs(ex["net_rate"] - 4.0 * (1 - 0.3756)) < 0.05
+    assert ex["months_shorter"] > 0 and ex["deductible"]
     # WOZ change per year
     assert plan["woz"][1]["change_pct"] == round(2_000_000 / 36_000_000, 4)
 
@@ -140,3 +142,44 @@ def test_debt_from_start_without_statement(client, book, today):
     rows = mp.schedule(10_000_000, "annuity", 3.0, 360)
     assert part["debt_cents"] == round(rows[11][2])      # twelve payments made
     assert client.get("/api/mortgage").json()["parts"][0]["original_cents"] == 10_000_000
+
+
+def test_reset_on_the_first_counts_for_that_month(client, book, today):
+    """Rentevast tot 1 augustus: the payment over August is at the new rate (audit 2026-12)."""
+    today("2026-03-10")
+    book.commit()
+    _mortgage(client, PARTS)
+    p2 = client.get("/api/mortgage/plan").json()["parts"][1]
+    assert p2["reset"]["first_payment"] == "2034-08-01"
+
+
+def test_aflossingsvrij_is_not_deductible_by_default(client, book, today):
+    """An aflossingsvrij part from 2013 on gives no renteaftrek; a part can be set by hand
+    (overgangsrecht). Extra aflossen on it returns the full rate (audit 2026-12 H5)."""
+    today("2026-03-10")
+    book.commit()
+    parts = [dict(PARTS[0]), {**PARTS[1], "kind": "interest_only", "rate": 3.2}]
+    ids = _mortgage(client, parts)
+    client.post("/api/mortgage/home-values", json={"date": "2025-01-01", "value_cents": 36_000_000, "kind": "woz"})
+    plan = client.get("/api/mortgage/plan").json()
+    assert [p["deductible"] for p in plan["parts"]] == [True, False]
+    # only the deductible part's interest counts, for the calendar year
+    assert plan["tax"]["interest_year_cents"] < plan["tax"]["interest_all_year_cents"]
+    ex = client.get(f"/api/mortgage/plan?extra_part={ids[1]}").json()["extra"]
+    assert not ex["deductible"] and abs(ex["net_rate"] - 3.2) < 0.01
+    # the default part is the highest return after tax: 3,2 % net beats 4 % deductible (≈ 2,5 %)
+    assert client.get("/api/mortgage/plan").json()["extra"]["part_id"] == ids[1]
+    client.patch(f"/api/mortgage/parts/{ids[1]}", json={"deductible": True})
+    assert client.get("/api/mortgage").json()["parts"][1]["deductible"] is True
+    assert client.get("/api/mortgage/plan").json()["parts"][1]["deductible"] is True
+
+
+def test_extra_return_in_the_hillen_regime():
+    """When the forfait is higher than the interest, part of the lost deduction comes back:
+    the net return is higher than rate × (1 − tarief) (audit 2026-12 H5)."""
+    fy = mp.forfait(40_000_000, 2026)                 # 1.400 a year
+    hillen = mp.tax_year(2026)[3]
+    before = mp._effect(80_000, fy, hillen, 37.56)     # 800 interest on 20.000 at 4 %
+    after = mp._effect(40_000, fy, hillen, 37.56)      # 10.000 repaid
+    net = 40_000 - (before - after)
+    assert round(net / 1_000_000 * 100, 2) == 3.58

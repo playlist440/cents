@@ -26,7 +26,7 @@ const qty = (q) => number(Math.round(q * 10000) / 10000);
 // euro nominaal tonen we als 98,50 %, zoals DEGIRO.
 const isBond = (f) => (f.name || '').includes('%');
 const px = (f, cents) => (isBond(f)
-  ? `${(cents).toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} %`
+  ? `${(cents).toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`
   : money(cents));
 
 /* ---------- Positions, as investment apps show them ---------- */
@@ -100,17 +100,19 @@ export function HoldingsPart({ account }) {
       ${closed.map((f) => html`<${FundRow} key=${f.isin} f=${f} />`)}
       <${ListRow} icon="plus" title="Aankoop toevoegen" tint onClick=${addTrade} />
     </${List}>
-    <${List} header="Rendement">
-      <${ListRow} title="Totaal"
+    <${List} header="Resultaat">
+      <${ListRow} title="Resultaat"
         value=${html`<span class=${'num' + res(h.result_cents)}>${resultText(h.result_cents, h.result_pct)}</span>`} />
-      <${ListRow} title="Koers"
+      <${ListRow} title="Koersresultaat"
         value=${html`<span class=${'num' + res(h.price_result_cents)}>${resultText(h.price_result_cents, h.price_result_pct)}</span>`} />
       ${h.dividends_cents !== 0 && html`<${ListRow} title="Dividend" value=${html`<span class="num">${money(h.dividends_cents, { negative: true })}</span>`} />`}
       <${ListRow} title="Kosten" value=${html`<span class="num">${money(h.costs_cents)}</span>`} />
       <${ListRow} title="Ingelegd" value=${html`<span class="num">${money(h.invested_cents)}</span>`} />
       <${ListRow} title="Waarde fondsen" value=${html`<span class="num">${money(h.market_value_cents)}</span>`} />
-      ${h.cash_cents > 0 && html`<${ListRow} title="Geld op de rekening" subtitle="geschat" value=${html`<span class="num">${money(h.cash_cents)}</span>`} />`}
-    </${List}>`;
+      ${h.cash_cents > 0 && html`<${ListRow} title="Geld bij de broker" subtitle="geschat" value=${html`<span class="num">${money(h.cash_cents)}</span>`} />`}
+    </${List}>
+    ${h.proceeds_unknown_cents > 0 && html`<p class="list-footer">Verkocht voor ${money(h.proceeds_unknown_cents)}. Zonder rekeningoverzicht van de broker weet Cents niet of dat geld er nog staat; het telt niet mee in de waarde.</p>`}
+    ${h.unknown_sales?.length > 0 && html`<p class="list-footer">Verkocht zonder bekende aankoop: ${h.unknown_sales.map((u) => `${u.name} (${qty(u.quantity)} stuks)`).join(', ')}. De aankoop is ouder dan de export; importeer een langere periode voor een juist resultaat.</p>`}`;
 }
 
 function FundRow({ f }) {

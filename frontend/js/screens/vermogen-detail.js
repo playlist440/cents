@@ -95,7 +95,9 @@ export function HistoryCard({ qkey, load, label, color = 'var(--tint)', compare 
   // green or red, and the line in that colour; ingelegd stays the dashed line
   const invest = (cmpDef?.key === 'invested_cents' && hasCmp) || price;
   const put = invest && !price ? (sel[cmpDef.key] || 0) - (pts[0][cmpDef.key] || 0) : 0;
-  const gain = invest ? diff - put : null;
+  // one fund: what a sale realised stays part of the result (services/history.py security)
+  const realised = invest && !price ? (sel.realised_cents || 0) - (pts[0].realised_cents || 0) : 0;
+  const gain = invest ? diff - put + realised : null;
   const base = invest ? pts[0].value_cents + Math.max(0, put) : 0;
   const rangeName = { '1m': 'afgelopen maand', '3m': 'afgelopen 3 maanden', '1j': 'afgelopen jaar', '5j': 'afgelopen 5 jaar', all: 'sinds begin' };
   const shownRange = opts.some(([v]) => v === range) ? range : opts.at(-1)?.[0];
@@ -186,13 +188,13 @@ export function VermogenBeleggingen() {
     </${List}></${Section}>`}
     ${accs.length > 0 && html`<${Section} title="Rekeningen"><${List}>
       ${accs.map((x) => html`<${ListRow} key=${x.id} icon="arrow-up-right" iconColor="indigo" title=${x.name}
-        subtitle=${x.invested_cents != null ? html`<span class="num">inleg ${euros(x.invested_cents)}</span>` : null}
+        subtitle=${x.invested_cents != null ? html`<span class="num">ingelegd ${euros(x.invested_cents)}</span>` : null}
         value=${html`<span class="vm-value"><span class="num vm-balance">${money(x.balance_cents, { negative: true })}</span>
           ${x.result_cents != null && html`<span class=${'num vm-result ' + toneOf(x.result_cents)}>${resultText(x.result_cents, x.result_pct)}</span>`}</span>`}
         chevron onClick=${() => navigate(`/vermogen/belegging/${x.id}`)} label=${`${x.name}, ${money(x.balance_cents)}`} />`)}
     </${List}></${Section}>`}
-    ${accs.length > 0 && html`<${Section} title="Rendement"><${List}>
-      ${known.length > 0 && html`<${Row} title="Totaal" value=${resultText(result, invested > 0 ? result / invested : null)} tone=${toneOf(result)} />`}
+    ${accs.length > 0 && html`<${Section} title="Resultaat"><${List}>
+      ${known.length > 0 && html`<${Row} title="Resultaat" value=${resultText(result, invested > 0 ? result / invested : null)} tone=${toneOf(result)} />`}
       <${Row} title="Ingelegd" value=${money(invested)} />
     </${List}></${Section}>`}
   </${Screen}>`;
@@ -246,7 +248,7 @@ function FundStats({ data, nw }) {
     avg != null && ['Gem. aankoopkoers', money(avg)],
     held && f && ['Waarde', money(f.value_cents)],
     held && f && ['Aankoopwaarde', money(f.cost_cents)],
-    f && ['Rendement', resultText(f.result_cents, frac), tone(f.result_cents)],
+    f && ['Resultaat', resultText(f.result_cents, frac), tone(f.result_cents)],
     f?.dividends_cents ? ['Dividend', money(f.dividends_cents)] : null,
     f?.fees_cents ? ['Kosten', money(f.fees_cents)] : null,
     share != null && ['Deel van beleggingen', `${Math.round(share * 100)}%`],

@@ -698,3 +698,28 @@
   verdelen" and the potje picker on a transfer are gone. Potjes follow the balance typed over
   from the bank app and the bakje they pay for. Old entries stay as history. A Maand potje runs
   down every month by design: no "hoort", no Tekort, never part of the transfers between potjes.
+
+## Financial audit (2026-12-07, 1.13.0)
+
+An audit by a senior-advisor agent (code, calculations, texts). All points taken over except
+where noted; the user chose on the three open questions.
+- **Tekort: advisor's order.** Only the easy bakjes are cut (first to 60 %); the buffer or free
+  savings fills the rest; necessities are never cut. Supersedes "compensate the whole amount by
+  spending less" (user's choice).
+- **Buffer = months of uitgaven** (vaste lasten + normal daily spending), not of vaste lasten
+  only (user's choice).
+- **Manual + bank row merge on import** (same account and amount, ±3 days); the manual row
+  keeps the user's choices (user's choice).
+- **Hero labels stay actions** ("Minder uitgeven tot", "Bijvullen vóór"): the audit proposed one
+  wording, but the user earlier asked for actions instead of "Tekort". Only the amounts are one.
+- **Extra aflossing is repayment.** Paid on its own next to the month's regular payment it holds
+  no interest; inside one combined payment one regular payment's worth is split.
+- **Renteaftrek per calendar year, per deductible part**; aflossingsvrij is not deductible by
+  default (switch per part for overgangsrecht); 2027 figures "voorlopig". Extra aflossen is
+  judged by net return after tax, and the screen says the lender decides between a lower payment
+  and a shorter term.
+- **Ondergrens threshold kept.** The floor is skipped only when the low point is within € 25 of
+  the end total; not worth a second rule.
+- **First period** counts only when the data starts at most three days in (was six): fixed costs
+  come right after payday.
+

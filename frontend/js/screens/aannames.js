@@ -93,7 +93,7 @@ function Content({ a, settings }) {
     ...Array.from({ length: 31 }, (_, i) => i + 1).map((d) => ({ label: `De ${d}e`, checked: payday.day === d, onSelect: () => setAssumption({ payday_day: { day: d } }) })),
   ]);
   const pickBuffer = (e) => openMenu(e.currentTarget, [
-    ...BUFFER_MONTHS.map((m) => ({ label: m ? `${m} ${m === 1 ? 'maand' : 'maanden'} vaste lasten` : 'Geen buffer', checked: buffer.amount_cents == null && buffer.months === m, onSelect: () => setAssumption({ buffer: { months: m, amount_cents: null } }) })),
+    ...BUFFER_MONTHS.map((m) => ({ label: m ? `${m} ${m === 1 ? 'maand' : 'maanden'} uitgaven` : 'Geen buffer', checked: buffer.amount_cents == null && buffer.months === m, onSelect: () => setAssumption({ buffer: { months: m, amount_cents: null } }) })),
     '-',
     ...BUFFER_AMOUNTS.map((c) => ({ label: euros(c), checked: buffer.amount_cents === c, onSelect: () => setAssumption({ buffer: { amount_cents: c } }) })),
   ]);

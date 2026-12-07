@@ -95,6 +95,8 @@ def patch_part(part_id: int, body: MortgagePartPatch, conn: sqlite3.Connection =
     for k in ("rate", "amount_cents"):
         if k in sent:
             changes[k] = getattr(body, k)
+    if "deductible" in sent:
+        changes["deductible"] = None if body.deductible is None else int(body.deductible)
     for k, label in (("fixed_until", "rentevast tot"), ("start_date", "ingangsdatum"), ("end_date", "einddatum")):
         if k in sent:
             changes[k] = iso_date(getattr(body, k), label) if getattr(body, k) else None

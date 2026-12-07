@@ -71,8 +71,8 @@ def test_current_period_rules(client, book):
     assert found["pace"]["title"].startswith("Dagelijkse uitgaven " + E)
     assert found["pace"]["title"].endswith("boven normaal tot nu toe")
     assert found["unsorted"]["title"] == "1 winkel zonder bakje"
-    # in months of the vaste lasten per maand of the Vaste lasten list (SPEC 9)
-    assert found["buffer"]["tone"] == "warn" and found["buffer"]["title"] == "Je buffer dekt 1,0 maanden vaste lasten"
+    # in months of what a month costs: vaste lasten plus normal daily spending (audit 2026-12)
+    assert found["buffer"]["tone"] == "warn" and found["buffer"]["title"] == "Je buffer dekt 0,7 maanden uitgaven"
     assert "stale" not in found and "left_over" not in found      # day 15: too late for last month
     # the API returns the five best, best first, without the internal score
     api = client.get("/api/overview").json()["insights"]
@@ -92,8 +92,8 @@ def test_past_period_rules(client, book):
     # a past month: the fact only (a potje is suggested on the current Overzicht, see A1)
     assert found["left_over"]["title"] == f"{euro(net + 50000)} over in februari"
     assert found["large"]["title"] == f"Eenmalig {E}849 bij Coolblue"
-    assert found["savings_rate"]["title"] == "In februari 17 % van je inkomen gespaard"
-    assert found["fixed_share"]["title"] == "Je vaste lasten zijn 34 % van je inkomen"
+    assert found["savings_rate"]["title"] == "In februari 17% van je inkomen gespaard"
+    assert found["fixed_share"]["title"] == "Je vaste lasten zijn 34% van je inkomen"
     assert found["fixed_share"]["tone"] == "info"
     assert found["last_year"]["title"] == f"{E}1.049 meer aan dagelijkse uitgaven dan in februari vorig jaar"
     for kind in ("pace", "price_change", "unsorted", "stale", "new_recurring", "buffer"):

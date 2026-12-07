@@ -8,8 +8,8 @@ debt the Estimator knows today.
 - Annuity: A = D · i / (1 − (1+i)^−n); interest = D · i; repaid = A − interest. Linear: the
   same amount repaid every month. Interest only (aflossingsvrij): nothing repaid; the debt is
   still there at the end date.
-- Renteherziening: after `fixed_until` (when it lies before the end date) the part continues at
-  the scenario rate (assumption, default MARKET_RATE) and an annuity is recalculated over the
+- Renteherziening: from `fixed_until` (the first day of the new rate; the payment over that
+  month is at the new rate) the part continues at the scenario rate (assumption, default MARKET_RATE) and an annuity is recalculated over the
   months left. Extra aflossen works the same way: lower debt, same end date, lower payment.
 - Debt today: the Estimator (latest jaaropgave minus the repaid share of linked payments since).
   Without any jaaropgave for a part, the schedule from its start date and hoofdsom at today's
@@ -17,9 +17,15 @@ debt the Estimator knows today.
 - LTV (loan to value): debt / latest home value, in the bands most lenders use for the risk
   surcharge (60, 70, 80, 90, 100 %). The distance to the next lower band is what an extra
   aflossing would need (with the same home value) and the month the regular payments get there.
-- Tax (box 1, eigen woning): deductible interest minus eigenwoningforfait (WOZ of peildatum
-  1 January of the year before × the forfait rate), times the aftrektarief. When the forfait is
-  higher than the interest, the Hillen deduction removes part of the difference.
+- Tax (box 1, eigen woning), per calendar year: the interest of the deductible parts (not
+  aflossingsvrij by default) minus eigenwoningforfait (WOZ of peildatum 1 January of the year
+  before × the forfait rate), times the aftrektarief (default the highest; with a lower income
+  it can be lower). When the forfait is higher than the interest, the Hillen deduction removes
+  part of the difference. The months of this year already paid count at the first month's
+  interest.
+- Extra aflossen: the net return is the interest saved in the first year minus the tax effect it
+  loses (that way the Hillen regime and a non-deductible part come out right). The default part
+  is the one with the highest return after tax.
 - All amounts are estimates for orientation, not advice; the UI says so once in its (i) text.
 """
 
@@ -43,11 +49,14 @@ FREE_SETTING = "mortgage_free_repay_pct"
 
 # year -> (max aftrektarief %, eigenwoningforfait %, threshold for the high rate, Hillen %)
 # Belastingdienst 2026, Belastingplan 2027. Later years use the last known one.
+# PROVISIONAL: years whose figures are not law yet (Belastingplan 2027: Eerste Kamer votes on
+# 15 December 2026); the UI says "voorlopig".
 TAX = {
     2025: (37.48, 0.35, 1_330_000_00, 76.667),
     2026: (37.56, 0.35, 1_350_000_00, 71.867),
     2027: (38.16, 0.35, 1_360_000_00, 67.067),
 }
+PROVISIONAL = {2027}
 LOW_FORFAIT = ((12_500_00, 0.0), (25_000_00, 0.10), (50_000_00, 0.20), (75_000_00, 0.25))
 HIGH_FORFAIT = 2.35
 
@@ -117,8 +126,8 @@ def _setting(conn: sqlite3.Connection, key: str, default: float) -> tuple[float,
 
 
 def details(conn: sqlite3.Connection) -> list[dict]:
-    return db.rows(conn, "SELECT id, name, sort, kind, rate, fixed_until, start_date, end_date, amount_cents "
-                         "FROM mortgage_parts ORDER BY sort, id")
+    return db.rows(conn, "SELECT id, name, sort, kind, rate, fixed_until, start_date, end_date, amount_cents, "
+                         "deductible FROM mortgage_parts ORDER BY sort, id")
 
 
 def missing(p: dict) -> list[str]:
@@ -144,7 +153,9 @@ def _part_plan(p: dict, debt: float, today: date, scenario: float) -> dict:
     reset = None
     if p.get("fixed_until"):
         fu = date.fromisoformat(p["fixed_until"])
-        k = _months_between(today, fu)
+        # payment k is over month today + k; the new rate holds from fixed_until, so a reset on
+        # the first of a month already counts for that month's payment (audit 2026-12)
+        k = _months_between(today, fu) - (1 if fu.day == 1 else 0)
         if fu < end and k < n:
             reset = max(0, k)
     rows = schedule(debt, p["kind"], p["rate"], n, reset, scenario if reset is not None else None)
@@ -156,6 +167,7 @@ def _part_plan(p: dict, debt: float, today: date, scenario: float) -> dict:
         "remaining_interest_cents": round(sum(r[0] for r in rows)),
         "end_debt_cents": round(rows[-1][2]) if rows else round(debt),
         "debt_free": (p["end_date"] if (not rows or rows[-1][2] < 50) else None),
+        "deductible": mortgage.is_deductible(p),
         "reset": None, "_rows": rows,
     }
     if reset is not None and reset < len(rows):
@@ -203,7 +215,7 @@ def plan(conn: sqlite3.Connection, lg, extra_cents: int | None = None, extra_par
 
     parts_out, ready = [], []
     for p in plist:
-        base = {k: p[k] for k in ("id", "name", "kind", "rate", "fixed_until", "start_date", "end_date", "amount_cents")}
+        base = {k: p[k] for k in ("id", "name", "kind", "rate", "fixed_until", "start_date", "end_date", "amount_cents", "deductible")}
         base["original_cents"] = p["amount_cents"] or mortgage.part_original(conn, p["id"])
         base["missing"] = missing(p)
         debt = est.part_debt(p["id"], today.isoformat())
@@ -231,13 +243,14 @@ def plan(conn: sqlite3.Connection, lg, extra_cents: int | None = None, extra_par
     # ---- totals and the projection per calendar year
     debt_now = sum(p["debt_cents"] for p in ready)
     horizon = max(len(p["_rows"]) for p in ready)
-    monthly = []                                   # (year, month, interest, repaid, debt)
+    monthly = []                         # (year, month, interest, repaid, debt, deductible interest)
     for k in range(horizon):
         y, m = _month_after(today, k + 1)
         it = sum(p["_rows"][k][0] for p in ready if k < len(p["_rows"]))
         rp = sum(p["_rows"][k][1] for p in ready if k < len(p["_rows"]))
         dt = sum((p["_rows"][k][2] if k < len(p["_rows"]) else p["_rows"][-1][2]) for p in ready)
-        monthly.append((y, m, it, rp, dt))
+        ded = sum(p["_rows"][k][0] for p in ready if k < len(p["_rows"]) and p["deductible"])
+        monthly.append((y, m, it, rp, dt, ded))
     out["total"] = {
         "debt_cents": debt_now,
         "monthly_cents": sum(p["monthly_cents"] for p in ready),
@@ -250,10 +263,10 @@ def plan(conn: sqlite3.Connection, lg, extra_cents: int | None = None, extra_par
     }
     out["years"] = _years(conn, monthly, today)
     out["resets"] = _resets(ready)
-    home = est.home(today.isoformat())
-    out["ltv"] = _ltv(homes, home, debt_now, monthly) if home else None
+    home_row = _ltv_home(homes, today)
+    out["ltv"] = _ltv(home_row, debt_now, monthly) if home_row else None
     out["tax"] = _tax(homes, monthly, today, tax_rate, out["total"])
-    out["extra"] = _extra(ready, today, scenario, tax_rate, extra_cents, extra_part)
+    out["extra"] = _extra(ready, today, scenario, tax_rate, extra_cents, extra_part, homes)
     key, _ = mortgage.linked_merchant(conn)
     paid = db.value(conn, "SELECT amount_cents FROM transactions WHERE merchant_key = ? AND amount_cents < 0 "
                           "ORDER BY date DESC, id DESC LIMIT 1", (key,)) if key else None
@@ -276,7 +289,7 @@ def _years(conn: sqlite3.Connection, monthly: list, today: date) -> list[dict]:
                     "interest_cents": sum(e["interest_cents"] for e in per),
                     "repaid_cents": sum(e["repaid_cents"] for e in per)})
     by: dict[int, dict] = {}
-    for y, _m, it, rp, dt in monthly:
+    for y, _m, it, rp, dt, _d in monthly:
         e = by.setdefault(y, {"year": y, "actual": False, "interest_cents": 0.0, "repaid_cents": 0.0})
         e["interest_cents"] += it
         e["repaid_cents"] += rp
@@ -306,58 +319,125 @@ def _resets(ready: list[dict]) -> list[dict]:
     return out
 
 
-def _ltv(homes: list[dict], home: int, debt: int, monthly: list) -> dict:
-    latest = homes[-1] if homes else None
+def _ltv_home(homes: list[dict], today: date) -> dict | None:
+    """The home value for the LTV: a taxatie is what a lender goes by (market value); without
+    one the latest value of any kind (WOZ, koopsom) as an estimate."""
+    known = [h for h in homes if h["date"] <= today.isoformat()] or homes
+    tax = [h for h in known if h.get("kind") == "taxatie"]
+    return (tax or known or [None])[-1]
+
+
+def _ltv(home_row: dict, debt: int, monthly: list) -> dict:
+    home = home_row["value_cents"]
     pct = debt / home if home else None
     band = _band(pct) if pct is not None else None
     lower = [b for b in BANDS if b < (band or 9) and b < pct] if pct is not None else []
     nxt = lower[-1] if lower else None
     reach = None
     if nxt is not None:
-        reach = next((f"{y:04d}-{m:02d}-01" for y, m, _i, _r, d in monthly if d <= nxt * home), None)
-    return {"home_cents": home, "home_kind": latest.get("kind") if latest else None,
-            "home_date": latest["date"] if latest else None,
+        reach = next((f"{y:04d}-{m:02d}-01" for y, m, _i, _r, d, _x in monthly if d <= nxt * home), None)
+    return {"home_cents": home, "home_kind": home_row.get("kind"), "home_date": home_row["date"],
             "pct": round(pct, 4) if pct is not None else None, "band": band, "bands": list(BANDS),
             "next_band": nxt, "to_next_cents": (debt - int(nxt * home) + 1) if nxt is not None else None,
             "next_date": reach}
 
 
-def _tax(homes: list[dict], monthly: list, today: date, tax_rate: float, total: dict) -> dict | None:
-    woz, assumed = _woz_for(homes, today.year)
-    if not woz:
-        return None
-    _, _, _, hillen = tax_year(today.year)
-    fy = forfait(woz["value_cents"], today.year)
-    interest_year = sum(it for _y, _m, it, _r, _d in monthly[:12])
-    saldo = interest_year - fy
+def _effect(interest: float, forfait_cents: int, hillen: float, tax_rate: float) -> float:
+    """Tax effect of the own home for a year (>0: refund, <0: extra tax)."""
+    saldo = interest - forfait_cents
     if saldo < 0:
         saldo *= (1 - hillen / 100)
-    effect = saldo * tax_rate / 100          # >0: refund, <0: extra tax
-    return {"year": today.year, "woz_cents": woz["value_cents"], "woz_date": woz["date"], "woz_assumed": assumed,
-            "forfait_cents": fy, "interest_year_cents": round(interest_year), "tax_rate": tax_rate,
+    return saldo * tax_rate / 100
+
+
+def _year_interest(monthly: list, year: int, idx: int = 5) -> float:
+    """Interest of a calendar year from the projection (deductible by default); months of the
+    year already gone count at the first projected month."""
+    inside = [m[idx] for m in monthly if m[0] == year]
+    gone = 12 - len(inside)
+    return sum(inside) + gone * (monthly[0][idx] if monthly else 0.0)
+
+
+def _tax(homes: list[dict], monthly: list, today: date, tax_rate: float, total: dict) -> dict | None:
+    year = today.year
+    woz, assumed = _woz_for(homes, year)
+    if not woz:
+        return None
+    _, _, _, hillen = tax_year(year)
+    fy = forfait(woz["value_cents"], year)
+    interest_year = _year_interest(monthly, year)
+    effect = _effect(interest_year, fy, hillen, tax_rate)
+    return {"year": year, "provisional": year in PROVISIONAL,
+            "woz_cents": woz["value_cents"], "woz_date": woz["date"], "woz_assumed": assumed,
+            "forfait_cents": fy, "interest_year_cents": round(interest_year),
+            "interest_all_year_cents": round(_year_interest(monthly, year, 2)),
+            "hillen": interest_year < fy, "tax_rate": tax_rate,
             "refund_year_cents": round(effect), "refund_month_cents": round(effect / 12),
             "net_monthly_cents": total["monthly_cents"] - round(effect / 12)}
 
 
+def _months_shorter(p: dict, x: int) -> int | None:
+    """With the same monthly payment: how many months sooner the part is paid off."""
+    d, n = p["debt_cents"] - x, p["months_left"]
+    if p["kind"] == "linear":
+        per = p["repaid_month_cents"]
+        return int(x // per) if per > 0 else None
+    if p["kind"] != "annuity" or d <= 0:
+        return n if d <= 0 else None
+    pay, i = p["monthly_cents"], p["rate"] / 1200
+    if i == 0:
+        return n - int(-(-d // pay))
+    inner = 1 - d * i / pay
+    if inner <= 0:
+        return 0
+    import math
+    return max(0, n - math.ceil(-math.log(inner) / math.log(1 + i)))
+
+
 def _extra(ready: list[dict], today: date, scenario: float, tax_rate: float,
-           amount: int | None, part_id: int | None) -> dict | None:
+           amount: int | None, part_id: int | None, homes: list[dict] | None = None) -> dict | None:
     live = [p for p in ready if p["debt_cents"] > 0 and p["months_left"] > 0]
     if not live:
         return None
-    target = next((p for p in live if p["id"] == part_id), None) or max(live, key=lambda p: p["rate"])
+    year = today.year
+    woz, _ = _woz_for(homes or [], year)
+    fy = forfait(woz["value_cents"], year) if woz else 0
+    hillen = tax_year(year)[3]
+    # deductible interest of the other parts in the next twelve months (the tax effect is of all)
+    ded12 = {p["id"]: sum(r[0] for r in p["_rows"][:12]) if p["deductible"] else 0.0 for p in live}
+
+    def outcome(p: dict, x: int) -> dict:
+        after = _part_plan(dict(p), p["debt_cents"] - x, today, scenario)
+        saved12 = sum(r[0] for r in p["_rows"][:12]) - sum(r[0] for r in after["_rows"][:12])
+        others = sum(v for k, v in ded12.items() if k != p["id"])
+        before_ded = others + ded12[p["id"]]
+        after_ded = others + (sum(r[0] for r in after["_rows"][:12]) if p["deductible"] else 0.0)
+        lost = _effect(before_ded, fy, hillen, tax_rate) - _effect(after_ded, fy, hillen, tax_rate)
+        net12 = saved12 - lost
+        return {"after": after, "net_rate": round(net12 / x * 100, 2) if x else None,
+                "net_share": (net12 / saved12) if saved12 else 1.0}
+
+    probe = lambda p: max(1, min(EXTRA_DEFAULT, p["debt_cents"]))          # noqa: E731
+    target = next((p for p in live if p["id"] == part_id), None)
+    if target is None:          # the highest return after tax
+        target = max(live, key=lambda p: (outcome(p, probe(p))["net_rate"] or 0, p["rate"]))
     room = target.get("free_repay_cents")
     x = amount if amount is not None else min(EXTRA_DEFAULT, room or EXTRA_DEFAULT, target["debt_cents"])
     x = max(0, min(x, target["debt_cents"]))
-    p = dict(target)
-    after = _part_plan(p, target["debt_cents"] - x, today, scenario)
+    res = outcome(target, x) if x else {"after": _part_plan(dict(target), target["debt_cents"], today, scenario),
+                                        "net_rate": None, "net_share": 1.0}
+    after = res["after"]
     saved = target["remaining_interest_cents"] - after["remaining_interest_cents"]
     return {"part_id": target["id"], "part_name": target["name"], "rate": target["rate"],
-            "net_rate": round(target["rate"] * (1 - tax_rate / 100), 2),
+            "deductible": target["deductible"],
+            "net_rate": res["net_rate"] if res["net_rate"] is not None else round(target["rate"] * (1 - (tax_rate / 100 if target["deductible"] else 0)), 2),
             "free_repay_cents": room, "amount_cents": x,
-            "interest_saved_cents": saved, "net_saved_cents": round(saved * (1 - tax_rate / 100)),
+            "interest_saved_cents": saved, "net_saved_cents": round(saved * res["net_share"]),
             "monthly_after_cents": after["monthly_cents"],
             "monthly_lower_cents": target["monthly_cents"] - after["monthly_cents"],
-            "parts": [{"id": q["id"], "name": q["name"], "rate": q["rate"]} for q in live]}
+            "months_shorter": _months_shorter(target, x) if x else 0,
+            "parts": [{"id": q["id"], "name": q["name"], "rate": q["rate"],
+                       "net_rate": outcome(q, probe(q))["net_rate"], "deductible": q["deductible"]} for q in live]}
 
 
 def _woz_list(homes: list[dict]) -> list[dict]:

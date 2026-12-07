@@ -181,8 +181,18 @@ def _change(txs: list[dict]) -> dict | None:
     return {"from_cents": sign * int(round(before)), "to_cents": sign * latest, "date": txs[i]["date"]}
 
 
+def _usual_day(dates: list[date]) -> int:
+    """The usual day of the month of the last six payments; around the turn of the month (28,
+    30, 1, 2) read circularly, so it does not land mid-month (audit 2026-12)."""
+    days = [d.day for d in dates[-6:]]
+    if max(days) - min(days) > 15:
+        days = [d if d > 15 else d + 31 for d in days]
+    usual = int(_median(days))
+    return usual - 31 if usual > 31 else usual
+
+
 def _next_monthly(dates: list[date]) -> date:
-    usual = int(_median([d.day for d in dates[-6:]]))
+    usual = _usual_day(dates)
     last = dates[-1]
     y, m = last.year, last.month
     for _ in range(3):
@@ -278,7 +288,7 @@ def analyse_series(segments: list[list[dict]], data_today: date,
         "per_year_cents": abs(amount) * PER_YEAR[freq],
         "last_date": last["date"],
         "next_date": next_date.isoformat(),
-        "day_of_month": int(_median([d.day for d in dates[-6:]])) if freq == "monthly" else None,
+        "day_of_month": _usual_day(dates) if freq == "monthly" else None,
         "status": status,
         "variable": variable,
         "count": n,
@@ -534,7 +544,7 @@ def _pinned_item(pin: dict, txs: list[dict], rows: list[dict], data_today: date)
         "direction": "out" if amount < 0 else "in", "amount_cents": amount, "frequency": freq,
         "per_month_cents": int(round(amount * FREQUENCIES[freq][2])), "per_year_cents": abs(amount) * PER_YEAR[freq],
         "last_date": last["date"], "next_date": nxt.isoformat(),
-        "day_of_month": int(_median([d.day for d in dates[-6:]])) if freq == "monthly" else None,
+        "day_of_month": _usual_day(dates) if freq == "monthly" else None,
         "status": status, "variable": False, "count": len(txs), "change": None,
         "price_suggestion": suggestion, "iban": pin["iban"],
         "own_account": bool(last.get("transfer_account_id")), "via_card": last.get("account_type") == "credit",

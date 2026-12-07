@@ -14,7 +14,7 @@ import { List, ListRow } from '../components/List.js';
 import { EmptyState, Skeleton } from '../components/Feedback.js';
 import { useLayout } from '../hooks.js';
 
-const perYear = (c) => html`<span class="num">${euros(c)} p/j</span>`;
+const perYear = (c) => html`<span class="num">${euros(c)}/jaar</span>`;
 const emojiOf = (id) => categoryById(id)?.emoji || '📦';
 const colorOf = (id) => categoryById(id)?.color || 'gray';
 const recurring = (it) => (it.manual ? openSubscription(it) : navigate('/transacties', { query: { merchant_key: it.merchant_key } }));
@@ -43,14 +43,14 @@ function Content({ b }) {
       ${b.higher.items.map((x) => {
         const cat = categoryById(x.category_id) || { name: 'Bakje' };
         return html`<${ListRow} key=${x.category_id} emoji=${emojiOf(x.category_id)} color=${colorOf(x.category_id)} title=${cat.name}
-          subtitle=${`${euros(x.now_cents)} per maand, was ${euros(x.then_cents)}`} value=${html`<span class="num">+ ${euros(x.extra_per_year_cents)} p/j</span>`}
+          subtitle=${`${euros(x.now_cents)} per maand, was ${euros(x.then_cents)}`} value=${html`<span class="num">+ ${euros(x.extra_per_year_cents)}/jaar</span>`}
           chevron onClick=${() => navigate(`/overzicht/bakje/${x.category_id}`)} />`;
       })}
     </${List}>`}
 
     ${rises.items.length > 0 && html`<${List} header="Duurder geworden · 12 mnd">
       ${rises.items.map((it) => html`<${ListRow} key=${it.key} emoji=${emojiOf(it.category_id)} color=${colorOf(it.category_id)} title=${it.name}
-        subtitle=${`${money(it.from_cents)} → ${money(it.to_cents)} sinds ${shortDate(it.since)}`} value=${html`<span class="num">+ ${euros(it.extra_per_year_cents)} p/j</span>`}
+        subtitle=${`${money(it.from_cents)} → ${money(it.to_cents)} sinds ${shortDate(it.since)}`} value=${html`<span class="num">+ ${euros(it.extra_per_year_cents)}/jaar</span>`}
         chevron onClick=${() => recurring(it)} />`)}
     </${List}>`}
 

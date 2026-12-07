@@ -7,10 +7,10 @@
 // Mock password: demo1234. Latency: ?latency=ms (default 90–220 ms random).
 
 import { generate } from './data.js';
-import { mortgagePlan } from './mortgage-plan.js';
+import { mortgagePlan, annuity, isDeductible } from './mortgage-plan.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.12.0-mock';
+const VERSION = '1.13.0-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -55,7 +55,7 @@ const tagIdsOf = (txId) => db.tx_tags.filter(([t]) => t === txId).map(([, g]) =>
 
 function isCashflow(tx) {
   const a = accById(tx.account_id);
-  if (!a) return false;
+  if (!a || a.hidden) return false;
   return a.type === 'checking' || (a.type === 'credit' && tx.manual);
 }
 
@@ -154,18 +154,79 @@ function periodObj(id) {
   };
 }
 
+/** The first period fully covered by data: fixed costs come right after payday, so data that
+ *  starts more than three days in misses them (services/ledger.py first_complete). */
+const FIRST_GRACE_DAYS = 3;
+function firstComplete() {
+  const first = db.transactions.reduce((m, t) => (t.date < m ? t.date : m), '9999');
+  if (first === '9999') return null;
+  const p = periodOf(first);
+  return first > addDays(periodStart(p), FIRST_GRACE_DAYS) ? shiftPeriod(p, 1) : p;
+}
+/** Periods with a cash-flow transaction; one without is a gap in the imports, not a quiet month. */
+function periodsWithData() {
+  return cached('withData', () => new Set(db.transactions.filter(isCashflow).map((t) => periodOf(t.book_date ?? t.date))));
+}
 /** Complete periods before `id` that have data, most recent first (max n). */
 function previousComplete(id, n = 6) {
-  const first = firstPeriod();
+  const fc = firstComplete();
+  if (!fc) return [];
   const out = [];
-  let p = shiftPeriod(id, -1);
   const cur = currentPeriod();
-  while (p >= first && out.length < n) {
-    if (p < cur) out.push(p);
+  const withData = periodsWithData();
+  let p = shiftPeriod(id, -1);
+  while (p >= fc && out.length < n) {
+    if (p < cur && withData.has(p)) out.push(p);
     p = shiftPeriod(p, -1);
   }
-  // The first period is usually partial; skip it when it is the oldest.
-  return out.filter((x) => x !== first || out.length <= 1);
+  return out;
+}
+
+/** Next date of a monthly payment: the usual day of the month, read around the turn of the
+ *  month when it falls there (28, 30, 1, 2), at least 15 days on (services/recurring.py). */
+function usualDay(dates) {
+  let days = dates.slice(-6).map((d) => Number(d.slice(8, 10)));
+  if (Math.max(...days) - Math.min(...days) > 15) days = days.map((d) => (d > 15 ? d : d + 31));
+  const usual = Math.trunc(median(days));
+  return usual > 31 ? usual - 31 : usual;
+}
+function nextMonthly(dates) {
+  const usual = usualDay(dates);
+  const last = dates.at(-1);
+  let ym = last.slice(0, 7);
+  for (let k = 0; k < 3; k++) {
+    const dim = new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate();
+    const cand = `${ym}-${String(Math.min(usual, dim)).padStart(2, '0')}`;
+    if (cand > addDays(last, 15)) return cand;
+    ym = shiftPeriod(ym, 1);
+  }
+  return addDays(last, 30);
+}
+
+/** Income that usually comes in the first week of a period but this time came up to three days
+ *  before it counts in the period it is meant for (services/ledger.py _early_income). */
+const EARLY_DAYS = 3;
+function earlyIncome() {
+  return cached('early', () => {
+    const series = new Map();
+    for (const t of db.transactions) {
+      if (!isCashflow(t) || t.amount_cents <= 0 || !t.merchant_key || catById(t.category_id)?.grp !== 'income') continue;
+      if (!series.has(t.merchant_key)) series.set(t.merchant_key, []);
+      series.get(t.merchant_key).push(t);
+    }
+    const early = new Map();
+    for (const txs of series.values()) {
+      if (txs.length < 3) continue;
+      const d = (t) => t.book_date ?? t.date;
+      const near = txs.filter((t) => daysBetween(periodStart(periodOf(d(t))), d(t)) <= 6).length;
+      if (near < 0.6 * txs.length) continue;
+      for (const t of txs) {
+        const p = periodOf(d(t));
+        if (daysBetween(d(t), periodBounds(p).to) <= EARLY_DAYS) early.set(t.id, shiftPeriod(p, 1));
+      }
+    }
+    return early;
+  });
 }
 
 /* ======================================================================================
@@ -174,22 +235,28 @@ function previousComplete(id, n = 6) {
 
 function settlementUnexplained() {
   return cached('settle', () => {
+    // per credit card: a settlement is explained by that card's manual purchases before it
     const map = new Map();
-    let outstanding = 0;
+    const byAccount = new Map();
+    const isSettle = (t) => t.kind === 'settlement';
     const list = db.transactions
-      .filter((t) => (accById(t.account_id)?.type === 'credit' && t.manual) || t.kind === 'settlement')
-      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+      .filter((t) => (accById(t.account_id)?.type === 'credit' && t.manual) || isSettle(t))
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (isSettle(a) - isSettle(b)) || a.id - b.id));
     for (const t of list) {
-      if (t.kind === 'settlement') {
+      const acc = isSettle(t) ? t.transfer_account_id : t.account_id;
+      const st = byAccount.get(acc) || { outstanding: 0, unexplained: 0 };
+      if (isSettle(t)) {
         const pay = -t.amount_cents;
-        const explained = Math.min(pay, Math.max(0, outstanding));
-        outstanding -= explained;
+        const explained = pay > 0 ? Math.min(pay, Math.max(0, st.outstanding)) : 0;
+        st.outstanding -= explained;
+        st.unexplained += pay - explained;
         map.set(t.id, pay - explained);
       } else {
-        outstanding += -t.amount_cents;
+        st.outstanding += -t.amount_cents;
       }
+      byAccount.set(acc, st);
     }
-    return { map, outstanding };
+    return { map, byAccount };
   });
 }
 
@@ -305,8 +372,13 @@ function flows(pid) {
       if (c.grp === 'fixed') { res.fixed += p.cents; res.spreadFixed += p.cents; } else { res.daily += p.cents; res.spreadDaily += p.cents; res.dailyByDay.set(p.date, (res.dailyByDay.get(p.date) || 0) + p.cents); }
       addCat(res.cats, c.id, p.cents);
     }
-    for (const t of db.transactions) {
-      if (t.date < from || t.date > to) continue;
+    const early = earlyIncome();
+    for (const t0 of db.transactions) {
+      // the ledger counts a transaction on its book date; early income in the period it is for
+      const ep = early.get(t0.id);
+      const d = t0.book_date ?? t0.date;
+      if (ep ? ep !== pid : (d < from || d > to)) continue;
+      const t = ep ? { ...t0, date: from } : (d === t0.date ? t0 : { ...t0, date: d });
       // interest on a savings or investment account is income (services/ledger.py bucket)
       const acc = accById(t.account_id);
       if (acc && (acc.type === 'savings' || acc.type === 'investment') && !acc.hidden && t.method === 'interest' && t.amount_cents > 0) {
@@ -331,8 +403,7 @@ function flows(pid) {
       if (c.grp === 'income') { res.income += amt; addCat(res.incomeCats, c.id, amt); res_(t.date, amt); }
       else if (c.grp === 'fixed') {
         // Mortgage and linked debts (SPEC §7.2, §7.3): the repaid share of the linked payment counts as saved.
-        const share = amt < 0 && accById(t.account_id)?.type === 'checking' ? splits.get(t.merchant_key) : 0;
-        const rep = share ? Math.round(-amt * share) : 0;
+        const rep = amt < 0 && accById(t.account_id)?.type === 'checking' && splits.has(t.merchant_key) ? repaidOf(t) : 0;
         res.fixed += -amt - rep; addCat(res.cats, c.id, -amt - rep); res_(t.date, amt + rep);
         if (rep) { res.saved += rep; res.repaid += rep; res.repaidCats.set(c.id, (res.repaidCats.get(c.id) || 0) + rep); }
       }
@@ -462,12 +533,7 @@ function recurringItems() {
         if (sinceLast > mg * 1.6) status = 'ended';
         if (status === 'ended' && sinceLast > mg * 1.6 + 92) continue;
         let next = addDays(last.date, Math.round(mg));
-        if (win[0] === 'monthly') {
-          const day = Number(last.date.slice(8));
-          const np = shiftPeriod(last.date.slice(0, 7), 1);
-          const dim = new Date(Date.UTC(+np.slice(0, 4), +np.slice(5), 0)).getUTCDate();
-          next = `${np}-${String(Math.min(day, dim)).padStart(2, '0')}`;
-        }
+        if (win[0] === 'monthly') next = nextMonthly(txs.map((t) => t.date));
         // services/recurring.py _change: the run at the latest price against the three before it
         let change = null;
         if (!variable) {
@@ -492,6 +558,7 @@ function recurringItems() {
         items.push({
           key, name: last.merchant_name, merchant_key: last.merchant_key, category_id: last.category_id, iban: last.counterparty_iban || null, own_account: !!last.transfer_account_id, tx_ids: txs.map((t) => t.id),
           direction: last.amount_cents < 0 ? 'out' : 'in', amount_cents: last.amount_cents, frequency: win[0],
+          day_of_month: win[0] === 'monthly' ? usualDay(txs.map((t) => t.date)) : null, via_card: accById(last.account_id)?.type === 'credit',
           per_month_cents: Math.round(Math.abs(variable ? typical : last.amount_cents) * win[3]) * Math.sign(last.amount_cents),
           per_year_cents: Math.abs(variable ? typical : last.amount_cents) * PER_YEAR[win[0]],
           last_date: last.date, next_date: next, status, variable, count: txs.length, change,
@@ -647,8 +714,14 @@ function yearOverview(year) {
   const lastTo = periodBounds(ids.at(-1)).to;
   const to = ytd ? db.today : lastTo;
   const days_total = daysBetween(from, lastTo) + 1;
-  const n = Math.max(1, ids.filter((id) => { const f = flows(id); return f.income || f.fixed || f.daily || f.saved; }).length);
-  const pm = (v) => Math.round(v / n);
+  // per month over the complete months only (services/summary.py year_overview)
+  const hasData = (id) => { const f = flows(id); return f.income || f.fixed || f.daily || f.saved; };
+  let doneIds = ids.filter((id) => hasData(id) && id !== cur);
+  if (!doneIds.length) doneIds = ids.filter(hasData).length ? ids.filter(hasData) : ids;
+  const n = doneIds.length;
+  const avgT = sum(doneIds);
+  const pmOf = (k) => Math.round(avgT[k] / n);
+  const pmCat = (id) => Math.round((avgT.cats.get(id)?.cents || 0) / n);
   const q = sortQueue();
   const checking = db.accounts.filter((a) => a.type === 'checking').reduce((s, a) => s + (accountBalance(a).balance_cents || 0), 0);
   return {
@@ -663,7 +736,7 @@ function yearOverview(year) {
     daily_cents: t.daily, irregular_cents: ids.reduce((a, id) => a + irregularIn(flows(id)), 0), saved_cents: t.saved, repaid_cents: t.repaid, saving_upcoming_cents: 0,
     fixed_overdue_cents: 0, salary_expected: null,
     left_cents: null, per_day_left_cents: null, net_cents: t.net, result_cents: t.result,
-    per_month: { income_cents: pm(t.income), fixed_cents: pm(t.fixed), daily_cents: pm(t.daily), saved_cents: pm(t.saved), repaid_cents: pm(t.repaid), net_cents: pm(t.net), result_cents: pm(t.result) },
+    per_month: { income_cents: pmOf('income'), fixed_cents: pmOf('fixed'), daily_cents: pmOf('daily'), saved_cents: pmOf('saved'), repaid_cents: pmOf('repaid'), net_cents: pmOf('net'), result_cents: pmOf('result'), months: n },
     previous_year: prev && { income_cents: prev.income, fixed_cents: prev.fixed, daily_cents: prev.daily, saved_cents: prev.saved, net_cents: prev.net,
       from: periodBounds(prevIds[0]).from, to: periodBounds(prevIds.at(-1)).to },
     months: ids.map((id) => {
@@ -673,7 +746,7 @@ function yearOverview(year) {
     }),
     pace: null,
     categories: [...t.cats.entries()]
-      .map(([category_id, e]) => ({ category_id, spent_cents: e.cents, avg_cents: prev?.cats.get(category_id)?.cents || 0, count: e.count, per_month_cents: pm(e.cents) }))
+      .map(([category_id, e]) => ({ category_id, spent_cents: e.cents, avg_cents: prev?.cats.get(category_id)?.cents || 0, count: e.count, per_month_cents: pmCat(category_id) }))
       .filter((c) => c.spent_cents !== 0)
       .sort((a, b) => b.spent_cents - a.spent_cents),
     income: [...t.incomeCats.entries()].map(([category_id, e]) => ({ category_id, cents: e.cents })).sort((a, b) => b.cents - a.cents),
@@ -761,6 +834,7 @@ function outlook() {
   const goals = gd.goals;
   const fs = gd.free_savings;      // the one vrij spaargeld (goals.free_savings, audit A3)
   const monthlyFixed = monthlyFixedCosts();
+  const costs = monthlyCosts();
   // one buffer (SPEC 9): the target of the buffer potje when it has one, else the assumption
   const pots = goals.filter((g) => g.kind === 'buffer');
   const potTarget = pots.reduce((s, g) => s + (g.target_cents || 0), 0);
@@ -776,8 +850,9 @@ function outlook() {
     if (target || saved) {
       buffer = { saved_cents: saved, target_cents: target, source: pots.length ? 'potje' : 'savings',
         target_source: potTarget > 0 ? 'potje' : 'assumption', goal_id: pots[0]?.id ?? null, monthly_fixed_cents: Math.round(monthlyFixed),
-        months: monthlyFixed > 0 ? Math.round((saved / monthlyFixed) * 10) / 10 : null,
-        target_months: monthlyFixed > 0 ? Math.round((target / monthlyFixed) * 10) / 10 : null };
+        monthly_costs_cents: Math.round(costs),
+        months: costs > 0 ? Math.round((saved / costs) * 10) / 10 : null,
+        target_months: costs > 0 ? Math.round((target / costs) * 10) / 10 : null };
     }
   }
 
@@ -801,11 +876,13 @@ function outlook() {
     const incomeCents = incoming.reduce((s, x) => s + x.cents, 0);
     // next credit-card settlement: median unexplained part of the last three, one month on
     const unexpl = settlementUnexplained().map;
-    const settles = db.transactions.filter((t) => t.kind === 'settlement' && (unexpl.get(t.id) || 0) > 0).sort((x, y) => (x.date < y.date ? -1 : 1));
+    // fully explained settlements count as 0 (services/outlook.py expected_settlement)
+    const allSettles = db.transactions.filter((t) => t.kind === 'settlement' && t.amount_cents < 0).sort((x, y) => (x.date < y.date ? -1 : 1));
+    const settles = allSettles.filter((t) => (unexpl.get(t.id) || 0) > 0);
     let card = null;
     if (settles.length) {
-      const cents = Math.round(median(settles.slice(-3).map((t) => unexpl.get(t.id))));
-      const lastDay = settles.at(-1).date;
+      const cents = Math.round(median(allSettles.slice(-3).map((t) => unexpl.get(t.id) || 0)));
+      const lastDay = allSettles.at(-1).date;
       let d = nextMonthDay(lastDay);
       while (d < start) d = nextMonthDay(d, Number(lastDay.slice(8)));
       if (cents > 0 && d < pay) card = { date: d, cents };
@@ -845,6 +922,7 @@ function outlook() {
   }
 
   let checking_warning = null;
+  let projSeries = null;
   if (free) { free.end_cents = free.total_cents; free.low_date = null; }
   if (chk && hist.length) {
     const floor = a.checking_floor_cents.cents;
@@ -863,10 +941,13 @@ function outlook() {
     let bal = chk.balance_cents;
     let low = null;
     let lowDay = null;
+    const series = [];
     for (let d = start < db.today ? start : db.today; d < pay; d = addDays(d, 1)) {
       bal += (dueBy.get(d) || 0) - rate;
-      if (d >= db.today && (low == null || bal < low)) { low = bal; lowDay = d; }
+      if (d >= db.today) { series.push([d, bal]); if (low == null || bal < low) { low = bal; lowDay = d; } }
     }
+    const firstBelow = series.find(([, b]) => b < floor)?.[0] || null;
+    projSeries = { series, floor, other: free ? free.balances_cents - chk.balance_cents : 0 };
     if (free) {
       // Nog te besteden is the low point above the floor when that is lower than the end total
       // (services/outlook.py _limit_to_low_point): the hero and this warning agree
@@ -888,57 +969,66 @@ function outlook() {
       const lowC = Math.floor(low);
       const suggest = Math.ceil((floor - lowC) / 5000) * 5000;
       const sav = accs.filter((x) => x.type === 'savings').reduce((s, x) => s + x.balance_cents, 0);
-      checking_warning = { date: lowDay, low_cents: lowC, floor_cents: floor, short_cents: floor - lowC, suggest_cents: sav >= suggest ? suggest : null, account_id: chk.id, payday: pay };
+      checking_warning = { date: lowDay, first_date: firstBelow || lowDay, low_cents: lowC, floor_cents: floor, short_cents: floor - lowC, suggest_cents: sav >= suggest ? suggest : null, account_id: chk.id, payday: pay };
     }
   }
-  if (free) free.prevent = preventAdvice(free, hist.slice(0, 6), potCats);
+  if (free) free.prevent = preventAdvice(free, hist.slice(0, 6), potCats, projSeries);
   const h = health(buffer);
   if (h) { const cov = checksData().coverage; h.accounted = cov && { share: cov.share, unknown_cents: cov.unknown_cents, months: cov.months }; }
   return { free, tempo, buffer, checking_warning, health: h };
 }
 
-/** Voorkom een tekort (services/outlook.py prevent): spend less until the low point, in steps
- *  from easy to hard (easy bakjes to 60 %, necessities to 15 %, easy to 100 %, necessities to 50 %). */
+/** Voorkom een tekort (services/outlook.py prevent): spend less on the easy bakjes until the low
+ *  point (to 60 %); necessities are never cut. The buffer or free savings fill the rest; only
+ *  without enough savings the easy bakjes go all the way. Cuts build up day by day. */
 const PREVENT_EASY = ['uit-eten', 'winkelen', 'kleding', 'vrije-tijd', 'overig', 'cadeaus', 'huis-tuin', 'contant', 'betaalverzoeken'];
-const PREVENT_BASIC = ['boodschappen', 'verzorging', 'vervoer', 'kinderen', 'huisdieren'];
-const PREVENT_STEPS = [[PREVENT_EASY, 0, 0.6], [PREVENT_BASIC, 0, 0.15], [PREVENT_EASY, 0.6, 1], [PREVENT_BASIC, 0.15, 0.5]];
-function preventAdvice(f, periods, skip) {
+const CUT_FIRST = 0.6, CUT_MAX = 1;
+function uncovered(deficits, cut, days) {
+  let worst = 0, first = null;
+  for (const [d, deficit, k] of deficits) {
+    const gap = deficit - cut * k / days;
+    if (gap > 0.5) { worst = Math.max(worst, gap); first = first || d; }
+  }
+  return [worst, first];
+}
+function preventAdvice(f, periods, skip, proj) {
   if (!f || f.total_cents >= 0 || !f.low_date) return null;
   const days = daysBetween(db.today, f.low_date) + 1;
   if (days <= 0) return null;
   const short = -f.total_cents;
-  const keys = [...PREVENT_EASY, ...PREVENT_BASIC];
+  const deficits = proj?.series?.length
+    ? proj.series.filter(([d]) => d <= f.low_date).map(([d, b]) => [d, proj.floor - b - proj.other, daysBetween(db.today, d) + 1])
+    : [[f.low_date, short, days]];
   const expected = new Map();
   for (const c of db.categories) {
-    if (c.grp !== 'daily' || skip.has(c.id) || !keys.includes(c.key)) continue;
+    if (c.grp !== 'daily' || skip.has(c.id) || !PREVENT_EASY.includes(c.key)) continue;
     const r = periods.length ? median(periods.map((x) => Math.max(0, flows(x).cats.get(c.id)?.cents || 0) / periodObj(x).days_total)) : 0;
     if (r > 0) expected.set(c.id, r * days);
   }
-  const cuts = new Map();
-  let left = short;
-  let stepUsed = 0;
-  PREVENT_STEPS.forEach(([ks, lo, hi], n) => {
-    if (left <= 0) return;
-    const tier = [...expected].filter(([id]) => ks.includes(catById(id).key));
-    const room = tier.reduce((t, [, e]) => t + e * (hi - lo), 0);
-    if (room <= 0) return;
-    const part = Math.min(1, left / room);
-    for (const [id, e] of tier) cuts.set(id, (cuts.get(id) || 0) + e * (hi - lo) * part);
-    left -= Math.min(left, room);
-    stepUsed = n + 1;
-  });
+  const room = [...expected.values()].reduce((t, e) => t + e, 0);
+  const spare = f.savings ? Math.max(0, (f.savings.free_cents || 0) + (f.savings.buffer_cents || 0)) : 0;
+  const plan = (limit) => {
+    const part = room > 0 ? Math.min(1, short / (room * limit)) : 0;
+    return [room * limit * part, new Map([...expected].map(([id, e]) => [id, e * limit * part]))];
+  };
+  let [total, cuts] = plan(CUT_FIRST);
+  let stepUsed = 1;
+  if (uncovered(deficits, total, days)[0] > spare && room > 0) { [total, cuts] = plan(CUT_MAX); stepUsed = 2; }
   const step = (c) => { const st = c >= 2000 ? 500 : 100; return Math.ceil(c / st) * st; };
   const out = [...cuts].sort((x, y) => y[1] - x[1]).map(([id, c]) => {
     const cat = catById(id);
-    const basic = PREVENT_BASIC.includes(cat.key);
     const normal = Math.round(expected.get(id));
-    const cut = Math.min(step(c), Math.trunc(expected.get(id) * (basic ? 0.5 : 1)));
+    const cut = Math.min(step(c), Math.trunc(expected.get(id)));
     const budget = Math.max(0, normal - cut);
-    return { category_id: id, name: cat.name, emoji: cat.emoji, color: cat.color, basic, normal_cents: normal, cut_cents: cut, budget_cents: budget,
+    return { category_id: id, name: cat.name, emoji: cat.emoji, color: cat.color, basic: false, normal_cents: normal, cut_cents: cut, budget_cents: budget,
       share: normal ? Math.round((cut / normal) * 1000) / 1000 : null, week_budget_cents: days >= 7 ? Math.round((budget / days) * 7) : null };
   }).filter((x) => x.cut_cents >= 100);
-  const total = out.reduce((t, x) => t + x.cut_cents, 0);
-  return { date: f.low_date, days, short_cents: short, cuts: out, cut_cents: total, covered: total >= short, rest_cents: Math.max(0, short - total),
+  const cutTotal = out.reduce((t, x) => t + x.cut_cents, 0);
+  const [rest, topupDay] = uncovered(deficits, cutTotal, days);
+  const restCents = Math.ceil(rest);
+  const topup = restCents > 0 ? Math.ceil(restCents / 5000) * 5000 : 0;
+  return { date: f.low_date, days, short_cents: short, cuts: out, cut_cents: cutTotal, covered: restCents === 0, rest_cents: restCents,
+    topup_cents: topup, topup_date: topupDay, spare_cents: spare, from_savings: topup > 0 && spare >= topup,
     step: stepUsed, normal_cents: [...expected.values()].reduce((t, e) => t + Math.round(e), 0), floor_cents: f.floor_cents || 0,
     day_budget_cents: f.day_budget_cents ?? null, normal_day_cents: f.daily_rate_cents };
 }
@@ -996,12 +1086,20 @@ function fixedShare(monthlyFixed) {
   return inc && inc.income_cents > 0 && monthlyFixed > 0 ? Math.round((monthlyFixed / inc.income_cents) * 1000) / 1000 : null;
 }
 
+/** Normal daily spending per month (services/outlook.py monthly_daily). */
+function monthlyDailyCosts() {
+  const vals = previousComplete(currentPeriod(), 6).map((x) => flows(x).daily - flows(x).spreadDaily);
+  return vals.length ? Math.max(0, median(vals)) : 0;
+}
+/** What a month costs when the income stops: fixed plus normal daily (services/outlook.py monthly_costs). */
+const monthlyCosts = () => monthlyFixedCosts() + monthlyDailyCosts();
+
 /** [cents, reason] of the `buffer` assumption (services/outlook.py assumed_buffer_target). */
 function assumedBuffer() {
   const b = assumptionsOut().buffer;
   if (b.amount_cents != null) return [Math.max(0, b.amount_cents), 'je eigen bedrag'];
   const m = Number(b.months || 0);
-  return [Math.max(0, Math.round(monthlyFixedCosts() * m)), `${String(m).replace('.', ',')} ${m === 1 ? 'maand' : 'maanden'} vaste lasten`];
+  return [Math.max(0, Math.round(monthlyCosts() * m)), `${String(m).replace('.', ',')} ${m === 1 ? 'maand' : 'maanden'} uitgaven`];
 }
 
 /** Zelfcontrole (services/checks.py): verantwoordingsmeter, missing months, balance breaks,
@@ -1551,6 +1649,8 @@ function goalsData() {
         else if (p.target_date && p.target_date < db.today && p.repeat !== 'yearly') status = 'overdue';
         else if (!p.target_date) status = 'no_date';
         else if (deposit && deposit < needed) status = 'behind';
+        // no monthly amount known: the balance against what should be there by now (services/goals.py _status)
+        else if (!deposit && p.advised_cents - base > Math.max(0.1 * p.advised_cents, needed)) status = 'behind';
         else status = 'on_track';
         p.progress = target > 0 ? Math.min(1, Math.max(0, base / target)) : 0;
         p.catch_up_cents = status === 'behind' ? needed : null;
@@ -1606,9 +1706,12 @@ function goalsData() {
     if (hist.length >= 2) {
       const recent = hist.slice(0, 3);
       const over = Math.round(recent.reduce((s, x) => { const f = flows(x); return s + f.income - f.fixed - f.daily; }, 0) / recent.length);
+      // the repaid part of the mortgage is saved, but not cash: it cannot go into a potje (audit 2026-12 K1)
+      const repaid = Math.round(recent.reduce((s, x) => s + flows(x).repaid, 0) / recent.length);
       const investing = Math.max(0, recurringItems().filter((it) => it.direction === 'out' && it.status !== 'ended' && catById(it.category_id)?.key === 'beleggen').reduce((s, it) => s - it.per_month_cents, 0));
-      room = { avg_over_cents: over, investing_cents: investing, available_cents: over - investing, monthly_cents: total_advice_cents,
-        fits: over - investing >= total_advice_cents, difference_cents: over - investing - total_advice_cents, months: recent.length };
+      const available = over - repaid - investing;
+      room = { avg_over_cents: over, repaid_cents: repaid, investing_cents: investing, available_cents: available, monthly_cents: total_advice_cents,
+        fits: available >= total_advice_cents, difference_cents: available - total_advice_cents, months: recent.length };
     }
     const suggestions = [];
     if (previousComplete(cur, 6).length && virtual && virtual.target_cents > 0 && virtual.allocated_cents < virtual.target_cents) {
@@ -1673,9 +1776,8 @@ function accountBalance(a) {
     return { balance_cents: balance, as_of: last?.date || null, invested_cents: invested, result_cents: last ? balance - invested : null, values: m.vals.map(({ account_id, ...v }) => v) };
   }
   if (a.type === 'credit') {
-    const s = settlementUnexplained();
-    const unexplained = [...s.map.values()].reduce((x, y) => x + y, 0);
-    return { balance_cents: -Math.max(0, s.outstanding), as_of: db.today, outstanding_cents: Math.max(0, s.outstanding), unexplained_cents: unexplained };
+    const s = settlementUnexplained().byAccount.get(a.id) || { outstanding: 0, unexplained: 0 };
+    return { balance_cents: -Math.max(0, s.outstanding), as_of: db.today, outstanding_cents: Math.max(0, s.outstanding), unexplained_cents: s.unexplained };
   }
   return { balance_cents: 0, as_of: null };
 }
@@ -1753,11 +1855,78 @@ function mortgageLinked() {
   const found = c.find((x) => x.likely) || c.find((x) => x.count >= 3 && x.in_wonen);
   return { key: found?.merchant_key || null, auto: true };
 }
+// the repaid share after the last jaaropgave from the loan details (services/mortgage.py schedule_share)
+function mortgageScheduleShare(year) {
+  let pay = 0, rep = 0;
+  for (const p of db.mortgage_parts) {
+    const s = db.mortgage_years.find((e) => e.year === year && e.part_id === p.id);
+    if (!s || p.rate == null || !p.end_date) return null;
+    const end = parseISO(p.end_date);
+    const n = (end.getFullYear() - (year + 1)) * 12 + end.getMonth();
+    const debt = s.debt_end_cents;
+    if (n <= 0 || debt <= 0) continue;
+    const interest = debt * p.rate / 1200;
+    const kind = p.kind || 'annuity';
+    const r = kind === 'annuity' ? annuity(debt, p.rate, n) - interest : kind === 'linear' ? debt / n : 0;
+    pay += interest + Math.max(0, r); rep += Math.max(0, r);
+  }
+  return pay > 0 ? rep / pay : null;
+}
 function mortgageSplit() {
   if (!db.mortgage_parts.length) return null;
-  const share = mortgageShare();
+  const before = mortgageShare();
   const { key } = mortgageLinked();
-  return key && share ? { key, share } : null;
+  if (!key || !before) return null;
+  const year = mortgageLatestYear();
+  const now = mortgageScheduleShare(year);
+  return { key, share: now ?? before, before, cutoff: `${year}-12-31` };
+}
+// a linked payment above 1,5 × the usual one holds an extra aflossing (services/ledger.py EXTRA_PAYMENT)
+const EXTRA_PAYMENT = 1.5;
+function splitRegular() {
+  return cached('splits:regular', () => {
+    const splits = allSplits();
+    const m = new Map();
+    for (const t of db.transactions) {
+      if (!splits.has(t.merchant_key) || t.amount_cents >= 0 || accById(t.account_id)?.type !== 'checking' || catById(t.category_id)?.grp !== 'fixed') continue;
+      if (!m.has(t.merchant_key)) m.set(t.merchant_key, []);
+      m.get(t.merchant_key).push(-t.amount_cents);
+    }
+    const out = new Map();
+    for (const [k, a] of m) { a.sort((x, y) => x - y); out.set(k, a[Math.floor(a.length / 2)]); }
+    return out;
+  });
+}
+// dates of the regular (not extra) linked payments per merchant
+const EXTRA_NEAR_DAYS = 20;
+function splitRegularDates() {
+  return cached('splits:regularDates', () => {
+    const reg = splitRegular();
+    const out = new Map();
+    for (const t of db.transactions) {
+      const usual = reg.get(t.merchant_key);
+      if (usual == null || t.amount_cents >= 0 || accById(t.account_id)?.type !== 'checking' || catById(t.category_id)?.grp !== 'fixed') continue;
+      if (-t.amount_cents > EXTRA_PAYMENT * usual) continue;
+      if (!out.has(t.merchant_key)) out.set(t.merchant_key, []);
+      out.get(t.merchant_key).push(t.book_date ?? t.date);
+    }
+    return out;
+  });
+}
+// the repaid part of one linked payment (services/ledger.py)
+function repaidOf(t) {
+  const amt = -t.amount_cents;
+  const sp = mortgageSplit();
+  const share = sp && sp.key === t.merchant_key ? (t.date <= sp.cutoff ? sp.before : sp.share) : allSplits().get(t.merchant_key);
+  if (!share || amt <= 0) return 0;
+  const usual = splitRegular().get(t.merchant_key) ?? amt;
+  let base = amt;
+  if (amt > EXTRA_PAYMENT * usual) {
+    // on its own next to the month's regular payment: repayment only
+    const alone = (splitRegularDates().get(t.merchant_key) || []).some((d) => Math.abs(daysBetween(d, t.book_date ?? t.date)) <= EXTRA_NEAR_DAYS);
+    base = alone ? 0 : usual;
+  }
+  return Math.round(base * share) + (amt - base);
 }
 /* Pension, debt, other possessions (SPEC §7.3; services/assets.py) */
 const ASSET_INCLUDE = { pension: false, debt: true, other: true, possession: true };
@@ -1792,7 +1961,7 @@ function assetCandidates() {
 function assetEvents(a, share) {
   if (!a.merchant_key || !share) return [];
   return db.transactions.filter((t) => t.merchant_key === a.merchant_key && t.amount_cents < 0 && accById(t.account_id)?.type === 'checking' && catById(t.category_id)?.grp === 'fixed')
-    .map((t) => [t.date, Math.round(-t.amount_cents * allSplits().get(a.merchant_key))]);
+    .map((t) => [t.date, repaidOf(t)]);
 }
 function assetValue(a, day) {
   if (a.kind === 'possession') return possessionValue(a, day);
@@ -1877,7 +2046,7 @@ function repaidEvents() {
     const sp = mortgageSplit();
     if (!sp) return [];
     return db.transactions.filter((t) => t.merchant_key === sp.key && t.amount_cents < 0 && accById(t.account_id)?.type === 'checking' && catById(t.category_id)?.grp === 'fixed')
-      .map((t) => [t.date, Math.round(-t.amount_cents * sp.share)]);
+      .map((t) => [t.date, repaidOf(t)]);
   });
 }
 function partDebt(partId, day) {
@@ -1932,7 +2101,8 @@ function mortgageOut() {
   return {
     exists: db.mortgage_parts.length > 0,
     parts: db.mortgage_parts.map((p) => ({ id: p.id, name: p.name, kind: p.kind || 'annuity', rate: p.rate ?? null, fixed_until: p.fixed_until || null,
-      start_date: p.start_date || null, end_date: p.end_date || null, amount_cents: p.amount_cents ?? null, debt_cents: partDebt(p.id, db.today), original_cents: partOriginal(p.id),
+      start_date: p.start_date || null, end_date: p.end_date || null, amount_cents: p.amount_cents ?? null,
+      deductible: isDeductible(p), deductible_set: p.deductible != null, debt_cents: partDebt(p.id, db.today), original_cents: partOriginal(p.id),
       years: db.mortgage_years.filter((e) => e.part_id === p.id).sort((a, b) => b.year - a.year).map(({ part_id, ...e }) => e) })),
     years, latest_year: mortgageLatestYear(), form_year: year - 1,
     missing_year: db.mortgage_parts.length && !years.includes(year - 1) ? year - 1 : null,
@@ -2088,7 +2258,7 @@ function rangeTotals(periods) {
   return { t, cats };
 }
 
-const pctNl = (x) => `${Math.round(x * 100)} %`;
+const pctNl = (x) => `${Math.round(x * 100)}%`;
 
 function recap(q) {
   const r = recapRange(q);
@@ -2144,7 +2314,7 @@ function recap(q) {
     const added = es.filter((e) => e.date >= r.from && e.kind !== 'adjust').reduce((s, e) => s + e.amount_cents, 0);
     return { id: g.id, name: g.name, emoji: g.emoji, added_cents: added, saldo_cents: saldo, target_cents: g.target_cents, reached: saldo >= g.target_cents };
   }).filter(Boolean);
-  const savings = { saved_cents: totals.saved_cents, rate: totals.income_cents > 0 ? Math.round((totals.saved_cents / totals.income_cents) * 10000) / 10000 : 0, goals };
+  const savings = { saved_cents: totals.saved_cents, repaid_cents: totals.repaid_cents, rate: totals.income_cents > 0 ? Math.round((totals.saved_cents / totals.income_cents) * 10000) / 10000 : 0, goals };
   const series = networth().series;
   const startRow = series.find((x) => x.month === shiftPeriod(r.from.slice(0, 7), -1));
   const endRow = series.find((x) => x.month === r.to.slice(0, 7)) || series.at(-1);
@@ -2159,7 +2329,7 @@ function recap(q) {
     if (top) hl.push({ emoji: top.emoji, title: `${top.name} was het grootste bakje: ${euros(categories[0].cents)} (${pctNl(categories[0].share)})`, detail: null });
     const up = movers.up[0] && catById(movers.up[0].category_id);
     if (up) hl.push({ emoji: '📈', title: `${up.name}: ${euros(movers.up[0].cents - movers.up[0].previous_cents)} meer dan ${vs}`, detail: null });
-    if (totals.saved_cents > 0 && totals.income_cents > 0) hl.push({ emoji: '🐷', title: `${pctNl(savings.rate)} van je inkomen gespaard (${euros(totals.saved_cents)})`, detail: null });
+    if (totals.saved_cents > 0 && totals.income_cents > 0) hl.push({ emoji: '🐷', title: `${pctNl(savings.rate)} van je inkomen gespaard (${euros(totals.saved_cents)}${totals.repaid_cents ? ', aflossing meegeteld' : ''})`, detail: null });
     const reached = goals.find((g) => g.reached && g.added_cents > 0);
     if (reached) hl.push({ emoji: '🎯', title: `${reached.name} is gehaald`, detail: null });
     const down = movers.down[0] && catById(movers.down[0].category_id);
@@ -2547,13 +2717,14 @@ const ROUTES = [
   ['GET', /^\/tags\/(\d+)\/summary$/, ({ params: [id] }) => {
     need(db.tags.find((x) => x.id === id));
     const ids = new Set(db.tx_tags.filter(([, g]) => g === id).map(([t]) => t));
-    const txs = db.transactions.filter((t) => ids.has(t.id)).sort((a, b) => (a.date < b.date ? 1 : -1));
+    const txs = db.transactions.filter((t) => ids.has(t.id) && !accById(t.account_id)?.hidden).sort((a, b) => (a.date < b.date ? 1 : -1));
     const byCat = new Map();
     const byMonth = new Map();
     for (const t of txs) {
       if (t.amount_cents < 0) {
         byCat.set(t.category_id, (byCat.get(t.category_id) || 0) - t.amount_cents);
-        byMonth.set(t.date.slice(0, 7), (byMonth.get(t.date.slice(0, 7)) || 0) - t.amount_cents);
+        const pm = periodOf(t.book_date ?? t.date);     // the period the ledger counts it in
+        byMonth.set(pm, (byMonth.get(pm) || 0) - t.amount_cents);
       }
     }
     return ok({
@@ -2852,7 +3023,7 @@ const ROUTES = [
     const next = { ...p };
     if (body.name) next.name = String(body.name).trim();
     if (body.kind) next.kind = body.kind;
-    for (const k of ['rate', 'amount_cents', 'fixed_until', 'start_date', 'end_date']) if (k in body) next[k] = body[k] ?? null;
+    for (const k of ['rate', 'amount_cents', 'fixed_until', 'start_date', 'end_date', 'deductible']) if (k in body) next[k] = body[k] ?? null;
     if (next.rate != null && !(next.rate >= 0 && next.rate <= 20)) fail(422, 'invalid', 'Deze rente klopt niet.');
     if (next.start_date && next.end_date && next.end_date <= next.start_date) fail(422, 'invalid', 'De einddatum moet na de ingangsdatum liggen.');
     Object.assign(p, next);
@@ -3082,15 +3253,20 @@ function holdingsOut(accountId) {
   const events = db.cash_events.filter((e) => e.account_id === accountId);
   const st = {};
   for (const t of trades) {
-    const s = st[t.isin] ||= { quantity: 0, cost: 0, cost_ex: 0, realised: 0, realised_ex: 0, fees: 0, bought: 0, sold: 0 };
-    const amount = Math.abs(t.value_eur_cents);
+    const s = st[t.isin] ||= { quantity: 0, cost: 0, cost_ex: 0, realised: 0, realised_ex: 0, fees: 0, bought: 0, sold: 0, unknown_quantity: 0, unknown_cents: 0 };
+    let amount = Math.abs(t.value_eur_cents);
     s.fees += t.fees_cents;
     if (t.quantity > 0) { s.cost += amount + t.fees_cents; s.cost_ex += amount; s.quantity += t.quantity; s.bought += amount + t.fees_cents; }
     else {
-      const share = s.quantity > 0 ? Math.min(1, -t.quantity / s.quantity) : 0;
+      // more sold than known: only the known part counts (services/investments.py _replay)
+      const held = Math.max(0, s.quantity);
+      const known = held > 0 ? Math.min(1, held / -t.quantity) : 0;
+      let q = t.quantity, fees = t.fees_cents;
+      if (known < 1) { s.unknown_quantity += -q - held; s.unknown_cents += Math.round(amount * (1 - known)); amount = Math.round(amount * known); fees = Math.round(fees * known); q = -held; }
+      const share = held > 0 ? Math.min(1, -q / held) : 0;
       const part = Math.round(s.cost * share); const partEx = Math.round(s.cost_ex * share);
-      s.realised += amount - t.fees_cents - part; s.realised_ex += amount - partEx;
-      s.cost -= part; s.cost_ex -= partEx; s.quantity += t.quantity; s.sold += amount - t.fees_cents;
+      s.realised += amount - fees - part; s.realised_ex += amount - partEx;
+      s.cost -= part; s.cost_ex -= partEx; s.quantity += q; s.sold += amount - fees;
     }
   }
   const divBy = {};
@@ -3105,7 +3281,7 @@ function holdingsOut(accountId) {
       avg_price_cents: s.quantity > 0 ? Math.round(s.cost / s.quantity) : null, price_cents: p ? Math.round(p.close_eur * 100) : null,
       price_date: p?.date || null, price_source: p?.source || null, value_cents: value, cost_cents: s.cost, realised_cents: s.realised,
       result_cents: value - s.cost + s.realised + (divBy[isin] || 0), price_result_cents: value - s.cost_ex + s.realised_ex,
-      dividends_cents: divBy[isin] || 0, fees_cents: s.fees,
+      dividends_cents: divBy[isin] || 0, fees_cents: s.fees, unknown_quantity: Math.round(s.unknown_quantity * 1e6) / 1e6 || null, unknown_cents: s.unknown_cents || null,
       trades: trades.filter((t) => t.isin === isin).reverse().map(({ id, date, quantity, price, currency, value_eur_cents, fees_cents, manual }) => ({ id, date, quantity, price, currency, value_eur_cents, fees_cents, manual: !!manual })) };
   }).sort((a, b) => (b.quantity > 0) - (a.quantity > 0) || b.value_cents - a.value_cents);
   const dividends = events.filter((e) => e.kind === 'dividend').reduce((s, e) => s + e.amount_cents, 0);
@@ -3116,9 +3292,14 @@ function holdingsOut(accountId) {
   const priceResult = holdings.reduce((s, h) => s + h.price_result_cents, 0);
   const invested = netBought + feeEv;
   const result = priceResult + dividends - tax - tradeFees - feeEv;
+  // the % is of what was put in at most (services/investments.py holdings)
+  const base = Math.max(invested, Object.values(st).reduce((s, x) => s + x.bought, 0) + feeEv);
+  const sold = Object.values(st).reduce((s, x) => s + x.sold, 0);
   return { account_id: accountId, holdings, market_value_cents: market, cash_cents: 0, value_cents: market, invested_cents: invested,
-    invested_source: 'trades', net_bought_cents: netBought, result_cents: result, result_pct: invested > 0 ? Math.round(result / invested * 1e4) / 1e4 : null,
-    price_result_cents: priceResult, price_result_pct: invested > 0 ? Math.round(priceResult / invested * 1e4) / 1e4 : null,
+    invested_source: 'trades', net_bought_cents: netBought, proceeds_unknown_cents: sold > 0 ? sold : null,
+    unknown_sales: holdings.filter((h) => h.unknown_quantity).map((h) => ({ isin: h.isin, name: h.name, quantity: h.unknown_quantity, cents: h.unknown_cents })),
+    result_cents: result, result_pct: base > 0 ? Math.round(result / base * 1e4) / 1e4 : null,
+    price_result_cents: priceResult, price_result_pct: base > 0 ? Math.round(priceResult / base * 1e4) / 1e4 : null,
     dividends_cents: dividends - tax, dividend_tax_cents: tax, costs_cents: tradeFees + feeEv, price_date: oldest,
     price_stale: !!oldest && daysBetween(oldest, db.today) > 4,
     events: events.map(({ id, date, isin, kind, amount_cents, description }) => ({ id, date, isin, kind, amount_cents, description })).reverse() };
@@ -3286,12 +3467,16 @@ function securityHistory(isin, rng) {
   const trades = db.trades.filter((t) => t.isin === isin && visible.has(t.account_id)).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id));
   need(trades.length, 'Dit fonds staat niet (meer) in Cents.');
   const state = (day) => {
-    const s = { quantity: 0, cost: 0 };
+    const s = { quantity: 0, cost: 0, realised: 0 };
     for (const t of trades) {
       if (t.date > day) break;
       if (t.quantity > 0) { s.cost += Math.abs(t.value_eur_cents) + t.fees_cents; s.quantity += t.quantity; } else {
-        const share = s.quantity > 0 ? Math.min(1, -t.quantity / s.quantity) : 0;
-        s.cost -= Math.round(s.cost * share); s.quantity += t.quantity;
+        const held = Math.max(0, s.quantity);
+        const known = held > 0 ? Math.min(1, held / -t.quantity) : 0;
+        const share = held > 0 ? Math.min(1, (-t.quantity * known) / held) : 0;
+        const part = Math.round(s.cost * share);
+        s.realised += Math.round((Math.abs(t.value_eur_cents) - t.fees_cents) * known) - part;
+        s.cost -= part; s.quantity = Math.max(0, s.quantity + t.quantity);
         if (Math.abs(s.quantity) < 1e-9) { s.quantity = 0; s.cost = 0; }
       }
     }
@@ -3301,7 +3486,7 @@ function securityHistory(isin, rng) {
   const held = state('9999-12-31').quantity > 1e-9;
   const end = held ? db.today : (trades.at(-1).date < db.today ? trades.at(-1).date : db.today);
   const names = new Map(db.accounts.map((a) => [a.id, a.name]));
-  const priceAt = (d) => { const p = mockPriceAt(isin, d)?.close_eur; return { price_cents: p != null ? Math.round(p * 100) : null }; };
+  const priceAt = (d) => { const p = mockPriceAt(isin, d)?.close_eur; return { price_cents: p != null ? Math.round(p * 100) : null, realised_cents: state(d).realised }; };
   return { ...histSeries(trades[0].date, end, rng, valueAt, (d) => state(d).cost, priceAt), kind: 'security', isin, name: sec.name, range: rng, first_date: trades[0].date,
     estimated: false, known: [], sold: !held, quantity: Math.round(state('9999-12-31').quantity * 1e6) / 1e6,
     fund: mockFunds([...new Set(trades.map((t) => t.account_id))]).find((f) => f.isin === isin) || null,

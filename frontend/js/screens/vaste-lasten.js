@@ -245,7 +245,7 @@ function Sections({ items, onPick }) {
     return html`<section class=${'vl-group' + (s.look ? ' is-' + s.look : '')} key=${s.id} aria-label=${s.aria || s.title}>
       <h2 class="vl-group-h">
         <span class="vl-group-name">${s.title}</span>
-        <span class=${'vl-group-sum num' + (inc ? ' is-income' : '')}>${money(act.reduce((t, i) => t + Math.abs(i.per_month_cents), 0), { whole: true, signed: inc })} p/m</span>
+        <span class=${'vl-group-sum num' + (inc ? ' is-income' : '')}>${money(act.reduce((t, i) => t + Math.abs(i.per_month_cents), 0), { whole: true, signed: inc })}/mnd</span>
       </h2>
       <ul class="inset">${rows.map((it) => html`<${ItemRow} key=${it.key} it=${it} onClick=${() => onPick(it)} />`)}</ul>
     </section>`;

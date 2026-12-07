@@ -24,7 +24,7 @@ const UNKNOWN = {
   creditcard: { text: 'Creditcard, niet uitgesplitst' },
 };
 const TYPE = { checking: 'Betaalrekening', savings: 'Spaarrekening', credit: 'Creditcard' };
-const pct = (x) => `${Math.round(x * 100)} %`;
+const pct = (x) => `${Math.round(x * 100)}%`;
 
 export function Controle() {
   const { data, error, reload } = useQuery('checks', () => api.checks());
@@ -59,7 +59,7 @@ function Content({ c, balances }) {
         const info = UNKNOWN[u.key] || { text: cat.name };
         const to = info.to ? info.to() : `/overzicht/bakje/${u.category_id}`;
         return html`<${ListRow} key=${u.key} emoji=${cat.emoji || '❔'} color=${cat.color || 'gray'} title=${cat.name || u.key}
-          subtitle=${info.text} value=${html`<span class="num">${euros(u.per_month_cents)} p/m</span>`} chevron onClick=${() => navigate(to)} />`;
+          subtitle=${info.text} value=${html`<span class="num">${euros(u.per_month_cents)}/mnd</span>`} chevron onClick=${() => navigate(to)} />`;
       })}
     </${List}>`}
 

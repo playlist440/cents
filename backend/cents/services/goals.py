@@ -385,6 +385,10 @@ def _status(p: dict, today: date) -> None:
             status = "no_date"
         elif deposit and deposit < needed:
             status = "behind"
+        elif not deposit and p["advised_cents"] - base > max(0.1 * p["advised_cents"], needed):
+            # no monthly amount known (transfers are not linked to potjes): compare the balance
+            # with what should be there by now, with a month of slack (audit 2026-12 H3)
+            status = "behind"
         else:
             status = "on_track"
         p["progress"] = round(min(1.0, max(0.0, base / target)), 4) if target > 0 else 0.0
@@ -548,8 +552,8 @@ def irregular_suggestions(lg: ledger_mod.Ledger, names: str) -> list[dict]:
 
 def room_for(conn: sqlite3.Connection, lg: ledger_mod.Ledger, monthly: int) -> dict | None:
     """Does the monthly saving for all potjes fit (audit A5)? "Over per maand" is the one of the
-    Overzicht (outlook.tempo); only investing that is set up to repeat comes off, as its own
-    number."""
+    Overzicht (outlook.tempo); the repaid part of the mortgage (saved, but not cash) and
+    investing that is set up to repeat come off, each as its own number."""
     from . import outlook                  # local import: outlook reads the goals
     tempo = outlook.tempo(lg)
     if tempo is None:
@@ -559,8 +563,12 @@ def room_for(conn: sqlite3.Connection, lg: ledger_mod.Ledger, monthly: int) -> d
                             if i["direction"] == "out" and i["status"] != "ended" and invest_key is not None
                             and i["category_id"] == invest_key))
     over = tempo["avg_net_cents"]
-    available = over - investing
-    return {"avg_over_cents": over, "investing_cents": investing, "available_cents": available,
+    # the repaid part of the mortgage/debt counts as saved in the result, but it is money that
+    # has left: it cannot go into a potje (SPEC 9, audit 2026-12 K1)
+    recent = lg.complete_before(lg.current(), outlook.TEMPO_MONTHS)
+    repaid = int(round(sum(lg.flows_for(p).repaid for p in recent) / len(recent))) if recent else 0
+    available = over - repaid - investing
+    return {"avg_over_cents": over, "repaid_cents": repaid, "investing_cents": investing, "available_cents": available,
             "monthly_cents": monthly, "fits": available >= monthly,
             "difference_cents": available - monthly, "months": tempo["periods"]}
 

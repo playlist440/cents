@@ -37,6 +37,9 @@ from .periods import Period
 INCOME, FIXED, DAILY, SAVING = "income", "fixed", "daily", "saving"
 SPENDING = (FIXED, DAILY)
 UNSORTED_INCOME_FROM = 50000      # € 500: unsorted money in from this amount counts as income
+EXTRA_NEAR_DAYS = 20              # an extra paid this close to a regular payment is repayment only
+EXTRA_PAYMENT = 1.5               # a linked payment above 1,5 × the usual one holds an extra aflossing
+FIRST_GRACE_DAYS = 3               # the first period counts when the data starts at most this late
 
 
 @dataclass
@@ -120,11 +123,12 @@ class Ledger:
         return Flows(p, daily_by_day=[0] * p.days_total, result_by_day=[0] * p.days_total)
 
     def first_complete(self) -> Period | None:
-        """The first period fully covered by data (a quiet first week is allowed)."""
+        """The first period fully covered by data. Fixed costs come right after payday, so data
+        that starts more than a few days into a period misses them (audit 2026-12)."""
         if self.first is None:
             return None
         p = self.period_of(self.first)
-        if self.first > p.start + timedelta(days=6):
+        if self.first > p.start + timedelta(days=FIRST_GRACE_DAYS):
             p = self.shift(p, 1)
         return p
 
@@ -268,19 +272,39 @@ def build(conn: sqlite3.Connection) -> Ledger:
         r["bucket"] = bucket(r, cat_ids, unexplained, unsorted_cat)
     early = _early_income(rows, pid_by_date, sd)
     from . import assets, mortgage               # local import: both read ledger rows
-    splits = assets.split_configs(conn)           # linked debts (SPEC 7.3)
+    splits = {k: (v, v, "") for k, v in assets.split_configs(conn).items()}   # linked debts (SPEC 7.3)
     m_split = mortgage.split_config(conn)
     if m_split:
-        splits[m_split[0]] = m_split[1]           # the mortgage wins a shared merchant
+        splits[m_split[0]] = m_split[1:]          # the mortgage wins a shared merchant
     if splits:
-        for r in rows:
+        linked_rows = [r for r in rows if r["merchant_key"] in splits and r["bucket"]
+                       and r["bucket"][0] == FIXED and r["bucket"][2] > 0 and r["account_type"] == "checking"]
+        regular: dict[str, int] = {}
+        for key in splits:
+            amounts = sorted(r["bucket"][2] for r in linked_rows if r["merchant_key"] == key)
+            if amounts:
+                regular[key] = amounts[len(amounts) // 2]
+        def is_extra(r: dict) -> bool:
+            return r["bucket"][2] > EXTRA_PAYMENT * regular.get(r["merchant_key"], r["bucket"][2])
+        regular_days = {key: [date.fromisoformat(r["date"]) for r in linked_rows
+                              if r["merchant_key"] == key and not is_extra(r)] for key in splits}
+        for r in linked_rows:
             b = r["bucket"]
-            share = splits.get(r["merchant_key"])
-            if (share and b and b[0] == FIXED and b[2] > 0 and r["account_type"] == "checking"):
-                repaid = int(round(b[2] * share))
-                if repaid:
-                    r["repaid"] = repaid
-                    r["bucket"] = (FIXED, b[1], b[2] - repaid)
+            now, before, cutoff = splits[r["merchant_key"]]
+            share = before if r["date"] <= cutoff else now
+            # an extra aflossing (well above the usual payment) is repaid in full: only the
+            # regular payment holds interest. Paid on its own next to the month's regular
+            # payment it is repayment only; one payment with both holds one month's interest
+            # (audit 2026-12 K2)
+            base = b[2]
+            if is_extra(r):
+                day = date.fromisoformat(r["date"])
+                alone = any(abs((d - day).days) <= EXTRA_NEAR_DAYS for d in regular_days[r["merchant_key"]])
+                base = 0 if alone else regular[r["merchant_key"]]
+            repaid = int(round(base * share)) + (b[2] - base)
+            if repaid:
+                r["repaid"] = repaid
+                r["bucket"] = (FIXED, b[1], b[2] - repaid)
 
     from . import spread as spread_mod
     spreads = spread_mod.spread_plans(conn)
@@ -338,7 +362,9 @@ def build(conn: sqlite3.Connection) -> Ledger:
             elif grp == DAILY:
                 f.spread_daily += value
         f.counts[cat] = f.counts.get(cat, 0) + 1
-        day = (date.fromisoformat(r["date"]) - p.start).days
+        # early income (a few days before the period) counts from its first day: a negative
+        # index would land at the end of the month (audit 2026-12 M4)
+        day = max(0, (date.fromisoformat(r["date"]) - p.start).days)
         if grp == INCOME:
             f.income += value
             f.income_by_cat[cat] = f.income_by_cat.get(cat, 0) + value

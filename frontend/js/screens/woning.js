@@ -11,7 +11,7 @@ import { openSheet } from '../router.js';
 import { money, euros, longDate, monthLabel } from '../format.js';
 import { Screen, NavButton } from '../components/Screen.js';
 import { List, ListRow, Section } from '../components/List.js';
-import { Segmented } from '../components/Controls.js';
+import { Segmented, Switch } from '../components/Controls.js';
 import { Skeleton, EmptyState } from '../components/Feedback.js';
 import { Sheet, SheetButton } from '../components/Sheet.js';
 import { TextField, AmountField, DateField } from '../components/Fields.js';
@@ -74,10 +74,10 @@ function Now({ p, home }) {
   return html`<${Section} title="Nu"><${Stats} items=${[
     home.home_cents != null && ['Woningwaarde', money(home.home_cents)],
     home.debt_cents != null && ['Openstaande schuld', money(home.debt_cents)],
-    home.equity_cents != null && ['Overwaarde', money(home.equity_cents), home.equity_cents >= 0 ? ' is-income' : ' is-expense'],
+    home.equity_cents != null && ['Overwaarde (geschat)', money(home.equity_cents), home.equity_cents >= 0 ? ' is-income' : ' is-expense'],
     repaid != null && ['Afgelost', `${money(repaid)} · ${fracPct(home.repaid_pct || 0)}`],
     t?.avg_rate != null && ['Gemiddelde rente', ratePct(t.avg_rate, 2)],
-    t && ['Schuldvrij', t.debt_free ? ym(t.debt_free) : `restschuld ${euros(t.end_debt_cents)}`],
+    t && ['Schuldvrij (verwachting)', t.debt_free ? ym(t.debt_free) : `restschuld ${euros(t.end_debt_cents)}`],
   ]} /></${Section}>`;
 }
 
@@ -100,7 +100,8 @@ function Ltv({ l }) {
       ${l.next_band != null && html`<div class="wo-note">
         Onder ${Math.round(l.next_band * 100)}%: nog <b class="num">${money(l.to_next_cents)}</b> extra aflossen${l.next_date ? html`, of vanzelf rond <b>${ym(l.next_date)}</b>` : ''}.
       </div>`}
-      <div class="wo-foot">${l.home_kind ? HOME_KIND[l.home_kind] : 'Waarde'} ${money(l.home_cents)} · ${longDate(l.home_date)}</div>
+      <div class="wo-foot">${l.home_kind ? HOME_KIND[l.home_kind] : 'Waarde'} ${money(l.home_cents)} · ${longDate(l.home_date)}${l.home_kind !== 'taxatie'
+        ? '. Je geldverstrekker rekent met een taxatie: de risicoklasse verandert pas na een herwaardering bij de bank.' : ''}</div>
     </div>
   </${Section}>`;
 }
@@ -123,9 +124,9 @@ function Monthly({ p }) {
       </ul>
     </div>
     <${List}>
-      ${tax && html`<${ListRow} title="Renteaftrek" subtitle=${`${ratePct(tax.tax_rate, 2)} over rente min eigenwoningforfait ${euros(tax.forfait_cents)}${tax.woz_assumed ? ' (laatste WOZ)' : ''}`}
+      ${tax && html`<${ListRow} title="Renteaftrek (geschat)" subtitle=${`${tax.year}${tax.provisional ? ' (voorlopig)' : ''}: ${ratePct(tax.tax_rate, 2)} over de rente${tax.interest_year_cents < tax.interest_all_year_cents ? ' van aftrekbare delen' : ''} min eigenwoningforfait ${euros(tax.forfait_cents)}${tax.woz_assumed ? ' (laatste WOZ)' : ''}`}
         value=${html`<span class="num">${signed(-tax.refund_month_cents)}</span>`} />`}
-      ${tax && html`<${ListRow} title=${html`<strong>Netto</strong>`} value=${html`<strong class="num">${money(tax.net_monthly_cents)}</strong>`} />`}
+      ${tax && html`<${ListRow} title=${html`<strong>Netto (geschat)</strong>`} value=${html`<strong class="num">${money(tax.net_monthly_cents)}</strong>`} />`}
       ${check && html`<${ListRow} title="Afschrijving bank" subtitle=${Math.abs(check.paid_cents - check.computed_cents) > Math.max(500, check.computed_cents * 0.02) ? 'wijkt af van de berekening: kloppen rente en einddatum?' : 'klopt met de berekening'}
         value=${html`<span class="num">${money(check.paid_cents)}</span>`} />`}
     </${List}>
@@ -139,13 +140,14 @@ function Parts({ p }) {
     ${p.parts.map((x) => {
       const sub = x.missing.length
         ? 'Vul rente en einddatum in'
-        : [KIND_LABEL[x.kind], ratePct(x.rate), x.fixed_until && x.fixed_until < x.end_date ? `vast tot ${year(x.fixed_until)}` : 'rentevast', `tot ${year(x.end_date)}`].join(' · ');
+        : [KIND_LABEL[x.kind], ratePct(x.rate), x.fixed_until && x.fixed_until < x.end_date ? `vast tot ${year(x.fixed_until)}` : 'rentevast', `tot ${year(x.end_date)}`,
+          x.deductible === false || (x.deductible == null && x.kind === 'interest_only') ? 'niet aftrekbaar' : null].filter(Boolean).join(' · ');
       return html`<${ListRow} key=${x.id} title=${x.name} subtitle=${sub} tint=${x.missing.length > 0}
         value=${html`<span class="vm-value"><span class="num vm-balance">${x.debt_cents != null ? money(x.debt_cents) : '—'}</span>
-          ${x.monthly_cents != null && html`<span class="num vm-result">${money(x.monthly_cents)} p/m</span>`}</span>`}
+          ${x.monthly_cents != null && html`<span class="num vm-result">${money(x.monthly_cents)} /mnd</span>`}</span>`}
         chevron onClick=${() => openSheet(MortgagePartSheet, { part: x })} />`;
     })}
-    ${p.total && html`<${ListRow} title="Nog te betalen rente" subtitle=${p.total.debt_free ? `tot ${ym(p.total.debt_free)}` : null}
+    ${p.total && html`<${ListRow} title="Nog te betalen rente (verwachting)" subtitle=${p.total.debt_free ? `tot ${ym(p.total.debt_free)}` : null}
       value=${html`<span class="num">${money(p.total.remaining_interest_cents)}</span>`} />`}
     ${p.total?.end_debt_cents > 100 && html`<${ListRow} title="Restschuld op einddatum" value=${html`<span class="num">${money(p.total.end_debt_cents)}</span>`} />`}
   </${List}></${Section}>`;
@@ -177,7 +179,7 @@ function Resets({ p }) {
     ${p.resets.map((r) => html`<${ListRow} key=${r.date} title=${`${longDate(r.date)} · ${r.parts.map((x) => x.name).join(', ')}`}
       subtitle=${`${r.parts.map((x) => ratePct(x.rate)).join(', ')} → ${ratePct(r.rate_after, 2)} · schuld dan ${euros(r.debt_cents)}`}
       value=${html`<span class="vm-value"><span class=${'num vm-balance ' + (r.delta_cents > 0 ? 'is-expense' : 'is-income')}>${signed(r.delta_cents)}</span>
-        <span class="num vm-result">p/m · ${euros(r.monthly_after_cents)}</span></span>`}
+        <span class="num vm-result">/mnd · ${euros(r.monthly_after_cents)}</span></span>`}
       onClick=${() => openSheet(AssumptionSheet, { a: p.assumptions })} chevron />`)}
   </${List}></${Section}>`;
 }
@@ -196,16 +198,18 @@ function Extra({ x, onPick }) {
     <${List}>
       ${x.parts.length > 1 && html`<li class="field-row"><span class="field-label">Op</span>
         <${Segmented} value=${part} onChange=${setPart} size="small" label="Leningdeel"
-          options=${x.parts.map((q) => [q.id, `${q.name.split(/\s+[–-]\s+/)[0].slice(0, 12)} · ${ratePct(q.rate, 2)}`])} /></li>`}
+          options=${x.parts.map((q) => [q.id, `${q.name.split(/\s+[–-]\s+/)[0].slice(0, 12)} · ${ratePct(q.net_rate ?? q.rate, 2)} netto`])} /></li>`}
       <${AmountField} label="Bedrag" cents=${cents} onChange=${setCents} />
     </${List}>
     <${Stats} items=${[
       ['Maandlast omlaag', `${money(x.monthly_lower_cents)} → ${money(x.monthly_after_cents)}`, ' is-income'],
+      x.months_shorter > 0 && ['Of eerder klaar', `${x.months_shorter} ${x.months_shorter === 1 ? 'maand' : 'maanden'}`, ' is-income'],
       ['Minder rente, totaal', money(x.interest_saved_cents), ' is-income'],
       ['Na belasting', money(x.net_saved_cents)],
-      ['Netto rendement', ratePct(x.net_rate, 2)],
+      ['Rendement na belasting', ratePct(x.net_rate, 2)],
       x.free_repay_cents && ['Boetevrij per jaar', money(x.free_repay_cents)],
     ]} />
+    <p class="list-footer">Je geldverstrekker bepaalt of je maandlast omlaag gaat of je eerder klaar bent. Afgelost geld kun je niet meer gebruiken: houd eerst je buffer op peil.</p>
   </${Section}>`;
 }
 
@@ -260,7 +264,7 @@ function AssumptionSheet({ a, close }) {
   return html`<${Sheet} title="Aannames" leading=${html`<${SheetButton} onClick=${close}>Annuleer</${SheetButton}>`}
       trailing=${html`<${SheetButton} bold onClick=${save} disabled=${busy}>Bewaar</${SheetButton}>`}>
     <div class="sheet-pad">
-      <${List} footer=${`Standaard: ${ratePct(4.3, 1)} (gemiddelde rente 10 jaar vast, NHG), het hoogste aftrektarief van dit jaar (${ratePct(a.tax_max, 2)}) en 10%.`}>
+      <${List} footer=${`Standaard: ${ratePct(4.3, 1)} (gemiddelde rente 10 jaar vast met NHG, peil december 2026; vul liever een actuele offerte in), het hoogste aftrektarief van dit jaar (${ratePct(a.tax_max, 2)}; met een lager inkomen kan het lager zijn) en 10%.`}>
         <${TextField} label="Rente na renteherziening %" value=${v.scenario_rate} onInput=${set('scenario_rate')} inputmode="decimal" />
         <${TextField} label="Aftrektarief %" value=${v.tax_rate} onInput=${set('tax_rate')} inputmode="decimal" />
         <${TextField} label="Boetevrij per jaar %" value=${v.free_repay_pct} onInput=${set('free_repay_pct')} inputmode="decimal" />
@@ -274,7 +278,8 @@ function AssumptionSheet({ a, close }) {
 
 export function MortgagePartSheet({ part, close }) {
   const [v, setV] = useState({ name: part.name, kind: part.kind || 'annuity', rate: rateText(part.rate), fixed_until: part.fixed_until,
-    start_date: part.start_date, end_date: part.end_date, amount_cents: part.amount_cents ?? null });
+    start_date: part.start_date, end_date: part.end_date, amount_cents: part.amount_cents ?? null,
+    deductible: part.deductible ?? (part.kind || 'annuity') !== 'interest_only' });
   const [busy, setBusy] = useState(false);
   const set = (k) => (x) => setV((o) => ({ ...o, [k]: x }));
   const save = async () => {
@@ -283,7 +288,7 @@ export function MortgagePartSheet({ part, close }) {
     setBusy(true);
     try {
       await api.updateMortgagePart(part.id, { name: v.name.trim() || part.name, kind: v.kind, rate, fixed_until: v.fixed_until || null,
-        start_date: v.start_date || null, end_date: v.end_date || null, amount_cents: v.amount_cents || null });
+        start_date: v.start_date || null, end_date: v.end_date || null, amount_cents: v.amount_cents || null, deductible: v.deductible });
       invalidate();
       close();
     } catch (err) {
@@ -297,8 +302,11 @@ export function MortgagePartSheet({ part, close }) {
       <${List}>
         <${TextField} label="Naam" value=${v.name} onInput=${set('name')} maxLength=${60} />
         <li class="field-row"><span class="field-label">Vorm</span>
-          <${Segmented} value=${v.kind} onChange=${set('kind')} size="small" label="Aflosvorm"
+          <${Segmented} value=${v.kind} onChange=${(k) => setV((o) => ({ ...o, kind: k, deductible: k !== 'interest_only' }))} size="small" label="Aflosvorm"
             options=${[['annuity', 'Annuïtair'], ['linear', 'Lineair'], ['interest_only', 'Aflossingsvrij']]} /></li>
+      </${List}>
+      <${List} footer="Aflossingsvrij en afgesloten vanaf 2013: meestal geen renteaftrek. Met overgangsrecht (van vóór 2013) wel.">
+        <${ListRow} title="Rente aftrekbaar" accessory=${html`<${Switch} checked=${v.deductible} onChange=${set('deductible')} label="Rente aftrekbaar" />`} />
       </${List}>
       <${List} header="Rente">
         <${TextField} label="Rente %" value=${v.rate} onInput=${set('rate')} inputmode="decimal" placeholder="3,5" />

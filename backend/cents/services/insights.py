@@ -323,7 +323,7 @@ def buffer(conn: sqlite3.Connection, lg: Ledger, p: Period, ov: dict) -> list[di
     b = ov.get("buffer")
     if len(lg.complete_before(p, 6)) < 2 or not b or b["months"] is None or b["saved_cents"] <= 0:
         return []
-    title = f"Je buffer dekt {one_decimal(b['months'])} maanden vaste lasten"
+    title = f"Je buffer dekt {one_decimal(b['months'])} maanden uitgaven"
     if b["saved_cents"] < b["target_cents"]:
         detail = (f"Doel: {euro(b['target_cents'])}"
                   + (f", {one_decimal(b['target_months'])} maanden" if b["target_months"] else ""))

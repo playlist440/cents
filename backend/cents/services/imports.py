@@ -9,6 +9,7 @@ import hashlib
 import json
 import logging
 import sqlite3
+from datetime import date
 from typing import Iterator
 
 from .. import db, hooks
@@ -197,7 +198,7 @@ def empty_result(filename: str, error: str | None = None) -> dict:
     return {"filename": filename, "format": None, "ok": False, "error": error,
             "account_id": None, "account_name": None, "is_new_account": False,
             "new_accounts": [], "new": 0, "duplicates": 0, "enriched": 0,
-            "date_from": None, "date_to": None, "import_id": None,
+            "date_from": None, "date_to": None, "import_id": None, "merged": 0,
             "error_code": None, "choices": None, "investment": None}
 
 
@@ -256,6 +257,9 @@ def _store(conn: sqlite3.Connection, filename: str, fmt: str,
             pending.clear()
     if pending:
         conn.executemany(INSERT_SQL, pending)
+    result["merged"] = sum(_merge_manual(conn, account["id"], import_id)
+                           for account, *_ in accounts.values())
+    result["new"] -= result["merged"]
     # Balances corrected at the end of a statement (descending file, wrong opening balance):
     # rows of this import get the corrected chain, older rows only when they had none.
     for _, _, _, positions, st in accounts.values():
@@ -272,6 +276,37 @@ def _store(conn: sqlite3.Connection, filename: str, fmt: str,
         "n_duplicate": result["duplicates"], "n_enriched": result["enriched"],
         "date_from": date_from, "date_to": date_to,
     })
+
+
+MERGE_DAYS = 3
+
+
+def _merge_manual(conn: sqlite3.Connection, account_id: int, import_id: int) -> int:
+    """A payment entered by hand that now comes in from the bank is one payment, not two
+    (audit 2026-12 M6): the same account and amount, at most three days apart. The hand-made
+    row takes the bank's facts and stays (its bakje, note, tags and links remain); the new
+    row goes."""
+    manual = db.rows(conn, "SELECT id, date, amount_cents FROM transactions "
+                           "WHERE account_id = ? AND manual = 1 ORDER BY date, id", (account_id,))
+    if not manual:
+        return 0
+    fresh = db.rows(conn, "SELECT * FROM transactions WHERE import_id = ? AND account_id = ? "
+                          "AND manual = 0 ORDER BY date, id", (import_id, account_id))
+    used: set[int] = set()
+    merged = 0
+    for m in manual:
+        day = date.fromisoformat(m["date"])
+        match = next((t for t in fresh if t["id"] not in used and t["amount_cents"] == m["amount_cents"]
+                      and abs((date.fromisoformat(t["date"]) - day).days) <= MERGE_DAYS), None)
+        if match is None:
+            continue
+        used.add(match["id"])
+        conn.execute("DELETE FROM transactions WHERE id = ?", (match["id"],))
+        facts = {c: match[c] for c in COLUMNS}
+        facts.update(dedupe_key=match["dedupe_key"], import_id=import_id, manual=0, updated_at=db.now_iso())
+        db.update(conn, "transactions", m["id"], facts)
+        merged += 1
+    return merged
 
 
 def import_file(conn: sqlite3.Connection, filename: str, source: Source,
@@ -339,7 +374,10 @@ def import_files(conn: sqlite3.Connection, files: list[tuple[str, Source]],
             for acc in r["new_accounts"]:
                 if acc["id"] in names:
                     acc["name"], acc["type"] = names[acc["id"]]["name"], names[acc["id"]]["type"]
-    totals = {k: sum(r[k] for r in results) for k in ("new", "duplicates", "enriched")}
+    totals = {k: sum(r.get(k, 0) for r in results) for k in ("new", "duplicates", "enriched")}
+    merged = sum(r.get("merged", 0) for r in results)
+    if merged:                       # hand-made rows the bank file confirmed (audit 2026-12 M6)
+        totals["merged"] = merged
     return {"files": results, "totals": totals, "unsorted_merchants": unsorted_merchant_count(conn)}
 
 

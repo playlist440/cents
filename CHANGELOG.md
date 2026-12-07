@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.13.0 — 2026-12-07
+
+Een financieel adviseur keek mee: berekeningen, code en teksten zijn nagelopen en verbeterd.
+
+Kloppende bedragen
+- "Past het sparen?" telde de aflossing op je hypotheek als vrij geld. Dat geld staat niet meer op je rekening; het gaat er nu af.
+- Een extra aflossing aan je hypotheekverstrekker telt nu helemaal als aflossing, niet grotendeels als woonlast.
+- Eén vergeten creditcardaankoop verlaagde "Nog te besteden" maand na maand. Cents verwacht nu alleen een onverklaard bedrag als dat de laatste maanden vaker voorkwam.
+- Een spaardoel waar je nog niets in hebt gestort staat niet meer "op schema".
+- Het rendement over een periode op de fondspagina telt nu ook de winst uit verkopen mee.
+- Beleggen: een verkoop zonder bekende aankoop (een onvolledige export) maakt de waarde niet meer negatief, en het rendement in % na een verkoop klopt weer.
+- Salaris dat een paar dagen te vroeg binnenkomt telt in de maand waarvoor het bedoeld is, ook in de daggrafiek en de bakjeslijst.
+- Jaaroverzicht: "per maand" deelt alleen door de volledige maanden.
+- Een uitgave die je zelf invoerde en die later via de bank binnenkomt, wordt bij het importeren samengevoegd (zelfde rekening en bedrag, hooguit drie dagen verschil). Je bakje en notitie blijven.
+
+Tekort voorkomen
+- Cents knijpt alleen in de makkelijke bakjes (uit eten, winkelen, kleding, vrije tijd); boodschappen, verzorging en vervoer blijven buiten schot. De rest komt uit je buffer of vrij spaargeld.
+- "Bijvullen vóór" noemt nu de dag dat je onder je ondergrens komt, niet het laagste punt, met één bedrag overal.
+
+Buffer
+- De buffer telt nu in maanden uitgaven (vaste lasten plus je normale dagelijkse uitgaven), niet alleen vaste lasten.
+
+Woning
+- Renteaftrek per kalenderjaar, alleen over aftrekbare leningdelen. Aflossingsvrij is sinds 2013 standaard niet aftrekbaar; per deel kun je dat aanpassen. De cijfers voor 2027 heten "voorlopig".
+- Extra aflossen kijkt naar het rendement na belasting en zegt dat je geldverstrekker bepaalt of je maandlast omlaag gaat of je eerder klaar bent.
+- Schuld tegenover woningwaarde gebruikt bij voorkeur je laatste taxatie. Een renteherziening op de eerste van de maand geldt vanaf die maand.
+- Overwaarde, schuldvrij en netto heten "geschat" of "verwachting".
+
+Teksten
+- Eén naam per begrip: "Vaste lasten", "Resultaat", "Woning", "Niet gedekt" bij potjes; overal /mnd en /jaar en 12% zonder spatie. De Uitleg is bijgewerkt en zegt dat Cents geen persoonlijk advies geeft.
+
 ## 1.12.0 — 2026-12-05
 
 Minder uitgeven

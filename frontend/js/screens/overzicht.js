@@ -108,6 +108,9 @@ function paceStatus(pace) {
   return { text: `${euros(diff)} boven normaal`, warn: true };
 }
 
+/** The repayment counts as over (it lowers the debt), but it is not on the account (audit 2026-12 M3). */
+const repaidNote = (o) => (o.repaid_cents > 0 ? ` · waarvan ${euros(o.repaid_cents)} aflossing` : '');
+
 /** One definition of a month's result: income − fixed − daily (saving is not spending). */
 const resultOf = (o) => o.result_cents ?? o.income_cents - o.fixed_cents - o.daily_cents;
 
@@ -119,7 +122,7 @@ function heroModel(o) {
       label: `${r >= 0 ? 'Over' : 'Tekort'} in ${yearLabel(p.id)}`,
       cents: Math.abs(r),
       warn: r < 0,
-      sub: `${euros(o.income_cents)} inkomen · ${euros(o.fixed_cents + o.daily_cents)} uitgegeven`,
+      sub: `${euros(o.income_cents)} inkomen · ${euros(o.fixed_cents + o.daily_cents)} uitgegeven${repaidNote(o)}`,
     };
   }
   const daysLeft = p.days_total - p.day_index + 1;
@@ -141,9 +144,12 @@ function heroModel(o) {
       // a shortfall is told as what to do about it: spend this much less until the low point
       // (what is spent is spent; services/outlook.py prevent)
       // when cutting back is not enough, the action is topping up from savings
+      // topping up is dated at the first day the cuts do not reach (an early dip) and is the one
+      // rounded amount of the card and the popup (audit 2026-12 H1, M2)
       label: !short ? `Nog te besteden tot ${shortDate(f.payday)}`
-        : `${f.prevent && !f.prevent.covered ? 'Bijvullen vóór' : 'Minder uitgeven tot'} ${shortDate(f.low_date || o.checking_warning?.date || f.payday)}`,
-      cents: short ? -f.total_cents : f.total_cents,
+        : f.prevent?.covered ? `Minder uitgeven tot ${shortDate(f.prevent.date)}`
+        : `Bijvullen vóór ${shortDate(f.prevent?.topup_date || o.checking_warning?.first_date || f.low_date || f.payday)}`,
+      cents: !short ? f.total_cents : f.prevent && !f.prevent.covered ? f.prevent.topup_cents : -f.total_cents,
       warn: short,
       // what is left per day on top of the normal pace: the same thing as the big number
       perDay: f.per_day_cents ?? null,
@@ -162,7 +168,7 @@ function heroModel(o) {
     label: r >= 0 ? 'Over' : 'Tekort',
     cents: Math.abs(r),
     warn: r < 0,
-    sub: `${euros(o.income_cents)} inkomen · ${euros(o.fixed_cents + o.daily_cents)} uitgegeven`,
+    sub: `${euros(o.income_cents)} inkomen · ${euros(o.fixed_cents + o.daily_cents)} uitgegeven${repaidNote(o)}`,
   };
 }
 
@@ -272,23 +278,25 @@ function CheckingWarning({ o, desk = false }) {
   if (!o.period.is_current || !w) return null;
   // the same shortfall and date as the hero (services/outlook.py checking_warning)
   const short = w.short_cents ?? w.floor_cents - w.low_cents;
+  const first = w.first_date || w.date;
   const pv = o.free?.prevent;
   const all = pv?.cuts || [];
   // the four biggest, the rest together
   const cuts = all.length > 4 ? [...all.slice(0, 3), { category_id: 'rest', name: `${all.length - 3} andere bakjes`,
     cut_cents: all.slice(3).reduce((t, c) => t + c.cut_cents, 0), budget_cents: all.slice(3).reduce((t, c) => t + c.budget_cents, 0) }] : all;
-  // with cuts, only the rest has to come from savings (in fifties, like the warning)
-  const rest = pv && !pv.covered ? Math.ceil((pv.short_cents - pv.cut_cents) / 5000) * 5000 : null;
-  const transfer = w.suggest_cents > 0 && (!pv || !pv.covered) ? (rest && rest <= w.suggest_cents ? rest : w.suggest_cents) : null;
+  // one amount to top up everywhere: rounded to fifties (services/outlook.py prevent topup_cents)
+  const topup = pv ? (pv.covered ? 0 : pv.topup_cents) : Math.ceil(short / 5000) * 5000;
+  const canMove = pv ? pv.from_savings : w.suggest_cents > 0;
+  const topupDate = pv?.topup_date || first;
   const label = [
     `Voorkom een tekort van ${euros(short)} rond ${shortDate(w.date)}.`,
     cuts.length ? `Geef tot dan minder uit aan ${cuts.map((c) => `${c.name}: ${euros(c.cut_cents)} minder, hooguit ${euros(c.budget_cents)}`).join('; ')}.` : '',
-    transfer ? `Of zet ${euros(transfer)} over van de spaarrekening.` : (!cuts.length && !w.suggest_cents ? 'Er staat niet genoeg op de spaarrekening om het aan te vullen.' : ''),
+    topup > 0 ? (canMove ? `Zet vóór ${shortDate(topupDate)} ${euros(topup)} over uit je buffer of vrij spaargeld.` : `Vul vóór ${shortDate(topupDate)} ${euros(topup)} aan; er staat te weinig vrij spaargeld.`) : '',
   ].filter(Boolean).join(' ');
   const Tag = cuts.length ? 'button' : 'div';
   return html`<${Tag} class=${'chk-warn card' + (desk ? ' dk-card' : '') + (cuts.length ? ' has-cuts is-button' : '')}
       role=${cuts.length ? null : 'status'} aria-label=${cuts.length ? `${label} Toon details` : label} aria-haspopup=${cuts.length ? 'dialog' : null}
-      onClick=${cuts.length ? (e) => openPopover(e.currentTarget, () => html`<${PreventDetail} p=${pv} w=${w} transfer=${transfer} />`, { width: 340, label: 'Minder uitgeven' }) : null}>
+      onClick=${cuts.length ? (e) => openPopover(e.currentTarget, () => html`<${PreventDetail} p=${pv} />`, { width: 340, label: 'Minder uitgeven' }) : null}>
     <span class="chk-warn-icon" aria-hidden="true"><${Icon} name="warning" size=${18} stroke=${2.1} /></span>
     <span class="chk-warn-text" aria-hidden="true">
       <span class="chk-warn-title">${!cuts.length ? 'Betaalrekening' : pv.covered ? `Zo kom je zonder tekort tot ${shortDate(w.date)}` : `Minder uitgeven tot ${shortDate(w.date)} scheelt ${euros(pv.cut_cents)}`}</span>
@@ -297,16 +305,16 @@ function CheckingWarning({ o, desk = false }) {
             <span class="chk-cut-name">${c.emoji && html`<span class="chk-cut-emoji">${c.emoji}</span>`}${c.name}</span>
             <span class="num chk-cut-amt"><b class="c-warn">−${euros(c.cut_cents)}</b> · max ${euros(c.budget_cents)}</span>
           </li>`)}</ul>
-          ${!pv.covered && html`<span class="chk-warn-sub num">De rest, <b class="c-warn">${euros(pv.short_cents - pv.cut_cents)}</b>, moet je bijvullen${w.suggest_cents ? ' van je spaarrekening' : ''}</span>`}`
-        : html`<span class="chk-warn-sub num">Tekort op ${shortDate(w.date)} · <b class="c-warn">${euros(short)}</b></span>`}
+          ${topup > 0 && html`<span class="chk-warn-sub num">Bijvullen vóór ${shortDate(topupDate)}: <b class="c-warn">${euros(topup)}</b>${canMove ? ' uit je buffer of vrij spaargeld' : ', er staat te weinig vrij spaargeld'}</span>`}`
+        : html`<span class="chk-warn-sub num">Onder je ondergrens vanaf ${shortDate(first)} · tekort <b class="c-warn">${euros(short)}</b></span>`}
     </span>
-    ${transfer && html`<span class="mini-chip tone-warn chk-warn-chip num" aria-hidden="true">${euros(transfer)} overzetten</span>`}
+    ${topup > 0 && canMove && html`<span class="mini-chip tone-warn chk-warn-chip num" aria-hidden="true">${euros(topup)} overzetten</span>`}
     ${cuts.length > 0 && html`<span class="chk-warn-chev" aria-hidden="true"><${Icon} name="chevron-right" size=${14} stroke=${2.6} /></span>`}
   </${Tag}>`;
 }
 
 /** The popup behind the card: per bakje normal → at most, per week, and how it adds up. */
-function PreventDetail({ p, w, transfer }) {
+function PreventDetail({ p }) {
   const dayBudget = p.covered && p.day_budget_cents != null ? p.day_budget_cents : null;
   const go = (id) => { closeMenu(); navigate(`/overzicht/bakje/${id}`); };
   return html`<div class="free-pop prevent-pop">
@@ -320,17 +328,19 @@ function PreventDetail({ p, w, transfer }) {
         <span class="prevent-cut num c-warn">−${euros(c.cut_cents)}</span>
         <span class="prevent-detail num">${c.budget_cents >= 100
           ? `normaal ${euros(c.normal_cents)} → max ${euros(c.budget_cents)}${c.week_budget_cents != null ? ` · ${euros(c.week_budget_cents)} per week` : ''}`
-          : `normaal ${euros(c.normal_cents)} → even niets`}</span>
+          : `normaal ${euros(c.normal_cents)} → tot dan niets`}</span>
         <span class="prevent-bar" aria-hidden="true"><i style=${{ width: `${Math.min(100, (c.share || 0) * 100)}%` }}></i></span>
       </button></li>`)}
     </ul>
     <dl class="free-rows">
       <div class="free-row"><dt>Minder uitgeven</dt><dd class="num">${euros(p.cut_cents)}</dd></div>
-      ${p.rest_cents > 0 && html`<div class="free-row"><dt>Bijvullen van spaarrekening</dt><dd class="num">${euros(transfer || p.rest_cents)}</dd></div>`}
+      ${p.topup_cents > 0 && html`<div class="free-row"><dt>Bijvullen vóór ${shortDate(p.topup_date || p.date)}</dt><dd class="num">${euros(p.topup_cents)}</dd></div>`}
       <div class="free-row is-total"><dt>Tekort voorkomen</dt><dd class="num">${euros(p.short_cents)}</dd></div>
     </dl>
     ${dayBudget != null && html`<p class="prevent-note num">Samen hooguit ${euros(dayBudget)} per dag aan dagelijkse uitgaven (normaal ${euros(p.normal_day_cents)}).</p>`}
-    <p class="prevent-note">${p.floor_cents > 0 ? `Met je ondergrens van ${euros(p.floor_cents)}. ` : ''}Wat al is uitgegeven telt niet mee; ${p.rest_cents > 0 ? 'ook met veel minder uitgeven is het niet helemaal te halen.' : 'eerst wat makkelijk kan, boodschappen en vervoer zo min mogelijk.'}</p>
+    <p class="prevent-note">${p.floor_cents > 0 ? `Met je ondergrens van ${euros(p.floor_cents)}. ` : ''}Cents bespaart alleen op wat kan wachten; boodschappen, vervoer en verzorging blijven zoals ze zijn. ${p.topup_cents > 0
+      ? (p.from_savings ? 'De rest vang je op met je buffer: daar is hij voor.' : 'Er staat te weinig in je buffer en vrij spaargeld om de rest op te vangen.')
+      : 'Wat al is uitgegeven telt niet mee.'}</p>
     <button class="dk-link free-link" onClick=${() => { closeMenu(); navigate('/instellingen/aannames'); }}>Ondergrens aanpassen</button>
   </div>`;
 }
@@ -416,7 +426,7 @@ function Hero({ o, canPrev, canNext, setPeriod, desk = false }) {
 }
 
 const YEAR_SERIES = [
-  { key: 'fixed_cents', name: 'Vast', color: 'var(--chart-fixed, var(--indigo))' },
+  { key: 'fixed_cents', name: 'Vaste lasten', color: 'var(--chart-fixed, var(--indigo))' },
   { key: 'daily_cents', name: 'Dagelijks', color: 'var(--chart-daily, var(--blue))' },
   { key: 'saved_cents', name: 'Gespaard', color: 'var(--chart-saved, var(--teal))' },
 ];
@@ -750,7 +760,7 @@ function Upcoming({ o, desk = false }) {
 
 /* ---------- Hoe staan we ervoor ---------- */
 
-const pctText = (x) => (x == null ? '–' : `${Math.round(x * 100)} %`);
+const pctText = (x) => (x == null ? '–' : `${Math.round(x * 100)}%`);
 const monthsText = (m) => `${String(m).replace('.', ',')} ${m === 1 ? 'maand' : 'maanden'}`;
 
 /** A share as a bar with a tick for the rule of thumb (no traffic lights, no sentence). */
@@ -779,30 +789,32 @@ function healthRows(h) {
     value: b?.months != null ? monthsText(b.months) : 'Nog geen',
     sub: b?.months != null && hlSub(html`<${NormBar} value=${b.months} norm=${goal} scale=${Math.max(goal, b.months) * 1.25} more />`,
       b.target_cents ? `${euros(b.saved_cents)} van ${euros(b.target_cents)}` : euros(b.saved_cents)),
-    label: `Buffer: ${b?.months != null ? monthsText(b.months) : 'nog geen'} vaste lasten. Doel ${monthsText(goal)}.`,
+    label: `Buffer: ${b?.months != null ? monthsText(b.months) : 'nog geen'} uitgaven. Doel ${monthsText(goal)}.`,
     to: b?.source === 'potje' ? '/potjes' : '/instellingen/aannames',
   });
   if (h.income_cents > 0) {
     rows.push({
       key: 'housing', emoji: '🏠', color: 'orange', title: 'Woonlasten', value: pctText(h.housing.share),
       sub: hlSub(html`<${NormBar} value=${h.housing.share} norm=${1 / 3} />`, `${euros(h.housing.cents)} per maand`),
-      label: `Woonlasten: ${pctText(h.housing.share)} van je inkomen, ${euros(h.housing.cents)} per maand. Vuistregel: hooguit een derde.`,
+      label: `Woonlasten: ${pctText(h.housing.share)} van je inkomen, ${euros(h.housing.cents)} per maand. Vuistregel: hooguit een derde van je netto inkomen.`,
       to: '/vaste-lasten',
     });
     rows.push({
-      key: 'fixed', emoji: '📌', color: 'indigo', title: 'Vaste lasten', value: pctText(h.fixed.share),
+      // with the full mortgage payment: the tile Vaste lasten leaves the repayment out (it is saved)
+      key: 'fixed', emoji: '📌', color: 'indigo', title: 'Vaste lasten met aflossing', value: pctText(h.fixed.share),
       sub: hlSub(html`<${NormBar} value=${h.fixed.share} norm=${0.6} />`, `${euros(h.fixed.cents)} per maand`),
-      label: `Vaste lasten: ${pctText(h.fixed.share)} van je inkomen, ${euros(h.fixed.cents)} per maand. Boven de 60 procent wordt het meestal krap.`,
+      label: `Vaste lasten met aflossing: ${pctText(h.fixed.share)} van je netto inkomen, ${euros(h.fixed.cents)} per maand. Boven de 60 procent wordt het meestal krap.`,
       to: '/vaste-lasten',
     });
     const sv = h.saving;
     const repaid = sv.repaid_cents > 0 ? ` · aflossing ${euros(sv.repaid_cents)}` : '';
     rows.push({
-      key: 'saving', emoji: '🐷', color: 'pink', title: 'Sparen',
+      // without the repayment: that is in Vaste lasten above (the tile Gespaard counts it in)
+      key: 'saving', emoji: '🐷', color: 'pink', title: sv.repaid_cents > 0 ? 'Sparen zonder aflossing' : 'Sparen',
       value: sv.cents > 0 ? pctText(sv.share) : 'Niets opzij',
       sub: hlSub(sv.cents > 0 && html`<${NormBar} value=${sv.share} norm=${0.1} scale=${0.4} more />`,
         `${sv.cents >= 0 ? '' : '− '}${euros(Math.abs(sv.cents))} per maand${repaid}`),
-      label: `Sparen: ${sv.cents > 0 ? pctText(sv.share) + ' van je inkomen' : 'niets opzij'}, ${euros(sv.cents)} per maand${repaid}. Vuistregel: 10 procent.`,
+      label: `Sparen${sv.repaid_cents > 0 ? ' zonder aflossing' : ''}: ${sv.cents > 0 ? pctText(sv.share) + ' van je netto inkomen' : 'niets opzij'}, ${euros(sv.cents)} per maand${repaid}. Vuistregel: 10 procent.`,
       to: '/potjes',
     });
   }
@@ -830,7 +842,7 @@ function healthRows(h) {
   const action = maybe.length ? 'Koppel' : (loans.length || later.length || !d.known) ? 'Toevoegen' : null;
   rows.push({
     key: 'debts', emoji: '🧾', color: 'gray', title: 'Schulden',
-    value: !d.known ? 'Geen bekend' : d.total_cents > 0 ? euros(d.total_cents) : 'Hypotheek',
+    value: !d.known ? 'Geen bekend' : d.total_cents > 0 ? euros(d.total_cents) : 'Alleen hypotheek',
     sub: (parts.length || action) && html`<span class="hl-sub">${parts.length > 0 && html`<span class="hl-sub-text num">${parts.join(' · ')}</span>`}${action && html`<span class="mini-chip tone-info hl-action">${action}</span>`}</span>`,
     label: `Schulden: ${!d.known ? 'geen bekend' : parts.join(', ')}.${maybe.length ? ` Is ${maybe.map((x) => x.name).join(' of ')} de hypotheek? Koppel die betaling bij Vermogen.` : ''}${loans.length ? ` ${loans.map((x) => x.name).join(' en ')} staat nog niet bij Vermogen.` : ''}${later.length ? ' Achteraf betaald: staat er nog iets open?' : ''}`,
     to: '/vermogen',

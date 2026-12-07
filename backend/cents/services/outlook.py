@@ -180,20 +180,39 @@ def monthly_fixed(lg: Ledger, items: list[dict]) -> float:
     return 0.0
 
 
+def monthly_daily(lg: Ledger) -> float:
+    """Normal daily spending per month: the median of the last up to six complete periods,
+    without one-off purchases that are spread."""
+    vals = sorted(lg.flows_for(p).daily - lg.flows_for(p).spread_daily
+                  for p in lg.complete_before(lg.current(), TYPICAL_MONTHS))
+    if not vals:
+        return 0.0
+    n = len(vals)
+    return max(0.0, vals[n // 2] if n % 2 else (vals[n // 2 - 1] + vals[n // 2]) / 2)
+
+
+def monthly_costs(lg: Ledger, items: list[dict]) -> float:
+    """What a month costs when the income stops: fixed costs (the full mortgage payment) plus
+    normal daily spending. The buffer counts in these months (audit 2026-12: groceries go on
+    when the income stops)."""
+    return monthly_fixed(lg, items) + monthly_daily(lg)
+
+
 def is_buffer(name: str | None) -> bool:
     """A potje whose name contains "buffer" is the buffer."""
     return "buffer" in (name or "").lower()
 
 
 def assumed_buffer_target(conn: sqlite3.Connection, lg: Ledger, items: list[dict]) -> tuple[int, str]:
-    """The buffer from the `buffer` assumption: a fixed amount, else months × average monthly
-    fixed costs (with the mortgage repayment, without spread parts). Also the reason in words."""
+    """The buffer from the `buffer` assumption: a fixed amount, else months × what a month costs
+    (fixed costs with the mortgage repayment plus normal daily spending, without spread parts).
+    Also the reason in words."""
     setting = assumptions_mod.get(conn)["buffer"]
     if setting.get("amount_cents") is not None:
         return max(0, int(setting["amount_cents"])), "je eigen bedrag"
     months = float(setting.get("months") or 0)
-    word = f"{months:g} {'maand' if months == 1 else 'maanden'} vaste lasten".replace(".", ",")
-    return max(0, int(round(monthly_fixed(lg, items) * months))), word
+    word = f"{months:g} {'maand' if months == 1 else 'maanden'} uitgaven".replace(".", ",")
+    return max(0, int(round(monthly_costs(lg, items) * months))), word
 
 
 def buffer_target(conn: sqlite3.Connection, lg: Ledger, items: list[dict],
@@ -226,10 +245,11 @@ def buffer_status(conn: sqlite3.Connection, lg: Ledger, items: list[dict]) -> di
         saved, source = (min(free_savings, target) if target else free_savings), "savings"
     if not target and not saved:
         return None
-    monthly = monthly_fixed(lg, items)
+    monthly = monthly_costs(lg, items)
     return {"saved_cents": int(saved), "target_cents": target, "source": source,
             "target_source": target_source, "goal_id": pots[0]["id"] if pots else None,
-            "monthly_fixed_cents": int(round(monthly)),
+            "monthly_fixed_cents": int(round(monthly_fixed(lg, items))),
+            "monthly_costs_cents": int(round(monthly)),
             "months": round(saved / monthly, 1) if monthly > 0 else None,
             "target_months": round(target / monthly, 1) if monthly > 0 else None}
 
@@ -257,13 +277,16 @@ def daily_rate(lg: Ledger, skip: frozenset[int] = frozenset(),
 
 def expected_settlement(lg: Ledger, after: date, before: date) -> dict | None:
     """The next credit-card settlement, estimated as the median unexplained part of the last
-    three, on the same day one month after the latest; only when it falls in (after, before)."""
-    rows = sorted((r for r in lg.rows if _card_lump(r) and r["amount_cents"] < 0),
-                  key=lambda r: r["date"])
+    three settlements (fully explained ones count as 0, audit 2026-12 H2: one forgotten purchase
+    must not come back every month), on the same day one month after the latest settlement;
+    only when it falls in (after, before)."""
+    settles = sorted((r for r in lg.rows if r["category_key"] == "creditcard" and r["amount_cents"] < 0
+                      and r["account_type"] == "checking"), key=lambda r: r["date"])
+    rows = [r for r in settles if _card_lump(r)]
     if not rows:
         return None
-    cents = int(round(statistics.median([_card_lump(r) for r in rows[-SETTLEMENTS:]])))
-    last = date.fromisoformat(rows[-1]["date"])
+    cents = int(round(statistics.median([_card_lump(r) for r in settles[-SETTLEMENTS:]])))
+    last = date.fromisoformat(settles[-1]["date"])
     day = _next_month(last)
     while day <= after:
         day = _next_month(day, last.day)
@@ -490,16 +513,20 @@ def _projection(conn: sqlite3.Connection, lg: Ledger, items: list[dict], pay: da
     pots = pot_categories(conn)
     per_day = daily_rate(lg, pots, goals_mod.fuel_ids(conn) if pots else frozenset())
     balance, low, low_day = float(acc["balance_cents"]), None, None
+    series: list[tuple[date, float]] = []
     day = daily_start(start, lg.today)
     while day < pay:
         balance += due.get(day, 0) - per_day
-        if day >= lg.today and (low is None or balance < low):
-            low, low_day = balance, day
+        if day >= lg.today:
+            series.append((day, balance))
+            if low is None or balance < low:
+                low, low_day = balance, day
         day += timedelta(days=1)
     if low is None:
         return None
+    first = next((d for d, b in series if b < floor), None)
     return {"low_cents": int(math.floor(low)), "low_exact": low, "date": low_day, "floor_cents": floor, "account_id": acc["id"],
-            "balance_cents": acc["balance_cents"]}
+            "balance_cents": acc["balance_cents"], "first_below": first, "series": series}
 
 
 def checking_warning(conn: sqlite3.Connection, lg: Ledger, items: list[dict], pay: date,
@@ -514,7 +541,10 @@ def checking_warning(conn: sqlite3.Connection, lg: Ledger, items: list[dict], pa
     need = floor - low_cents
     suggest = int(math.ceil(need / 5000) * 5000)
     savings = networth.balance_of_type(conn, "savings") or 0
-    return {"date": low_day.isoformat(), "low_cents": low_cents, "floor_cents": floor,
+    first = proj.get("first_below") or low_day
+    # "date" is the low point (the amount); "first_date" the first day below the floor: from
+    # then on it goes wrong, so that is the day to act before (audit 2026-12 H1)
+    return {"date": low_day.isoformat(), "first_date": first.isoformat(), "low_cents": low_cents, "floor_cents": floor,
             "short_cents": need,
             "suggest_cents": suggest if savings >= suggest else None,
             "account_id": proj["account_id"], "payday": pay.isoformat()}
@@ -542,24 +572,23 @@ def _limit_to_low_point(lg: Ledger, f: dict, proj: dict | None) -> None:
 
 
 # What to spend less on to keep the checking account above its floor (SPEC 9 "Voorkom een
-# tekort"): what is spent is spent, so only the days until the low point count. Cutting back
-# tries to cover the whole shortfall, in steps from easy to hard: eating out, shopping, clothes,
-# leisure up to 60 % of their normal; then a little of the necessities (groceries, care,
-# transport) up to 15 %; then the easy bakjes all the way; then the necessities up to half.
-# Only what even that leaves has to come from savings.
+# tekort"): what is spent is spent, so only the days until the low point count. Only the easy
+# bakjes (eating out, shopping, clothes, leisure) are cut back, first to 60 % of their normal;
+# necessities (groceries, care, transport) are never cut: a buffer is there for a dip like this
+# (audit 2026-12 M1). What the cuts leave comes from the buffer or free savings; only when there
+# is not enough of that the easy bakjes go further, all the way.
 EASY = ("uit-eten", "winkelen", "kleding", "vrije-tijd", "overig", "cadeaus", "huis-tuin", "contant",
         "betaalverzoeken")
-BASIC = ("boodschappen", "verzorging", "vervoer", "kinderen", "huisdieren")
-CUT_STEPS = ((EASY, 0.0, 0.6), (BASIC, 0.0, 0.15), (EASY, 0.6, 1.0), (BASIC, 0.15, 0.5))
-EASY_SHARE, BASIC_SHARE = 1.0, 0.5           # the most a cut takes of a bakje's normal
+CUT_FIRST, CUT_MAX = 0.6, 1.0                 # share of an easy bakje's normal: first, at most
+TOPUP_STEP = 5000                             # topping up is advised in fifties
 
 
 def _bakje_rates(lg: Ledger, skip: frozenset[int]) -> dict[int, float]:
-    """Typical spending per day per daily bakje: the median over the last six complete periods."""
+    """Typical spending per day per easy bakje: the median over the last six complete periods."""
     per: dict[int, list[float]] = {}
     periods = lg.complete_before(lg.current(), TYPICAL_MONTHS)
     for cid, cat in lg.categories.items():
-        if cat.get("grp") != DAILY or cid in skip or cat.get("key") not in EASY + BASIC:
+        if cat.get("grp") != DAILY or cid in skip or cat.get("key") not in EASY:
             continue
         per[cid] = [max(0, goals_mod.spent_in(lg, cid, p)) / p.days_total for p in periods]
     return {cid: float(statistics.median(v)) for cid, v in per.items() if v and statistics.median(v) > 0}
@@ -571,8 +600,28 @@ def _cut_step(cents: float) -> int:
     return int(math.ceil(cents / step) * step)
 
 
-def prevent(conn: sqlite3.Connection, lg: Ledger, f: dict) -> dict | None:
-    """The spending cuts that avoid the shortfall, bakje by bakje, until the low point."""
+def _spare(f: dict) -> int:
+    """Savings that may fill a dip: the buffer plus the free savings (the same figures as the
+    savings block of Nog te besteden)."""
+    sv = f.get("savings")
+    return max(0, (sv["free_cents"] or 0) + (sv["buffer_cents"] or 0)) if sv else 0
+
+
+def _uncovered(deficits: list[tuple[date, float, int]], cut: float, days: int) -> tuple[float, date | None]:
+    """The most that is still short on any day when `cut` is saved evenly over `days`, and the
+    first day it falls short. Cuts build up day by day: they do not help on an early dip."""
+    worst, first = 0.0, None
+    for d, deficit, k in deficits:
+        gap = deficit - cut * k / days
+        if gap > 0.5:
+            worst = max(worst, gap)
+            first = first or d
+    return worst, first
+
+
+def prevent(conn: sqlite3.Connection, lg: Ledger, f: dict, proj: dict | None = None) -> dict | None:
+    """The spending cuts that avoid the shortfall, bakje by bakje, until the low point, and what
+    has to be topped up from savings and before which day."""
     if not f or f["total_cents"] >= 0 or not f.get("low_date"):
         return None
     low = date.fromisoformat(f["low_date"])
@@ -580,41 +629,50 @@ def prevent(conn: sqlite3.Connection, lg: Ledger, f: dict) -> dict | None:
     if days <= 0:
         return None
     short = -f["total_cents"]
+    # what is short per day until the low point (other checking accounts count, as in the total)
+    if proj and proj.get("series"):
+        other = f["balances_cents"] - proj["balance_cents"]
+        floor = proj["floor_cents"]
+        deficits = [(d, floor - b - other, (d - lg.today).days + 1) for d, b in proj["series"] if d <= low]
+    else:
+        deficits = [(low, float(short), days)]
     rates = _bakje_rates(lg, pot_categories(conn))
     expected = {cid: r * days for cid, r in rates.items()}
-    cuts: dict[int, float] = {}
-    left = float(short)
-    step_used = 0
-    for n, (keys, lo, hi) in enumerate(CUT_STEPS, 1):
-        tier = {cid: e for cid, e in expected.items() if lg.categories[cid]["key"] in keys}
-        room = sum(e * (hi - lo) for e in tier.values())
-        if left <= 0:
-            break
-        if room <= 0:
-            continue
-        part = min(1.0, left / room)
-        for cid, e in tier.items():
-            cuts[cid] = cuts.get(cid, 0.0) + e * (hi - lo) * part
-        left -= min(left, room)
-        step_used = n
+    room = sum(expected.values())
+    spare = _spare(f)
+
+    def plan(limit: float) -> tuple[float, dict[int, float]]:
+        part = min(1.0, short / (room * limit)) if room > 0 else 0.0
+        return room * limit * part, {cid: e * limit * part for cid, e in expected.items()}
+
+    total, cuts = plan(CUT_FIRST)
+    rest, _ = _uncovered(deficits, total, days)
+    step = 1
+    if rest > spare and room > 0:            # not enough savings either: the easy bakjes go further
+        total, cuts = plan(CUT_MAX)
+        step = 2
     out = []
     for cid, c in sorted(cuts.items(), key=lambda x: -x[1]):
-        share = EASY_SHARE if lg.categories[cid]["key"] in EASY else BASIC_SHARE
-        cut = min(_cut_step(c), int(expected[cid] * share))
+        cut = min(_cut_step(c), int(expected[cid]))
         if cut < 100:
             continue
         cat = lg.categories[cid]
         normal = int(round(expected[cid]))
         budget = max(0, normal - cut)
         out.append({"category_id": cid, "name": cat["name"], "emoji": cat.get("emoji"), "color": cat.get("color"),
-                    "basic": cat["key"] in BASIC, "normal_cents": normal, "cut_cents": cut, "budget_cents": budget,
+                    "basic": False, "normal_cents": normal, "cut_cents": cut, "budget_cents": budget,
                     "share": round(cut / normal, 3) if normal else None,
                     "week_budget_cents": int(round(budget / days * 7)) if days >= 7 else None})
     total_cut = sum(x["cut_cents"] for x in out)
+    rest, topup_day = _uncovered(deficits, total_cut, days)
+    rest_cents = int(math.ceil(rest))
+    topup = int(math.ceil(rest_cents / TOPUP_STEP) * TOPUP_STEP) if rest_cents > 0 else 0
     normal_total = sum(int(round(e)) for e in expected.values())
     return {"date": f["low_date"], "days": days, "short_cents": short, "cuts": out,
-            "cut_cents": total_cut, "covered": total_cut >= short, "rest_cents": max(0, short - total_cut),
-            "step": step_used, "normal_cents": normal_total,
+            "cut_cents": total_cut, "covered": rest_cents == 0, "rest_cents": rest_cents,
+            "topup_cents": topup, "topup_date": topup_day.isoformat() if topup_day else None,
+            "spare_cents": spare, "from_savings": topup > 0 and spare >= topup,
+            "step": step, "normal_cents": normal_total,
             "floor_cents": f.get("floor_cents") or 0,
             "day_budget_cents": f.get("day_budget_cents"), "normal_day_cents": f.get("daily_rate_cents")}
 
@@ -634,6 +692,6 @@ def compute(conn: sqlite3.Connection, lg: Ledger) -> dict:
     proj = _projection(conn, lg, items, pay, f)
     if f:
         _limit_to_low_point(lg, f, proj)
-        f["prevent"] = prevent(conn, lg, f)
+        f["prevent"] = prevent(conn, lg, f, proj)
     return {"free": f, "tempo": tempo(lg), "buffer": buf,
             "checking_warning": checking_warning(conn, lg, items, pay, f, proj), "health": h}

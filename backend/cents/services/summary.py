@@ -263,9 +263,14 @@ def build_year_overview(conn: sqlite3.Connection, lg: Ledger, year: int) -> dict
     covered = all(lg.has_data(q.id) and q.start < current.start for q in prev_ids)
     prev_tot = _sum_flows([lg.flows_for(q) for q in prev_ids]) if covered else None
 
-    # Per month over the months the data covers (a year whose imports start in June is not
-    # averaged over twelve).
-    n = max(1, sum(1 for p in plist if lg.has_data(p.id)))
+    # Per month over the complete months the data covers (a year whose imports start in June is
+    # not averaged over twelve; the running month, half spent and often before payday, would pull
+    # every average down, audit 2026-12 M5). Only the running month known: that one.
+    done = [f for p, f in zip(plist, flows) if lg.has_data(p.id) and p.id != current.id]
+    if not done:
+        done = [f for p, f in zip(plist, flows) if lg.has_data(p.id)] or flows
+    n = len(done)
+    avg_tot = _sum_flows(done)
     cats = []
     for cid in _spending_cats(lg):
         spent = tot["spent"].get(cid, 0)
@@ -273,7 +278,7 @@ def build_year_overview(conn: sqlite3.Connection, lg: Ledger, year: int) -> dict
         count = tot["counts"].get(cid, 0)
         if spent or avg or count:
             cats.append({"category_id": cid, "spent_cents": spent, "avg_cents": avg, "count": count,
-                         "per_month_cents": int(round(spent / n))})
+                         "per_month_cents": int(round(avg_tot["spent"].get(cid, 0) / n))})
     cats.sort(key=lambda c: (-c["spent_cents"], -c["avg_cents"], c["category_id"]))
 
     months = [{"period": p.id, "label": p.label, "income_cents": f.income, "fixed_cents": f.fixed,
@@ -301,13 +306,14 @@ def build_year_overview(conn: sqlite3.Connection, lg: Ledger, year: int) -> dict
         "per_day_left_cents": None,
         "net_cents": tot["net"],
         "result_cents": tot["result"],
-        "per_month": {"income_cents": int(round(tot["income"] / n)),
-                      "fixed_cents": int(round(tot["fixed"] / n)),
-                      "daily_cents": int(round(tot["daily"] / n)),
-                      "saved_cents": int(round(tot["saved"] / n)),
-                      "repaid_cents": int(round(tot["repaid"] / n)),
-                      "net_cents": int(round(tot["net"] / n)),
-                      "result_cents": int(round(tot["result"] / n))},
+        "per_month": {"income_cents": int(round(avg_tot["income"] / n)),
+                      "fixed_cents": int(round(avg_tot["fixed"] / n)),
+                      "daily_cents": int(round(avg_tot["daily"] / n)),
+                      "saved_cents": int(round(avg_tot["saved"] / n)),
+                      "repaid_cents": int(round(avg_tot["repaid"] / n)),
+                      "net_cents": int(round(avg_tot["net"] / n)),
+                      "result_cents": int(round(avg_tot["result"] / n)),
+                      "months": n},
         "previous_year": ({"income_cents": prev_tot["income"], "fixed_cents": prev_tot["fixed"],
                            "daily_cents": prev_tot["daily"], "saved_cents": prev_tot["saved"],
                            "net_cents": prev_tot["net"], "from": prev_ids[0].start.isoformat(),
@@ -431,6 +437,9 @@ def category_summary(conn: sqlite3.Connection, category: dict, period_id: str | 
                                                  + txquery.CASHFLOW_WHERE,
                                                  (cid,))}
     ids -= skip
+    # early income counts in the next period: list it there only, so the list adds up to the
+    # total (audit 2026-12 M4)
+    ids -= {i for i, pid in lg.early_income.items() if pid != p.id}
     tx_rows = []
     if ids:
         id_list = sorted(ids)
@@ -460,7 +469,7 @@ def tag_summary(conn: sqlite3.Connection, tag_id: int) -> dict:
     by_month: dict[str, int] = {}
     for r in rows:
         by_cat[r["category_id"]] = by_cat.get(r["category_id"], 0) - r["amount_cents"]
-        pid = lg.period_of(date.fromisoformat(r["date"])).id
+        pid = lg.period_of(date.fromisoformat(r["book_date"] or r["date"])).id     # as the ledger counts it
         by_month[pid] = by_month.get(pid, 0) - r["amount_cents"]
     return {
         "total_out_cents": sum(r["amount_cents"] for r in rows if r["amount_cents"] < 0),

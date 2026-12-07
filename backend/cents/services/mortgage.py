@@ -32,8 +32,17 @@ INCLUDE_SETTING = "mortgage_include_home"
 
 
 def parts(conn: sqlite3.Connection) -> list[dict]:
-    return db.rows(conn, "SELECT id, name, sort, kind, rate, fixed_until, start_date, end_date, amount_cents "
-                         "FROM mortgage_parts ORDER BY sort, id")
+    return db.rows(conn, "SELECT id, name, sort, kind, rate, fixed_until, start_date, end_date, amount_cents, "
+                         "deductible FROM mortgage_parts ORDER BY sort, id")
+
+
+def is_deductible(p: dict) -> bool:
+    """Is the interest of this part deductible (box 1)? Set by hand, else: not for aflossingsvrij
+    (a loan from 2013 on must be repaid to deduct; older ones under transitional law can be set
+    by hand), yes for annuity and linear."""
+    if p.get("deductible") is not None:
+        return bool(p["deductible"])
+    return (p.get("kind") or "annuity") != "interest_only"
 
 
 def statements(conn: sqlite3.Connection) -> dict[int, dict[int, dict]]:
@@ -108,15 +117,44 @@ def linked_merchant(conn: sqlite3.Connection) -> tuple[str | None, bool]:
     return (found["merchant_key"] if found else None), True
 
 
-def split_config(conn: sqlite3.Connection) -> tuple[str, float] | None:
-    """(linked merchant key, repaid share) for the ledger, or None when nothing is split."""
+def schedule_share(conn: sqlite3.Connection, year: int) -> float | None:
+    """The repaid share of the regular payment after `year`, from the loan details: the debt at
+    the end of that year's jaaropgave, the rate and the end date of each part (audit 2026-12:
+    after a renteherziening last year's ratio no longer holds). None when a detail is missing."""
+    from .mortgage_plan import annuity          # local import: mortgage_plan imports this module
+    st = statements(conn).get(year) or {}
+    start = date(year + 1, 1, 1)
+    pay = rep = 0.0
+    for p in parts(conn):
+        s = st.get(p["id"])
+        if not s or p["rate"] is None or not p["end_date"]:
+            return None
+        end = date.fromisoformat(p["end_date"])
+        n = (end.year - start.year) * 12 + end.month - start.month
+        debt = float(s["debt_end_cents"])
+        if n <= 0 or debt <= 0:
+            continue
+        interest = debt * p["rate"] / 1200
+        kind = p["kind"] or "annuity"
+        r = (annuity(debt, p["rate"], n) - interest if kind == "annuity"
+             else debt / n if kind == "linear" else 0.0)
+        pay += interest + max(0.0, r)
+        rep += max(0.0, r)
+    return rep / pay if pay > 0 else None
+
+
+def split_config(conn: sqlite3.Connection) -> tuple[str, float, float, str] | None:
+    """(linked merchant key, repaid share now, share of the last jaaropgave, its last day) for the
+    ledger, or None when nothing is split. Payments up to and including the jaaropgave year use
+    its real ratio; later ones the share from the loan details when they are known."""
     if not db.value(conn, "SELECT 1 FROM mortgage_parts LIMIT 1"):
         return None
-    _, share = ratio(conn)
+    year, share = ratio(conn)
     key, _ = linked_merchant(conn)
     if not key or not share:
         return None
-    return key, share
+    now = schedule_share(conn, year)
+    return key, (now if now is not None else share), share, f"{year}-12-31"
 
 
 # ---------------------------------------------------------------------------- estimates
@@ -237,6 +275,7 @@ def summary(conn: sqlite3.Connection, lg) -> dict:
         "parts": [{"id": p["id"], "name": p["name"], "kind": p["kind"], "rate": p["rate"],
                    "fixed_until": p["fixed_until"], "start_date": p["start_date"], "end_date": p["end_date"],
                    "amount_cents": p["amount_cents"],
+                   "deductible": is_deductible(p), "deductible_set": p["deductible"] is not None,
                    "debt_cents": est.part_debt(p["id"], today),
                    "original_cents": part_original(conn, p["id"]),
                    "years": [{"year": y, "debt_end_cents": per[p["id"]]["debt_end_cents"],

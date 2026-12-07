@@ -415,9 +415,15 @@ ALTER TABLE mortgage_parts ADD COLUMN amount_cents INTEGER;
 ALTER TABLE home_values ADD COLUMN kind TEXT;
 """
 
+# 1.13: per loan part whether its interest is deductible (box 1). NULL = the default: not for an
+# aflossingsvrij part (after 2013 only under transitional law), yes for the others.
+SCHEMA_V17 = """
+ALTER TABLE mortgage_parts ADD COLUMN deductible INTEGER;
+"""
+
 MIGRATIONS: list[str] = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8,
                          SCHEMA_V9, SCHEMA_V10, SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14,
-                         SCHEMA_V15, SCHEMA_V16]
+                         SCHEMA_V15, SCHEMA_V16, SCHEMA_V17]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 DEFAULT_SETTINGS: dict[str, Any] = {"month_start_day": 1, "household_name": ""}

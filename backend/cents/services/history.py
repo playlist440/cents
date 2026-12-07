@@ -237,7 +237,10 @@ def security(conn: sqlite3.Connection, isin: str, rng: str) -> dict | None:
     end = lg.today if held else min(lg.today, date.fromisoformat(days[-1]))
     def price_at(day: str) -> dict:
         price, _, _ = book.at(isin, day)
-        return {"price_cents": int(round(price * 100)) if price is not None else None}
+        # realised result so far: a sale lowers the value and the cost, its gain stays (audit
+        # 2026-12 H4: a sale with a gain must not look like a loss over the shown period)
+        return {"price_cents": int(round(price * 100)) if price is not None else None,
+                "realised_cents": int(state(day).get("realised", 0))}
 
     out = _series(days[0], end, rng, value_at, lambda day: state(day)["cost"], extra=price_at, last_all=held)
     names = {a["id"]: a["name"] for a in db.rows(conn, "SELECT id, name FROM accounts")}

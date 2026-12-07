@@ -252,6 +252,7 @@ class MortgagePartPatch(BaseModel):
     start_date: str | None = None
     end_date: str | None = None
     amount_cents: Annotated[int, Field(gt=0, le=MONEY_LIMIT)] | None = None
+    deductible: bool | None = None          # null: the default for the kind
 
 
 class MortgageYearPart(BaseModel):

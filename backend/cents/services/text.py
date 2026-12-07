@@ -16,7 +16,7 @@ def euro(cents: float) -> str:
 
 
 def percent(share: float) -> str:
-    return f"{round(share * 100)}{NBSP}%"
+    return f"{round(share * 100)}%"
 
 
 def one_decimal(x: float) -> str:

@@ -103,7 +103,7 @@ function Numbers({ g, archived }) {
   const cat = g.category_id != null ? categoryById(g.category_id) : null;
   const rows = [
     g.kind !== 'pass' && ['Hoort nu', euros(g.advised_cents || 0)],
-    g.shortfall_cents > 0 && ['Krijgt', html`${euros(g.allocated_cents)} <span class="c-warn">−${euros(g.shortfall_cents)}</span>`],
+    g.shortfall_cents > 0 && ['Gedekt', html`${euros(g.allocated_cents)} <span class="c-warn">−${euros(g.shortfall_cents)}</span>`],
     g.real_cents != null && [`Staat · ${shortDate(g.real_date)}`, euros(g.real_cents)],
     g.used_cents > 0 && ['Uitgegeven deze maand', euros(g.used_cents)],
     g.monthly_cents > 0 && ['Per maand', euros(g.monthly_cents)],

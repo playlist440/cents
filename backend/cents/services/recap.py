@@ -160,7 +160,8 @@ def _highlights(lg: Ledger, r: Range, out: dict) -> list[dict]:
                   "detail": None})
     s = out["savings"]
     if s["saved_cents"] > 0 and t["income_cents"] > 0:
-        h.append({"emoji": "🐷", "title": f"{percent(s['rate'])} van je inkomen gespaard ({euro(s['saved_cents'])})",
+        incl = ", aflossing meegeteld" if s.get("repaid_cents") else ""
+        h.append({"emoji": "🐷", "title": f"{percent(s['rate'])} van je inkomen gespaard ({euro(s['saved_cents'])}{incl})",
                   "detail": None})
     for g in s["goals"]:
         if g.pop("_reached_now", False):
@@ -271,7 +272,7 @@ def build(conn: sqlite3.Connection, lg: Ledger, r: Range, prev: Range | None) ->
                    "merchants": len({x["merchant_key"] for x in spend_rows if x["merchant_key"]}),
                    "days_without_spending": _days_without_spending(r)},
         "recurring": _recurring(conn, lg, r),
-        "savings": {"saved_cents": totals["saved_cents"],
+        "savings": {"saved_cents": totals["saved_cents"], "repaid_cents": totals.get("repaid_cents", 0),
                     "rate": round(min(1.0, max(0.0, totals["saved_cents"] / totals["income_cents"])), 4)
                     if totals["income_cents"] > 0 else 0.0,
                     "goals": goals},

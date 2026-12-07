@@ -93,7 +93,7 @@ def test_migration_defaults(tmp_path):
     kinds = {r["name"]: r["kind"] for r in conn.execute("SELECT name, kind FROM goals")}
     assert kinds == {"Vakantie": "goal", "Kerst": "goal", "Buffer": "buffer", "Noodbuffer": "buffer",
                      "Verjaardagen": "season", "Fiets": "goal"}
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 16
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 17
     assert all(goals.default_kind(n, d, r) == kinds[n] for n, d, r in old)
     conn.close()
 
@@ -259,10 +259,13 @@ def test_free_savings_is_one_number(client, book, today):
     fs = goals.free_savings(book.conn)
     assert fs == data["free_savings"] and data["unallocated_cents"] == fs["free_cents"]
     fiets = data["goals"][0]
-    # no buffer potje: the buffer from the assumption (3 months of rent) is set aside too
-    assert fs["buffer_target_cents"] == client.get("/api/overview").json()["buffer"]["target_cents"] == 3 * RENT
-    assert fs["buffer_cents"] == 3 * RENT and fs["pots_cents"] == fiets["allocated_cents"]
-    assert fs["free_cents"] == 1000000 - fiets["allocated_cents"] - 3 * RENT
+    # no buffer potje: the buffer from the assumption (3 months of costs) is set aside too
+    buf = client.get("/api/overview").json()["buffer"]
+    target = 3 * buf["monthly_costs_cents"]
+    assert abs(fs["buffer_target_cents"] - target) <= 2 and fs["buffer_target_cents"] == buf["target_cents"]
+    assert buf["monthly_costs_cents"] > RENT
+    assert fs["buffer_cents"] == buf["target_cents"] and fs["pots_cents"] == fiets["allocated_cents"]
+    assert fs["free_cents"] == 1000000 - fiets["allocated_cents"] - buf["target_cents"]
 
 
 def test_buffer_suggestion_only_when_not_covered(client, book, today):
@@ -275,8 +278,8 @@ def test_buffer_suggestion_only_when_not_covered(client, book, today):
     data = client.get("/api/goals").json()
     sugg = [s for s in data["suggestions"] if s["kind"] == "buffer"]
     target = client.get("/api/overview").json()["buffer"]["target_cents"]
-    assert sugg and sugg[0]["target_cents"] == target == 3 * RENT       # the same amount, no rounding
-    assert data["plan"]["buffer"] == {"target_cents": 3 * RENT, "allocated_cents": 100000}
+    assert sugg and sugg[0]["target_cents"] == target                   # the same amount, no rounding
+    assert data["plan"]["buffer"] == {"target_cents": target, "allocated_cents": 100000}
 
 
 def test_goal_needs_more_per_month(client, book, today):

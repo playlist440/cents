@@ -46,7 +46,7 @@ export const KINDS = [['pass', 'Maand'], ['season', 'Jaar'], ['goal', 'Doel'], [
 export const STATUS = {
   on_track: null,
   behind: { text: 'Loopt achter', tone: 'warn' },
-  short: { text: 'Tekort', tone: 'warn' },
+  short: { text: 'Te weinig', tone: 'warn' },
   reached: { text: 'Gehaald', tone: 'good' },
   // A passed date on an unfinished potje: neutral wording, never red (DECISIONS, Goals).
   overdue: { text: 'Datum voorbij', tone: 'info' },
@@ -58,12 +58,12 @@ export function StatusChip({ status }) {
   return html`<span class=${'mini-chip tone-' + s.tone}>${status === 'reached' && html`<${Icon} name="check" size=${11} stroke=${3} />`}${s.text}</span>`;
 }
 
-/** The kind's numbers in one line: "€ 600/mnd", "€ 1.200/jr · uitgave dec", "€ 250/mnd → mrt 2027". */
+/** The kind's numbers in one line: "€ 600/mnd", "€ 1.200/jaar · uitgave dec", "€ 250/mnd → mrt 2027". */
 export function kindLine(g) {
   if (g.kind === 'pass') return html`<span class="num">${euros(g.monthly_cents || 0)}/mnd</span>`;
   if (g.kind === 'season') {
     const when = g.target_date || g.peak;
-    return html`<span class="num">${euros(g.yearly_cents || 0)}/jr${when ? ` · uitgave ${monthName(when, true)}` : ''}</span>`;
+    return html`<span class="num">${euros(g.yearly_cents || 0)}/jaar${when ? ` · uitgave ${monthName(when, true)}` : ''}</span>`;
   }
   if (g.kind === 'buffer') return g.monthly_cents ? html`<span class="num">${euros(g.monthly_cents)}/mnd</span>` : null;
   if (g.status === 'reached') return null;
@@ -124,7 +124,7 @@ function Summary({ data, goals }) {
         <span>Potjes ${euros(fs.pots_cents)}</span>
         ${fs.buffer_cents > 0 && html`<span>Buffer ${euros(fs.buffer_cents)}</span>`}
         <span>Vrij ${euros(fs.free_cents)}</span>
-        ${plan.shortfall_cents > 0 && html`<span class="c-warn">Tekort ${euros(plan.shortfall_cents)}</span>`}
+        ${plan.shortfall_cents > 0 && html`<span class="c-warn">Niet gedekt ${euros(plan.shortfall_cents)}</span>`}
       </span>`}
       <span class="pj-split">
         ${plan.real_cents != null && html`<span>Ingevoerd ${euros(plan.real_cents)}${plan.real_date ? ` · ${shortDate(plan.real_date)}` : ''}</span>`}
@@ -140,7 +140,7 @@ function Summary({ data, goals }) {
             ? html` <span class="pj-advice-state is-fits"><${Icon} name="check" size=${14} stroke=${2.8} /> past</span>`
             : html` <span class="pj-advice-state is-tight">${euros(-room.difference_cents)} te veel</span>`)}
         </span>
-        ${room && html`<span class="pj-advice-note num">Gem. over ${euros(room.avg_over_cents)}${room.investing_cents > 0 ? ` · beleggen −${euros(room.investing_cents)}` : ''}</span>`}
+        ${room && html`<span class="pj-advice-note num">Gem. over ${euros(room.avg_over_cents)}${room.repaid_cents > 0 ? ` · aflossing −${euros(room.repaid_cents)}` : ''}${room.investing_cents > 0 ? ` · beleggen −${euros(room.investing_cents)}` : ''}</span>`}
         ${parts.length > 1 && html`<span class="pj-advice-note num">${parts.map((g) => `${g.name} ${euros(g.monthly_advice_cents)}`).join(' · ')}</span>`}
       </span>
     </div>`}
@@ -194,7 +194,7 @@ function SuggestionCard({ s, onClick }) {
         <span class="mini-chip tone-info">Voorstel</span>
       </span>
       <span class="pj-card-name">${s.name}</span>
-      ${s.target_cents != null && html`<span class="pj-card-amount num"><b>${euros(s.target_cents)}</b>${s.pot_kind === 'season' ? '/jr' : ''}</span>`}
+      ${s.target_cents != null && html`<span class="pj-card-amount num"><b>${euros(s.target_cents)}</b>${s.pot_kind === 'season' ? '/jaar' : ''}</span>`}
       ${s.per_month_cents > 0 && html`<span class="pj-card-sub num">${euros(s.per_month_cents)}/mnd</span>`}
       <button type="button" class="btn btn-tinted btn-small pj-sugg-btn" onClick=${onClick}
         aria-label=${`Maak potje ${s.name}${s.target_cents ? ', ' + euros(s.target_cents) : ''}`}>Maak potje</button>

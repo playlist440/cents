@@ -362,7 +362,8 @@ def _replay(trades: list[dict]) -> dict[str, dict]:
     state: dict[str, dict] = {}
     for t in trades:
         s = state.setdefault(t["isin"], {"quantity": 0.0, "cost": 0, "cost_ex": 0, "realised": 0,
-                                         "realised_ex": 0, "fees": 0, "bought": 0, "sold": 0})
+                                         "realised_ex": 0, "fees": 0, "bought": 0, "sold": 0,
+                                         "unknown_quantity": 0.0, "unknown_cents": 0})
         q = t["quantity"]
         amount = abs(t["value_eur_cents"])
         s["fees"] += t["fees_cents"]
@@ -372,15 +373,27 @@ def _replay(trades: list[dict]) -> dict[str, dict]:
             s["quantity"] += q
             s["bought"] += amount + t["fees_cents"]
         else:
-            held = s["quantity"]
+            held = max(0.0, s["quantity"])
+            # selling more than is known (the purchase is older than the export): only the known
+            # part counts; the rest is "aankoop onbekend", never a negative holding or a gain
+            # equal to the whole proceeds (audit 2026-12 M7)
+            known = min(1.0, held / -q) if held > 0 else 0.0
+            if known < 1.0:
+                s["unknown_quantity"] += -q - held
+                s["unknown_cents"] += round(amount * (1 - known))
+                amount = round(amount * known)
+                fees_known = round(t["fees_cents"] * known)
+                q = -held
+            else:
+                fees_known = t["fees_cents"]
             share = min(1.0, -q / held) if held > 0 else 0.0
             part, part_ex = round(s["cost"] * share), round(s["cost_ex"] * share)
-            s["realised"] += amount - t["fees_cents"] - part
+            s["realised"] += amount - fees_known - part
             s["realised_ex"] += amount - part_ex
             s["cost"] -= part
             s["cost_ex"] -= part_ex
             s["quantity"] += q
-            s["sold"] += amount - t["fees_cents"]
+            s["sold"] += amount - fees_known
             if abs(s["quantity"]) < 1e-9:
                 s["quantity"], s["cost"], s["cost_ex"] = 0.0, 0, 0
     return state
@@ -434,6 +447,8 @@ def holdings(conn: sqlite3.Connection, account_id: int, today: str | None = None
             "result_cents": value - s["cost"] + s["realised"] + div_by.get(isin, 0),
             "price_result_cents": price_result, "dividends_cents": div_by.get(isin, 0),
             "fees_cents": s["fees"],
+            "unknown_quantity": round(s["unknown_quantity"], 6) or None,
+            "unknown_cents": s["unknown_cents"] or None,
             "trades": [{"id": t["id"], "date": t["date"], "quantity": t["quantity"],
                         "price": t["price"], "currency": t["currency"],
                         "value_eur_cents": t["value_eur_cents"], "fees_cents": t["fees_cents"],
@@ -458,7 +473,11 @@ def holdings(conn: sqlite3.Connection, account_id: int, today: str | None = None
         cash = max(0, bank_invested - needed)
     invested = max(bank_invested, needed) if bank_invested is not None else net_bought + fee_events
     result = price_result + dividends - div_tax - trade_fees - fee_events
-    base = invested if invested and invested > 0 else None
+    # the % is of what was put in at most: net ingelegd shrinks with every sale, so after selling
+    # it would run far above the real return (audit 2026-12 M8)
+    gross = sum(s["bought"] for s in state.values()) + fee_events
+    base = max(invested or 0, gross) or None
+    sold = sum(s["sold"] for s in state.values())
     stale = oldest_price is not None and oldest_price < (date.fromisoformat(today) - timedelta(days=STALE_DAYS)).isoformat()
     return {
         "account_id": account_id, "holdings": items, "market_value_cents": value_total,
@@ -468,6 +487,11 @@ def holdings(conn: sqlite3.Connection, account_id: int, today: str | None = None
                                              "IN ('deposit', 'withdrawal') LIMIT 1", (account_id,))
                             else "bank") if bank_invested is not None else "trades",
         "net_bought_cents": net_bought,
+        # sales without an account overview: where the proceeds went is unknown, so they are
+        # not in the value (shown as a note)
+        "proceeds_unknown_cents": sold if bank_invested is None and sold > 0 else None,
+        "unknown_sales": [{"isin": h["isin"], "name": h["name"], "quantity": h["unknown_quantity"],
+                           "cents": h["unknown_cents"]} for h in items if h["unknown_quantity"]],
         "result_cents": result, "result_pct": round(result / base, 4) if base else None,
         "price_result_cents": price_result,
         "price_result_pct": round(price_result / base, 4) if base else None,
@@ -500,7 +524,8 @@ def value_timeline(conn: sqlite3.Connection, account_id: int):
         qty: dict[str, float] = {}
         net = 0
         for t in trades[:n]:
-            qty[t["isin"]] = qty.get(t["isin"], 0) + t["quantity"]
+            # never below zero: a sale of a purchase older than the export (aankoop onbekend)
+            qty[t["isin"]] = max(0.0, qty.get(t["isin"], 0) + t["quantity"])
             net += -t["value_eur_cents"] + t["fees_cents"]
         market = 0
         for isin, q in qty.items():

@@ -150,8 +150,9 @@ def test_suggestions(client, book, today):
     book.tx(chk, "2026-03-11", -9450, "vervoer", "ANWB")
     book.commit()
     s = client.get("/api/goals").json()["suggestions"]
-    # the same buffer as Slimme aannames: 3 months of fixed costs (rent), not of all spending
-    assert s[0]["kind"] == "buffer" and s[0]["target_cents"] == 300000
+    # the same buffer as Slimme aannames: 3 months of fixed costs (rent) plus normal daily spending
+    # (audit 2026-12: groceries go on when the income stops)
+    assert s[0]["kind"] == "buffer" and s[0]["target_cents"] == 3 * (100000 + 23333)
     assert s[1]["kind"] == "yearly_bills" and s[1]["target_cents"] == 9450
     assert s[1]["pot_kind"] == "season" and s[1]["per_month_cents"] == 788
     assert s[0]["pot_kind"] == "buffer" and not any("reason" in x for x in s)   # numbers, no sentences

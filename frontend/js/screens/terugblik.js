@@ -250,7 +250,7 @@ function Story({ r, q, desk }) {
 /* ---------- Year chart ---------- */
 
 const SERIES = [
-  { key: 'fixed_cents', name: 'Vast', color: 'var(--chart-fixed, var(--indigo))' },
+  { key: 'fixed_cents', name: 'Vaste lasten', color: 'var(--chart-fixed, var(--indigo))' },
   { key: 'daily_cents', name: 'Dagelijks', color: 'var(--chart-daily, var(--blue))' },
   { key: 'saved_cents', name: 'Gespaard', color: 'var(--chart-saved, var(--teal))' },
 ];
@@ -277,7 +277,7 @@ const RB_COLS = [
   { key: 'name', label: 'Bakje', value: (x) => x.cat.name },
   { key: 'cents', label: 'Bedrag', value: (x) => x.cents, num: true, text: (x) => euros(x.cents) },
   { key: 'prev', label: 'Vorige keer', value: (x) => x.previous_cents, num: true, text: () => '' },
-  { key: 'share', label: 'Aandeel', value: (x) => x.share, num: true, text: (x) => `${Math.round((x.share || 0) * 100)} %` },
+  { key: 'share', label: 'Aandeel', value: (x) => x.share, num: true, text: (x) => `${Math.round((x.share || 0) * 100)}%` },
   { key: 'diff', label: 'Verschil', value: (x) => (x.previous_cents != null ? x.cents - x.previous_cents : null), num: true, text: () => '' },
 ];
 
@@ -311,7 +311,7 @@ function Bakjes({ r, cmp, q, desk }) {
           </span>
           <span role="cell" class="is-num num">${euros(x.cents)}</span>
           ${cmp && html`<span role="cell" class="is-num num rb-dim rb-col-prev">${x.previous_cents != null ? euros(x.previous_cents) : '—'}</span>`}
-          <span role="cell" class="is-num num rb-dim">${Math.round(x.share * 100)} %</span>
+          <span role="cell" class="is-num num rb-dim">${Math.round(x.share * 100)}%</span>
         </${Tag}>`;
       })}
     </div>
@@ -382,7 +382,7 @@ function Savings({ s, income }) {
     <div class="rb-sec-hrow"><h2 class="rb-sec-h" id="rb-sav">Sparen en potjes</h2><span class="rb-sec-val num">${euros(s.saved_cents)}</span></div>
     ${income > 0 && html`<div class="rb-rate">
       <span class="rb-rate-track" aria-hidden="true"><span style=${{ width: `${Math.max(0, Math.min(1, s.rate)) * 100}%` }}></span></span>
-      <span class="rb-rate-label num">${Math.round(s.rate * 100)} % van je inkomen</span>
+      <span class="rb-rate-label num">${Math.round(s.rate * 100)}% van je inkomen${s.repaid_cents > 0 ? ', aflossing meegeteld' : ''}</span>
     </div>`}
     ${goals.length > 0 && html`<ul class="rb-goals">
       ${goals.map((g) => {

@@ -223,13 +223,13 @@ def test_recap_period(client, book):
     assert [t["amount_cents"] for t in r["largest"]] == [-15000, -15000, -15000, -10000]  # rent is recurring
     assert r["counts"] == {"payments": 5, "merchants": 3, "days_without_spending": 24}
     assert r["recurring"]["per_month_cents"] == 100000
-    assert r["savings"] == {"saved_cents": 50000, "rate": 0.1667, "goals": []}
+    assert r["savings"] == {"saved_cents": 50000, "repaid_cents": 0, "rate": 0.1667, "goals": []}
     assert r["networth"] is None and r["months"] is None
     titles = [h["title"] for h in r["highlights"]]
     assert titles[0] == f"{E}1.450 over in februari"       # the same as the Overzicht
-    assert titles[1] == f"Wonen was het grootste bakje: {E}1.000 (65 %)"
+    assert titles[1] == f"Wonen was het grootste bakje: {E}1.000 (65%)"
     assert titles[2].endswith(f"{E}100 meer dan vorige maand")
-    assert f"17 % van je inkomen gespaard ({E}500)" in titles
+    assert f"17% van je inkomen gespaard ({E}500)" in titles
     assert "Het vaakst bij Jumbo: 3 keer" in titles
     assert 3 <= len(titles) <= 6
     assert not any("gemiddeld" in t for t in titles)

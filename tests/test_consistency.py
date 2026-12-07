@@ -111,8 +111,8 @@ def test_one_vaste_lasten_per_maand_and_one_percentage(demo):
     lg = ledger.get(conn)
     p = lg.current()
     found = {i["kind"]: i for i in insights.candidates(conn, lg, p, summary.build_overview(conn, lg, p))}
-    pct = f"{round(h['fixed']['share'] * 100)} %"
-    assert pct in found["fixed_share"]["title"].replace("\u00a0", " ")
+    pct = f"{round(h['fixed']['share'] * 100)}%"
+    assert pct in found["fixed_share"]["title"]
 
 
 def test_one_buffer(demo):
@@ -120,7 +120,7 @@ def test_one_buffer(demo):
     b, h = ov["buffer"], ov["health"]["buffer"]
     assert (b["months"], b["target_months"], b["saved_cents"], b["target_cents"]) == (
         h["months"], h["target_months"], h["saved_cents"], h["target_cents"])
-    assert b["months"] == round(b["saved_cents"] / b["monthly_fixed_cents"], 1)
+    assert b["months"] == round(b["saved_cents"] / b["monthly_costs_cents"], 1)
     sugg = [s for s in get(demo, "/goals")["suggestions"] if s["kind"] == "buffer"]
     if b["target_source"] == "assumption" and sugg:
         assert sugg[0]["target_cents"] == b["target_cents"]      # no rounding of its own (A10)
