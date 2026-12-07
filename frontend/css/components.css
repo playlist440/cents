@@ -55,7 +55,7 @@
 .tab-icon { position: relative; display: grid; place-items: center; height: 28px; }
 .tab-label { font: 500 .625rem/1.2 var(--font); letter-spacing: .01em; white-space: nowrap; }
 .tab-badge { position: absolute; top: -3px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
-  background: var(--red); color: #fff; font: 600 .6875rem/18px var(--font); text-align: center; }
+  background: var(--orange); color: #fff; font: 600 .6875rem/18px var(--font); text-align: center; }  /* work that waits: orange, as the Beoordelen row (1.20) */
 
 /* ---------- Sidebar ---------- */
 .sidebar {
@@ -1020,3 +1020,8 @@ button.emoji-current { padding: 0; border: 0; background: none; cursor: pointer;
 .txv-text { flex: 1; min-width: 0; }
 .txv-go { color: var(--tint); font-weight: 600; }
 .txv-review svg { color: var(--label-3); }
+/* a row's second line gives way before its tag chips do (1.20): the text ellipsizes, a chip keeps
+   its emoji and as much of its name as fits */
+.row-sub-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
+.row-sub .tag-mini { flex: 0 0 auto; max-width: 9em; }
+.tag-mini-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

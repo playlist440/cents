@@ -216,13 +216,14 @@ export function Sorteren() {
   const progress = s.total ? (s.done + s.skipped.length) / s.total : 0;
   const hints = canHover();
 
+  // only the position: the toolbar already says "Beoordelen" (no title twice, 1.20)
   const titleView = s.queue && !finished
     ? html`<span class="so-count num" aria-live="polite">${position} van ${s.total}</span>`
-    : html`<span class="so-count">Beoordelen</span>`;
+    : null;
 
   return html`<${Screen} title="Beoordelen" large=${false} back=${false} titleView=${titleView} class="so-screen"
       leading=${s.history.length > 0 && !finished ? html`<${NavButton} icon="undo" label="Herstel vorige" onClick=${undo} />` : null}
-      trailing=${html`<${NavButton} text="Klaar" bold onClick=${close} />`}>
+      trailing=${finished ? null : html`<${NavButton} text="Klaar" bold onClick=${close} />`}>
     <div class="so-progress" aria-hidden="true"><span style=${{ transform: `scaleX(${finished ? 1 : progress})` }}></span></div>
     ${!s.queue
       ? html`<${SortSkeleton} />`
@@ -281,7 +282,8 @@ function answers(it) {
         run: () => api.bulkUpdate({ ids: [it.tx_id], category_id: c.id }),
         undo: () => api.bulkUpdate({ ids: [it.tx_id], category_id: it.category_id }) };
     };
-    return [to('sparen'), to('intern'), { label: 'Laat zo', done: `${it.name} blijft in ${categoryById(it.category_id)?.name || 'zijn bakje'}`,
+    const own = to('intern');
+    return [to('sparen'), own && { ...own, label: 'Eigen rekening' }, { label: 'Laat zo', done: `${it.name} blijft in ${categoryById(it.category_id)?.name || 'zijn bakje'}`,
       run: () => api.reviewDone(it.key), undo: () => api.reviewUndo(it.key) }].filter(Boolean);
   }
   if (it.kind === 'pots') {
@@ -314,8 +316,8 @@ function questionLines(it) {
   const cat = categoryById(it.category_id);
   const bakje = cat ? `${cat.emoji} ${cat.name}` : '';
   if (it.kind === 'own') {
-    const dir = it.amount_cents < 0 ? 'naar' : 'van';
-    return [`${money(it.amount_cents, { signed: true })} · ${shortDate(it.date)}${it.account_name ? ` · ${dir} ${it.account_name}` : ''}`,
+    const tail = it.account_iban ? ` · NL•• ${it.account_iban.slice(-4)}` : '';
+    return [`${money(it.amount_cents, { signed: true })} · ${shortDate(it.date)}${tail}`,
       `${bakje} · telt nu als ${it.counts_as === 'income' ? 'inkomen' : 'uitgave'}`];
   }
   if (it.kind === 'pots') {
@@ -381,8 +383,9 @@ function Card({ item, cardRef, primary, yes, onAccept, onSkip }) {
       ${yes && html`<span class="so-badge is-yes" style=${{ opacity: Math.max(0, t), '--c': 'var(--tint)' }} aria-hidden="true">${yes}</span>`}
       <span class="so-badge is-no" style=${{ opacity: Math.max(0, -t) }} aria-hidden="true">Sla over</span>
       <span class="so-kind">${item.kind === 'own' ? html`<${Icon} name="warning" size=${13} stroke=${2.4} />` : null}${KIND_LABEL[item.kind]}</span>
-      <span class="so-avatar" aria-hidden="true">${qCat ? html`<${EmojiTile} emoji=${qCat.emoji} color=${qCat.color} size=${56} />` : html`<${EmojiTile} dashed size=${56} />`}</span>
-      <h2 class="so-name">${item.name}</h2>
+      <span class="so-avatar" aria-hidden="true">${item.kind === 'own' ? html`<${EmojiTile} emoji="🐷" color="pink" size=${56} />`
+        : qCat ? html`<${EmojiTile} emoji=${qCat.emoji} color=${qCat.color} size=${56} />` : html`<${EmojiTile} dashed size=${56} />`}</span>
+      <h2 class="so-name">${item.kind === 'own' && item.account_name ? `${item.amount_cents < 0 ? 'Naar' : 'Van'} ${item.account_name}` : item.name}</h2>
       <p class="so-facts num">${qFacts}</p>
       ${qMeta && html`<p class="so-meta">${qMeta}</p>`}
     </article>`;

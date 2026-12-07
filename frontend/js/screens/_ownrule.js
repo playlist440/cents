@@ -162,10 +162,13 @@ function OwnRuleSheet({ close, init }) {
 }
 
 function Preview({ prev, effect, all, setAll, retro }) {
-  if (!prev) return html`<p class="or-effect c-2" aria-busy="true"> </p>`;
-  if (prev.error) return html`<p class="or-effect c-red">${prev.error}</p>`;
+  // the number that matters first, in the text colour; a fixed minimum height so the sheet
+  // does not jump when the preview comes in (1.20)
+  if (!prev) return html`<div class="or-preview-wrap" aria-busy="true"><p class="or-effect is-lead"> </p></div>`;
+  if (prev.error) return html`<div class="or-preview-wrap"><p class="or-effect is-lead c-red">${prev.error}</p></div>`;
   const rows = prev.examples || [];
-  return html`<${List} header="Voorbeeld" class="or-preview">
+  return html`<div class="or-preview-wrap"><p class="or-effect is-lead" aria-live="polite">${effect}</p>
+  <${List} header="Voorbeeld" class="or-preview">
     ${rows.map((t) => {
       const from = categoryById(t.category_id);
       const to = categoryById(t.to_category_id);
@@ -177,8 +180,7 @@ function Preview({ prev, effect, all, setAll, retro }) {
         value=${html`<span class="num">${money(t.amount_cents, { signed: true })}</span>`} />`;
     })}
     ${!all && prev.count > rows.length && html`<${ListRow} title=${`Alle ${prev.count}`} tint onClick=${() => setAll(true)} />`}
-    <li class="field-row or-effect-row" aria-live="polite"><span class="or-effect">${effect}</span></li>
-  </${List}>`;
+  </${List}></div>`;
 }
 
 /** Delete an own rule with an undo toast (Herstel makes it again, with the same start). */

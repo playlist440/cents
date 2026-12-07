@@ -664,11 +664,15 @@ function ListSkeleton() {
 const GROUPS = [['daily', 'Dagelijks'], ['fixed', 'Vaste lasten'], ['income', 'Inkomen'], ['saving', 'Sparen'], ['internal', 'Intern']];
 
 export function PickBakjeSheet({ value, onPick, onUnsorted, close, title = 'Bakje', taken = {} }) {
-  const cats = (useStore((s) => s.boot).categories || []).filter((c) => !c.hidden && c.key !== 'unsorted');
+  const [q, setQ] = useState('');
+  const needle = q.trim().toLowerCase();
+  const cats = (useStore((s) => s.boot).categories || []).filter((c) => !c.hidden && c.key !== 'unsorted'
+    && (!needle || c.name.toLowerCase().includes(needle)));
   const pick = (c) => { close(); onPick(c); };
   return html`<${Sheet} title=${title} detents=${['medium', 'large']}>
     <div class="sheet-pad">
-      ${onUnsorted && html`<ul class="inset tx-pick-top"><li class="row-li"><button class="row has-lead is-button" onClick=${() => { close(); onUnsorted(); }}>
+      <div class="tx-pick-search"><${SearchField} value=${q} onInput=${setQ} placeholder="Zoek bakje" /></div>
+      ${onUnsorted && !needle && html`<ul class="inset tx-pick-top"><li class="row-li"><button class="row has-lead is-button" onClick=${() => { close(); onUnsorted(); }}>
         <span class="row-lead"><${EmojiTile} dashed size=${30} /></span><span class="row-main"><span class="row-title">Zonder bakje</span></span>
       </button></li></ul>`}
       ${GROUPS.map(([grp, label]) => {

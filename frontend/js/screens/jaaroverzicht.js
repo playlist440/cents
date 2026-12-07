@@ -8,7 +8,7 @@
 //   top winkels, "zelfde maand vorig jaar".
 // A bakje opens its detail (#/transacties/inzichten/bakje/:id). Opvallend (1.16, from Besparen).
 
-import { html, useState } from '../vendor/preact-htm.js';
+import { html, useState, useRef } from '../vendor/preact-htm.js';
 import { api } from '../api.js';
 import { useQuery, useStore, categoryById } from '../store.js';
 import { navigate, replaceQuery } from '../router.js';
@@ -59,6 +59,7 @@ export function Jaaroverzicht({ query = {} }) {
   const bar = html`<div class="iz-bar">
     <${Segmented} value=${mode} onChange=${setMode} label="Periode" options=${MODES} size="small" />
     ${mode === 'maand' && periods.first && html`<${MonthSwitcher} value=${period} first=${periods.first} last=${periods.last} onChange=${setPeriod} />`}
+    ${mode === '12' && html`<span class="iz-range">Laatste 12 maanden</span>`}
   </div>`;
 
   if (!trends.data) {
@@ -111,7 +112,10 @@ export function Jaaroverzicht({ query = {} }) {
 function MonthView({ period, trends, desk }) {
   const ov = useQuery('overview:' + period, () => api.overview(period));
   const rc = useQuery('recap:' + period, () => api.getRecap({ period }));
-  const o = ov.data;
+  // another month: the one before stays (dimmed) until the new one is in, no skeleton flash
+  const prev = useRef(null);
+  if (ov.data) prev.current = { o: ov.data, r: rc.data, period };
+  const o = ov.data || prev.current?.o;
   if (!o) return ov.error ? html`<${EmptyState} emoji="📊" title="Deze maand laadt niet" subtitle=${ov.error.message} />` : html`<${JOSkeleton} />`;
   const all = trends.periods || [];
   const at = all.findIndex((p) => p.period === period);
@@ -123,8 +127,8 @@ function MonthView({ period, trends, desk }) {
   const cats = (o.categories || []).filter((c) => c.spent_cents > 0 || c.avg_cents > 0);
   const spent = cats.reduce((s, c) => s + Math.max(0, c.spent_cents), 0);
   const rows = cats.map((c) => ({ c, cat: categoryById(c.category_id), share: spent > 0 ? Math.max(0, c.spent_cents) / spent : 0, values: spark(c.category_id) }));
-  const r = rc.data;
-  const core = html`<${MonthCore} o=${o} period=${period} />`;
+  const r = ov.data ? rc.data : prev.current?.r;
+  const core = html`<${MonthCore} o=${o} period=${ov.data ? period : prev.current.period} />`;
   const bakjes = html`<${MonthBakjes} rows=${rows} period=${period} spent=${spent} desk=${desk} />`;
   const largest = r?.largest?.length > 0 && html`<${desk ? DeskCard : Section} title="Grootste uitgaven">
     <ul class="inset">${r.largest.map((tx) => html`<${TxRow} key=${tx.id} tx=${tx} date onClick=${() => openTransaction(tx)} />`)}</ul>
@@ -151,11 +155,15 @@ function MonthView({ period, trends, desk }) {
 /** The kern of a month: the same figures (and words) as the Overzicht and the Terugblik. */
 function MonthCore({ o, period }) {
   const result = o.result_cents;
+  // the running month: "tot nu toe", neutral; orange only once a month is over (1.20)
+  const running = period === useStore((s) => s.boot?.periods?.current);
   return html`<${Card} class="jo-chart iz-core">
     <div class="jo-chart-head">
       <div class="jo-title-wrap">
         <div class="jo-title">${capitalize(monthSmart(period))}</div>
-        <div class=${'jo-result num' + (result < 0 ? ' is-short' : '')}>${euros(Math.abs(result))} ${result < 0 ? 'tekort' : 'over'}</div>
+        <div class=${'jo-result num' + (result < 0 && !running ? ' is-short' : '')}>${running
+          ? `${result < 0 ? '−' : '+'}${euros(Math.abs(result))} tot nu toe`
+          : `${euros(Math.abs(result))} ${result < 0 ? 'tekort' : 'over'}`}</div>
       </div>
       <button class="jo-open" onClick=${() => navigate('/overzicht', { query: { period } })}>
         Overzicht<${Icon} name="chevron-right" size=${13} stroke=${2.6} /></button>
@@ -185,8 +193,11 @@ function MonthBakjes({ rows, period, spent, desk }) {
   const [all, setAll] = useState(false);
   const t = useTable('iz-bakjes', IZ_COLS, { key: 'spent', dir: -1 });
   if (!rows.length) return null;
-  const sorted = t.rows(rows);
+  // "Nog te sorteren" is no bakje to compare: last, and it leads to Beoordelen (1.20)
+  const isOpen = (r) => !r.cat || r.cat.key === 'unsorted';
+  const sorted = [...t.rows(rows).filter((r) => !isOpen(r)), ...t.rows(rows).filter(isOpen)];
   const open = (cid) => navigate(bakjeHref(cid, period));
+  const review = () => navigate('/transacties/beoordelen');
   const total = html`<span class="section-value num">${euros(spent)}</span>`;
   if (desk) {
     return html`<section class="dk-card jo-card" aria-labelledby="iz-bk-h">
@@ -197,14 +208,15 @@ function MonthBakjes({ rows, period, spent, desk }) {
         ${sorted.map(({ c, cat, share, values }) => {
           const k = cat || { name: 'Onbekend', emoji: '❔', color: 'gray', key: 'unsorted' };
           const over = c.avg_cents > 0 && c.spent_cents > c.avg_cents * 1.1 && c.spent_cents - c.avg_cents >= 2500;
-          return html`<button class="dt-row" role="row" key=${c.category_id} disabled=${!cat}
-              onClick=${() => cat && open(c.category_id)} aria-label=${`${k.name}, ${euros(c.spent_cents)}, normaal ${euros(c.avg_cents)}`}>
+          const todo = k.key === 'unsorted';
+          return html`<button class="dt-row" role="row" key=${c.category_id}
+              onClick=${() => (todo ? review() : open(c.category_id))} aria-label=${`${k.name}, ${euros(c.spent_cents)}, normaal ${euros(c.avg_cents)}`}>
             <span class="dt-cell jo-dt-name" role="cell"><${EmojiTile} emoji=${k.emoji} color=${k.color} dashed=${k.key === 'unsorted'} size=${24} />
               <span class="iz-name"><span>${k.name}</span>${partsNote(c) && html`<small class="iz-parts num" title="Deel van verdeelde kosten of waardeverlies">${partsNote(c)}</small>`}</span></span>
             <span class="dt-cell jo-dt-spark" role="cell">${values && html`<${Sparkline} values=${values} width=${120} height=${22} color=${colorVar(k.color)} />`}</span>
             <span class=${'dt-cell is-num num' + (over ? ' c-warn' : '')} role="cell">${euros(c.spent_cents)}</span>
             <span class="dt-cell is-num num c-2" role="cell">${percent(share)}</span>
-            <span class="dt-cell is-num num c-2" role="cell">${euros(c.avg_cents)}</span>
+            <span class="dt-cell is-num num c-2" role="cell">${todo ? '' : euros(c.avg_cents)}</span>
           </button>`;
         })}
       </div>
@@ -216,13 +228,14 @@ function MonthBakjes({ rows, period, spent, desk }) {
       ${shown.map(({ c, cat, share, values }) => {
         const k = cat || { name: 'Onbekend', emoji: '❔', color: 'gray', key: 'unsorted' };
         const over = c.avg_cents > 0 && c.spent_cents > c.avg_cents * 1.1 && c.spent_cents - c.avg_cents >= 2500;
-        const sub = [`normaal ${euros(c.avg_cents)}`, partsNote(c)].filter(Boolean).join(' · ');
+        const todo = k.key === 'unsorted';
+        const sub = todo ? 'Beoordelen' : [`normaal ${euros(c.avg_cents)}`, partsNote(c)].filter(Boolean).join(' · ');
         return html`<${ListRow} key=${c.category_id} emoji=${k.key === 'unsorted' ? null : k.emoji} color=${k.color}
           leading=${k.key === 'unsorted' ? html`<span class="etile is-dashed" style=${{ '--size': '32px' }} aria-hidden="true"></span>` : null}
           title=${k.name}
-          subtitle=${html`<span class="iz-sub">${values && html`<${Sparkline} values=${values} width=${56} height=${16} color=${colorVar(k.color)} />`}<span class="num">${sub}</span></span>`}
+          subtitle=${html`<span class="iz-sub">${values && !todo && html`<${Sparkline} values=${values} width=${56} height=${16} color=${colorVar(k.color)} />`}<span class="num">${sub}</span></span>`}
           value=${html`<span class="iz-val"><span class=${'num jo-total' + (over ? ' c-warn' : '')}>${euros(c.spent_cents)}</span><small class="num c-2">${percent(share)}</small></span>`}
-          chevron onClick=${cat ? () => open(c.category_id) : undefined}
+          chevron onClick=${todo ? review : () => open(c.category_id)}
           label=${`${k.name}, ${euros(c.spent_cents)}, ${percent(share)}, normaal ${euros(c.avg_cents)}`} />`;
       })}
     </${List}>

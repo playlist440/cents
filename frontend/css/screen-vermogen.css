@@ -178,3 +178,7 @@
 .wo-reset .row-sub { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; white-space: normal; overflow: visible; text-align: left; }
 .wo-reset-line { max-width: 100%; white-space: normal; }
 .wo-reset .row-main { min-width: 0; }
+.vm-role { margin: -4px 4px 14px; font-size: var(--fs-subhead); color: var(--label-2); }
+/* a line that is not part of the sum above it (1.20): apart, under a hairline, grey */
+.vm-p-apart { margin-top: 6px; padding-top: 6px; border-top: .5px solid var(--separator); color: var(--label-2); }
+.vm-p-apart * { color: var(--label-2) !important; }

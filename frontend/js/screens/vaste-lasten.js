@@ -1,8 +1,9 @@
 // Vaste lasten (DESIGN §3, §5; SPEC §14).
 //
-// Three views, chosen in the toolbar (phone: under the hero) and kept in the URL
-// (`#/transacties/vaste-lasten?view=kalender&period=2026-12`):
-//   Lijst     hero per month / per year + share of income + subscriptions line, then the items in
+// Three views, chosen in the toolbar (phone: right under the Transacties segments, always at the
+// same place) and kept in the URL (`#/transacties/vaste-lasten?view=abo`); Kalender is a button
+// next to them (1.20: another look at the same list, `?view=kalender&period=2026-12`):
+//   Alle      hero per month / per year + share of income + subscriptions line, then the items in
 //             four sections with subtotals: Vaste lasten (fixed bakjes = the hero total), Ook elke
 //             maand (recurring in daily bakjes), Sparen en beleggen, Inkomen. Mac: one sortable
 //             table (Naam, Volgende, Per maand, Per jaar); the inspector opens only on selection.
@@ -11,8 +12,8 @@
 //             orange clock, income green. "Komt nog" runs until payday, as the Overzicht.
 //   Abonnementen  every running subscription (GET /subscriptions, 1.17): recognised + by hand,
 //             totals, rhythm, next payment, since, price history, "Gestopt?"; contracts > 1 jaar.
-//   Controle  checklist of common fixed costs (GET /checklist) and what may be sorted wrongly.
-//             (`view=kijk`, "Om naar te kijken" until 1.16, opens Abonnementen.)
+//   Checklist  common fixed costs (GET /checklist) and what may be sorted wrongly (`view=controle`
+//             until 1.20 opens it too; `view=kijk`, "Om naar te kijken" until 1.16, Abonnementen).
 // Item details (history bars, payments, "Geen vaste last") in the inspector or a sheet.
 
 import { Iban } from '../components/Iban.js';
@@ -42,11 +43,18 @@ import { useLayout, useMedia } from '../hooks.js';
 import { Icon } from '../icons.js';
 import { openSubscription } from './_subs.js';
 import { TxViews, txTitle } from './_txnav.js';
-import { AboView, ControleView } from './_abo.js';
+import { AboView, ChecklistView } from './_abo.js';
+import { PriceHistory } from './_price.js';
 import { NavButton } from '../components/Screen.js';
 
-const VIEWS = [['lijst', 'Lijst'], ['kalender', 'Kalender'], ['abo', 'Abonnementen'], ['controle', 'Controle']];
-const PHONE_LABEL = { abo: 'Abo’s' };
+/** A new view starts at its top (C5). */
+const scrollTop = () => {
+  window.scrollTo(0, 0);
+  document.querySelectorAll('.page.is-active, .page[data-active], .screen').forEach((el) => { if (el.scrollTop) el.scrollTop = 0; });
+};
+
+const VIEWS = [['lijst', 'Alle'], ['abo', 'Abonnementen'], ['checklist', 'Checklist']];
+const OLD_VIEW = { kijk: 'abo', controle: 'checklist' };
 
 /** Section of an item: by bakje group and direction. `look`: grey = not in the vaste lasten
  *  total, dashed = counts once it has come in (Uitleg: Extra inkomen). */
@@ -71,7 +79,8 @@ const perYear = (it) => it.per_year_cents ?? Math.abs(it.per_month_cents) * 12;
 const live = (it) => it.status !== 'ended';
 
 export function VasteLasten({ query = {} }) {
-  const view = query.view === 'kijk' ? 'abo' : ['kalender', 'abo', 'controle'].includes(query.view) ? query.view : 'lijst';
+  const asked = OLD_VIEW[query.view] || query.view;
+  const view = ['kalender', 'abo', 'checklist'].includes(asked) ? asked : 'lijst';
   const boot = useStore((s) => s.boot);
   const cur = boot?.periods?.current;
   const period = view === 'kalender' && /^\d{4}-\d{2}$/.test(query.period || '') ? query.period : cur;
@@ -82,7 +91,12 @@ export function VasteLasten({ query = {} }) {
   // The inspector sits next to the table from 1400 px (room for all columns); below that it is a sheet.
   const side = useMedia('(min-width: 1400px)') && desk;
 
-  const setView = (v) => { setSel(null); replaceQuery({ view: v === 'lijst' ? undefined : v, period: undefined }); };
+  const setView = (v) => {
+    setSel(null);
+    replaceQuery({ view: v === 'lijst' ? undefined : v, period: undefined });
+    scrollTop();
+  };
+  useEffect(() => { if (OLD_VIEW[query.view]) replaceQuery({ view: OLD_VIEW[query.view] }); }, [query.view]);
   const setPeriod = (p) => { setSel(null); replaceQuery({ period: p === cur ? undefined : p }); };
 
   // Esc closes the inspector (Mac).
@@ -94,13 +108,18 @@ export function VasteLasten({ query = {} }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [sel, side]);
 
-  const seg = html`<${Segmented} value=${view} onChange=${setView} label="Weergave" options=${desk ? VIEWS : VIEWS.map(([v, l]) => [v, PHONE_LABEL[v] || l])} size=${desk ? 'small' : 'medium'} />`;
+  const seg = html`<${Segmented} value=${view === 'kalender' ? null : view} onChange=${setView} label="Weergave" options=${VIEWS} size=${desk ? 'small' : 'medium'} />`;
   const switcher = view === 'kalender' && cur && html`<${MonthSwitcher} value=${period} first=${boot.periods.first} last=${shiftPeriod(cur, 12)} onChange=${setPeriod} />`;
   const titleView = desk ? html`<div class="vl2-tbview">${seg}${switcher}</div>` : switcher || null;
+  const calOn = view === 'kalender';
+  const calBtn = html`<${NavButton} icon="calendar" label=${calOn ? 'Terug naar alle' : 'Kalender'} aria-pressed=${calOn ? 'true' : 'false'}
+    onClick=${() => setView(calOn ? 'lijst' : 'kalender')} />`;
+  const phoneSeg = html`<div class="vl-seg">${seg}</div>`;
 
   if (!data) {
-    return html`<${Screen} title=${txTitle('Vaste lasten', desk)} titleView=${titleView} class="vl">
+    return html`<${Screen} title=${txTitle('Vaste lasten', desk)} titleView=${titleView} class=${'vl' + (desk ? ' vl2' : '')} wide=${desk} toolbar=${calBtn} trailing=${desk ? null : calBtn}>
       <${TxViews} current="vaste-lasten" />
+      ${!desk && phoneSeg}
       ${error ? html`<${EmptyState} emoji="🔁" title="Vaste lasten laden niet" subtitle=${error.message} action=${{ label: 'Probeer opnieuw', variant: 'tinted', onClick: () => reload() }} />` : html`<${VLSkeleton} desk=${desk} />`}
     </${Screen}>`;
   }
@@ -116,27 +135,26 @@ export function VasteLasten({ query = {} }) {
   const pick = (it) => (byKey.get(it.key) ? choose(it.key) : it.manual ? openSubscription(it) : null);
   const body = view === 'abo'
     ? html`<${AboView} onPick=${pick} />`
-    : view === 'controle'
-    ? html`<${ControleView} onPick=${pick} />`
+    : view === 'checklist'
+    ? html`<${ChecklistView} onPick=${pick} />`
     : view === 'kalender'
     ? html`<${CalendarView} period=${period} desk=${desk} selKey=${sel?.key} selDate=${sel?.cal?.date} onPick=${(c) => choose(c.key, c)} />`
     : html`
       <${Hero} data=${data} items=${items} desk=${desk} />
-      ${!desk && html`<div class="vl-seg">${seg}</div>`}
       ${items.length
         ? (desk ? html`<${VLTable} items=${items} selKey=${sel?.key} onSelect=${(it) => choose(it.key)} />` : html`<${Sections} items=${items} onPick=${(it) => choose(it.key)} />`)
         : html`<${EmptyState} emoji="🔁" title="Nog geen vaste lasten" />`}`;
 
   if (!desk) {
     return html`<${Screen} title=${txTitle('Vaste lasten', desk)} titleView=${titleView} class="vl"
-        trailing=${html`<${NavButton} icon="plus" label="Abonnement toevoegen" onClick=${() => openSubscription()} />`}>
+        trailing=${html`${calBtn}<${NavButton} icon="plus" label="Vaste last toevoegen" onClick=${() => openSubscription()} />`}>
       <${TxViews} current="vaste-lasten" />
-      ${view !== 'lijst' && html`<div class="vl-seg">${seg}</div>`}
+      ${phoneSeg}
       ${body}
     </${Screen}>`;
   }
-  return html`<${Screen} title=${txTitle('Vaste lasten', desk)} titleView=${titleView} class="vl vl2" wide
-      add=${[{ label: 'Abonnement toevoegen', icon: 'plus', onSelect: () => openSubscription() }]}>
+  return html`<${Screen} title=${txTitle('Vaste lasten', desk)} titleView=${titleView} class="vl vl2" wide toolbar=${calBtn}
+      add=${[{ label: 'Vaste last toevoegen', icon: 'plus', onSelect: () => openSubscription() }]}>
     <div class=${'vl2-split' + (selItem ? ' has-inspector' : '')}>
       <div class="vl2-main">${body}</div>
       ${selItem && html`<aside class="vl2-inspector" aria-label=${selItem.name}>
@@ -456,6 +474,9 @@ function ItemSheet({ close, it, cal = null }) {
 /** The item's details: sheet on iPhone, inspector on the Mac. `cal` = the calendar entry clicked. */
 function ItemDetail({ close, it, cal = null, inline = false }) {
   const { data } = useQuery(`recurring-tx:${it.merchant_key}`, () => api.transactions({ merchant_key: it.merchant_key, limit: 1000 }));
+  // a subscription: what it did over time (one item, whatever its price or plan did)
+  const { data: subs } = useQuery('subscriptions', () => api.subscriptions());
+  const ph = it.price_history || [...(subs?.items || []), ...(subs?.stopped || [])].find((x) => x.key === it.key)?.price_history;
   const cat = categoryById(it.category_id) || { emoji: '📦', color: 'gray', name: '' };
   const typ = Math.abs(it.amount_cents);
   const sign = Math.sign(it.amount_cents) || -1;
@@ -492,6 +513,7 @@ function ItemDetail({ close, it, cal = null, inline = false }) {
         <${BarChart} data=${bars} height=${120} color=${colorVar(cat.color)} selected=${sel} onSelect=${setSel} highlight=${bars.length - 1}
           valueFormat=${(v) => money(v)} label=${`Betalingen aan ${it.name}`} />
       </div>`}
+      ${ph && html`<${PriceHistory} ph=${ph} />`}
       ${payments.length > 0 && html`<${List} header=${payments.length > 12 && !all ? `Laatste 12 van ${payments.length} betalingen` : `${payments.length} betalingen`}>
         ${(all ? payments : payments.slice(0, 12)).map((t) => html`<${TxRow} key=${t.id} tx=${t} hideCategory
           sub=${[shortDate(t.date), t.description && t.description !== t.merchant_name ? t.description : null].filter(Boolean).join(' · ')}

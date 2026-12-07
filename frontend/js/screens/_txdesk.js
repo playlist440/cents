@@ -219,9 +219,9 @@ export function TxTableRow({ tx, selected, active, showAccount, showTags = true,
     </span>
     <span class="txt-cell" role="gridcell">
       <button class=${'txt-bakje' + (unsorted ? ' is-unsorted' : '')} style=${{ '--c': colorVar(cat?.color || 'gray') }}
-        aria-haspopup="dialog" aria-label=${`Bakje: ${unsorted ? 'nog geen' : cat.name}. Wijzig`}
+        aria-haspopup="dialog" aria-label=${`Bakje: ${unsorted ? 'nog te sorteren' : cat.name}. Wijzig`}
         onClick=${(e) => { e.stopPropagation(); onBakje(tx, e.currentTarget); }}>
-        <span class="txt-bakje-text">${unsorted ? 'Kies bakje' : cat.name}</span>
+        <span class="txt-bakje-text">${unsorted ? 'Kies bakje…' : cat.name}</span>
         <${Icon} name="chevron-up-down" size=${11} stroke=${2.4} />
       </button>
     </span>
@@ -304,7 +304,7 @@ export function MultiInspector({ ids, byId, onClear }) {
     </div>
     <ul class="ti-multi-cats">${cats.map(([id, n]) => {
       const c = categoryById(id);
-      return html`<li><span>${isUnsorted(id) ? 'Nog geen bakje' : c?.name || 'Onbekend'}</span><span class="num c-2">${n}</span></li>`;
+      return html`<li><span>${isUnsorted(id) ? 'Nog te sorteren' : c?.name || 'Onbekend'}</span><span class="num c-2">${n}</span></li>`;
     })}</ul>
     <button class="btn btn-plain btn-small" onClick=${onClear}>Selectie opheffen</button>
   </div>`;

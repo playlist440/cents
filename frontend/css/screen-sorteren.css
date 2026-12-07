@@ -214,3 +214,14 @@
 .so-answers .so-primary { flex: 1 1 100%; }
 .so-answers .so-answer { flex: 1 1 0; justify-content: center; min-width: 0; padding: 0 12px; }
 .so-answers .so-answer .so-primary-name { font: 600 var(--fs-callout)/1.2 var(--font); overflow-wrap: normal; } /* whole words: "Eigen / rekeningen" */
+
+/* 1.20, phone: a question card with only a few answers keeps them in the thumb zone, just above
+   the home indicator (the card stays at the top, the space is between them) */
+@media (max-width: 999px) {
+  .so:has(> .so-answers) { display: flex; flex-direction: column; min-height: calc(100dvh - 150px - var(--sat, 0px) - var(--sab, 0px)); }
+  .so:has(> .so-answers) > .so-answers { margin-top: auto; margin-bottom: 8px; }
+}
+@media (max-width: 430px) {
+  .so-answers .so-answer { padding: 0 6px; }
+  .so-answers .so-answer .so-primary-name { white-space: nowrap; font-size: var(--fs-subhead); }
+}

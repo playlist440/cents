@@ -24,12 +24,13 @@ const loading = html`<div class="inset" aria-busy="true" aria-label="Laden">${[0
 
 /** Vaste lasten › Abonnementen: contracts running longer than a year (energy, insurance,
  *  telecom: worth comparing). Nothing while loading or when there are none. */
-export function ContractsList() {
+export function ContractsList({ skip = new Set() }) {
   const { data: b } = useBesparen();
-  const contracts = b?.contracts;
-  if (!contracts?.items.length) return null;
+  // what is already listed as a subscription above is not repeated here (C1)
+  const items = (b?.contracts?.items || []).filter((it) => !skip.has(it.key));
+  if (!items.length) return null;
   return html`<${List} header="Contracten · langer dan een jaar">
-    ${contracts.items.map((it) => html`<${ListRow} key=${it.key} emoji=${emojiOf(it.category_id)} color=${colorOf(it.category_id)} title=${it.name}
+    ${items.map((it) => html`<${ListRow} key=${it.key} emoji=${emojiOf(it.category_id)} color=${colorOf(it.category_id)} title=${it.name}
       subtitle=${`sinds ${monthLabel(it.since.slice(0, 7))}`} value=${perYear(it.per_year_cents)} chevron onClick=${() => recurring(it)} />`)}
   </${List}>`;
 }
@@ -53,7 +54,7 @@ export function Opvallend() {
         const cat = categoryById(x.category_id) || { name: 'Bakje' };
         return html`<${ListRow} key=${x.category_id} emoji=${emojiOf(x.category_id)} color=${colorOf(x.category_id)} title=${cat.name}
           subtitle=${`${euros(x.now_cents)} per maand, was ${euros(x.then_cents)}`} value=${html`<span class="num">${money(x.extra_per_year_cents, { whole: true, signed: true })}/jaar</span>`}
-          chevron onClick=${() => navigate(`/overzicht/bakje/${x.category_id}`)} />`;
+          chevron onClick=${() => navigate(`/transacties/inzichten/bakje/${x.category_id}`)} />`;
       })}
     </${List}>`}
 

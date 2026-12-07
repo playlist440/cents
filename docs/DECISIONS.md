@@ -966,3 +966,14 @@ A financial advisor and a UI designer reviewed Cents for simplification without 
   become a Beoordelen card (`kind: "pots"`); the potje chosen keeps the bakje, the others get none.
   No undo on that card: undoing would bring back the double link it resolves.
   `irregular_suggestions` is unchanged.
+
+## Toets 1.16–1.19, weergave (1.20.0, 2026-12-07)
+
+Na de toets van de designer, met de keuzes van de gebruiker:
+- **Potjes:** ook bij twee of meer spaarrekeningen blijven de blokken Maand, Jaar en Spaardoelen bovenaan. Elke kaart noemt zijn rekening, de samenvatting geeft saldo en vrij per rekening. "Algemeen" heet "Zonder rekening".
+- **Vaste lasten:** drie weergaven: Alle, Abonnementen en Checklist. Kalender is een knop, want het is een andere kijk op dezelfde lijst. De checklist heet niet meer "Controle", zodat hij niet botst met Instellingen › Controle.
+- **Inzichten:** de lopende maand toont het resultaat neutraal, "tot nu toe". Oranje alleen bij een afgesloten maand: vóór de salarisdag is een tekort normaal.
+- **Prijsverloop:** een abonnement blijft één abonnement (1.19.1). Het detail toont zijn prijsverloop als traplijn over echte tijd, met elke stap, de stijging sinds het begin en het totaal betaald.
+- **Beoordelen:** de rij "te beoordelen" staat alleen bij Lijst; het tabje heeft het getal. Teller overal oranje: werk dat wacht, geen fout. De kaart Eigen geld toont 🐷, de rekening en het eind van het IBAN.
+- **Instellingen:** Kleine bedragen, Koersen en Meldingen zijn voorkeuren, geen aannames, en staan nu in Instellingen › Algemeen.
+- **Taal:** één term voor een betaling zonder bakje: "Nog te sorteren" (actie: "Kies bakje…"). Bewerkbladen bewaren met "Bewaar".

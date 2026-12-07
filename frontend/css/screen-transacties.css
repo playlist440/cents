@@ -499,3 +499,6 @@ li.ps-actions.is-row { margin: 0; padding: 10px 16px; }
 .td-reason-row .td-reason { margin: 0; }
 .td-rule-btn { border: 0; background: none; padding: 4px 2px; font: 400 var(--fs-footnote)/1.3 var(--font); color: var(--tint); cursor: pointer; }
 .td-rule-btn:hover { text-decoration: underline; }
+/* the reason wraps on its own line(s), the link after it, never cut off (1.20) */
+.td-reason-row { min-height: 22px; }
+.td-reason-row .td-reason { white-space: normal; overflow-wrap: anywhere; }

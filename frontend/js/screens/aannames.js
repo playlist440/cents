@@ -1,16 +1,15 @@
 // Slimme aannames (SPEC §13, #/instellingen/aannames): one list in three parts. Eigen regels
-// (the user's own "als … dan bakje" rules, + for a new one: bakje-regel, rekening van ons, vaste
-// last), Geleerd (rules learned from sorting) and Automatisch: everything the app assumed, each
+// (the user's own "als … dan bakje" rules, + for a new one), Geleerd (rules learned from sorting) and Automatisch: everything the app assumed, each
 // on one row with a switch or an undo action. Salary series, account soorten (import or own choice),
-// suggested month start day, Nog te besteden (salarisdag, buffer, ondergrens betaalrekening), the
-// small-amount split at fuel stations, ignored vaste lasten,
-// insight kinds, automatic prices of funds, and a link to Geleerde regels.
+// suggested month start day, Nog te besteden (salarisdag, buffer, ondergrens betaalrekening),
+// ignored vaste lasten, and a link to Geleerde regels. Small amounts at fuel stations, prices of
+// funds and messages are preferences: `Voorkeuren`, in Instellingen › Algemeen (1.20).
 // iPhone: a pushed screen; Mac: a section of the Instellingen split.
 
 import { html, useState } from '../vendor/preact-htm.js';
 import { api } from '../api.js';
 import { useQuery, useStore, invalidate, categoryById, tagById } from '../store.js';
-import { navigate, openSheet } from '../router.js';
+import { navigate } from '../router.js';
 import { money, euros, freqLabel, shortDate, plural } from '../format.js';
 import { Screen } from '../components/Screen.js';
 import { List, ListRow } from '../components/List.js';
@@ -24,9 +23,13 @@ import { InstSplit } from './instellingen.js';
 import { Iban } from '../components/Iban.js';
 import { EmojiTile } from '../components/EmojiTile.js';
 import { openOwnRule, ruleCondition } from './_ownrule.js';
-import { openSubscription } from './_subs.js';
-import { AccountSheet } from './vermogen.js';
 
+// the use of a savings account (1.18, chosen in Vermogen) next to its soort (1.20)
+const ROLE_WORD = { fixed: 'vast', other: 'voor een ander' };
+const roleWord = (boot, acc) => {
+  const r = (boot?.accounts || []).find((x) => x.id === acc.id)?.role;
+  return acc.type === 'savings' && ROLE_WORD[r] ? ` · ${ROLE_WORD[r]}` : '';
+};
 const TYPE_LABEL = { checking: 'Betaalrekening', savings: 'Spaarrekening', investment: 'Beleggingen', credit: 'Creditcard' };
 const FLOOR_STEPS = [0, 5000, 10000, 25000, 50000, 100000, 150000, 200000];
 const BUFFER_MONTHS = [0, 1, 2, 3, 4, 6, 9, 12];
@@ -53,16 +56,12 @@ export function Aannames() {
 
 function Content({ a, settings }) {
   const boot = useStore((s) => s.boot);
-  const fuel = settings?.assumptions?.small_amount_at_fuel || boot?.settings?.assumptions?.small_amount_at_fuel || null;
   const as = settings?.assumptions || boot?.settings?.assumptions || {};
   const payday = as.payday_day || { day: null };
   const buffer = as.buffer || { months: 3, amount_cents: null };
   const goals = useQuery('goals', () => api.goals());
   const floor = as.checking_floor_cents || { cents: 0 };
-  const muted = new Set(settings?.muted_insight_kinds || []);
-  const kinds = settings?.insight_kinds || [];
   const suggested = a.suggestion?.month_start_day;
-  const [showKinds, setShowKinds] = useState(false);
 
   const setType = (acc, type) => async () => {
     const before = acc.type;
@@ -79,9 +78,6 @@ function Content({ a, settings }) {
       invalidate();
       toast({ text: `Maand begint op de ${suggested}e`, icon: 'calendar', action: { label: 'Herstel', onClick: async () => { try { await api.updateSettings({ month_start_day: before }); invalidate(); } catch (err) { fail(err); } } } });
     } catch (err) { fail(err); }
-  };
-  const setFuel = async (patch) => {
-    try { await api.updateSettings({ assumptions: { small_amount_at_fuel: patch } }); invalidate(); } catch (err) { fail(err); }
   };
   const setAssumption = async (patch) => {
     try { await api.updateSettings({ assumptions: patch }); invalidate(); } catch (err) { fail(err); }
@@ -116,15 +112,6 @@ function Content({ a, settings }) {
       toast({ text: `${it.name} is weer een vaste last`, icon: 'check', action: { label: 'Herstel', onClick: async () => { try { await api.ignoreRecurring(it.key); invalidate(); } catch (err) { fail(err); } } } });
     } catch (err) { fail(err); }
   };
-  const toggleKind = async (kind, on) => {
-    try { await api.muteInsight(kind, !on); invalidate(); } catch (err) { fail(err); }
-  };
-  const step = (dir) => {
-    const cur = fuel?.below_cents ?? 1500;
-    const i = FUEL_STEPS.findIndex((x) => x >= cur);
-    const n = FUEL_STEPS[Math.max(0, Math.min(FUEL_STEPS.length - 1, (i < 0 ? FUEL_STEPS.length - 1 : i) + dir))];
-    if (n !== cur) setFuel({ below_cents: n });
-  };
 
   return html`
     <${OwnRulesPart} />
@@ -142,7 +129,7 @@ function Content({ a, settings }) {
     ${(a.accounts || []).length > 0 && html`<${List} header="Rekeningen">
       ${a.accounts.map((acc) => html`<${ListRow} key=${acc.id} icon="wallet" iconColor="blue" title=${acc.name}
         subtitle=${html`${acc.iban ? html`<${Iban} iban=${acc.iban} /> · ` : ''}<span class="sa-src-word">${acc.type_source === 'import' ? 'soort uit bankbestand' : 'soort zelf gekozen'}</span>`}
-        value=${html`<span class="sa-pop">${TYPE_LABEL[acc.type] || acc.type}<${Icon} name="chevron-up-down" size=${12} stroke=${2.4} /></span>`}
+        value=${html`<span class="sa-pop">${TYPE_LABEL[acc.type] || acc.type}${roleWord(boot, acc)}<${Icon} name="chevron-up-down" size=${12} stroke=${2.4} /></span>`}
         onClick=${(e) => openMenu(e.currentTarget, Object.entries(TYPE_LABEL).map(([t, label]) => ({ label, checked: t === acc.type, onSelect: setType(acc, t) })))}
         label=${`${acc.name}: ${TYPE_LABEL[acc.type] || acc.type}. Wijzig soort`} />`)}
     </${List}>`}
@@ -171,6 +158,40 @@ function Content({ a, settings }) {
         </span></li>
     </${List}>
 
+    <${List} header="Vaste lasten">
+      <${ListRow} icon="vaste-lasten" iconColor="indigo" title="Herkend" value=${String(a.recurring_count ?? 0)} chevron onClick=${() => navigate('/transacties/vaste-lasten')} />
+      ${(a.recurring_ignored || []).map((it) => html`<${ListRow} key=${it.key} class="sa-indent" title=${it.name} subtitle="Geen vaste last"
+        accessory=${html`<${Button} size="small" variant="gray" onClick=${() => unignore(it)}>Zet terug</${Button}>`} />`)}
+    </${List}>
+
+`;
+}
+
+// Voorkeuren (1.20: in Instellingen › Algemeen, no assumptions): small amounts at fuel stations
+// apart, automatic prices of funds, which messages.
+export function Voorkeuren() {
+  const boot = useStore((s) => s.boot);
+  const st = useQuery('settings', () => api.settings());
+  const settings = st.data;
+  const fuel = settings?.assumptions?.small_amount_at_fuel || boot?.settings?.assumptions?.small_amount_at_fuel || null;
+  const as = settings?.assumptions || boot?.settings?.assumptions || {};
+  const muted = new Set(settings?.muted_insight_kinds || []);
+  const kinds = settings?.insight_kinds || [];
+  const [showKinds, setShowKinds] = useState(false);
+  const setAssumption = async (patch) => {
+    try { await api.updateSettings({ assumptions: patch }); invalidate(); } catch (err) { fail(err); }
+  };
+  const setFuel = (patch) => setAssumption({ small_amount_at_fuel: patch });
+  const toggleKind = async (kind, on) => {
+    try { await api.muteInsight(kind, !on); invalidate(); } catch (err) { fail(err); }
+  };
+  const step = (dir) => {
+    const cur = fuel?.below_cents ?? 1500;
+    const i = FUEL_STEPS.findIndex((x) => x >= cur);
+    const n = FUEL_STEPS[Math.max(0, Math.min(FUEL_STEPS.length - 1, (i < 0 ? FUEL_STEPS.length - 1 : i) + dir))];
+    if (n !== cur) setFuel({ below_cents: n });
+  };
+  return html`
     ${fuel && html`<${List} header="Kleine bedragen">
       <li class="field-row has-lead"><span class="row-icon sa-lead" style=${{ '--c': 'var(--gray)' }} aria-hidden="true"><${Icon} name="filter" size=${20} stroke=${1.9} /></span><label class="field-label sa-grow" for="sa-fuel">Apart tonen onder ${euros(fuel.below_cents)}</label>
         <${Switch} id="sa-fuel" checked=${fuel.enabled} onChange=${(on) => setFuel({ enabled: on })} label=${`Kleine bedragen bij tankstations apart tonen onder ${euros(fuel.below_cents)}`} /></li>
@@ -183,12 +204,6 @@ function Content({ a, settings }) {
     </${List}>`}
 
     <${PricesPart} on=${as.prices_auto?.enabled === true} setAssumption=${setAssumption} />
-
-    <${List} header="Vaste lasten">
-      <${ListRow} icon="vaste-lasten" iconColor="indigo" title="Herkend" value=${String(a.recurring_count ?? 0)} chevron onClick=${() => navigate('/transacties/vaste-lasten')} />
-      ${(a.recurring_ignored || []).map((it) => html`<${ListRow} key=${it.key} class="sa-indent" title=${it.name} subtitle="Geen vaste last"
-        accessory=${html`<${Button} size="small" variant="gray" onClick=${() => unignore(it)}>Zet terug</${Button}>`} />`)}
-    </${List}>
 
     ${kinds.length > 0 && html`<${List}>
       <li class="row-li"><button type="button" class="row has-lead is-button" aria-expanded=${showKinds ? 'true' : 'false'} onClick=${() => setShowKinds(!showKinds)}>
@@ -207,13 +222,8 @@ function Content({ a, settings }) {
 function OwnRulesPart() {
   const q = useQuery('own-rules', () => api.ownRules());
   const rules = q.data || [];
-  const add = (e) => openMenu(e.currentTarget, [
-    { label: 'Bakje-regel', icon: 'bakjes', onSelect: () => openOwnRule() },
-    { label: 'Rekening van ons', icon: 'wallet', onSelect: () => openSheet(AccountSheet, {}) },
-    { label: 'Vaste last', icon: 'vaste-lasten', onSelect: () => openSubscription() },
-  ]);
   return html`<div class="sa-part-head"><h2 class="sa-part">Eigen regels</h2>
-      <button class="navbtn sa-add" aria-label="Nieuwe regel" aria-haspopup="menu" onClick=${add}><${Icon} name="plus" size=${18} stroke=${2.4} /></button></div>
+      ${rules.length > 0 && html`<button class="navbtn sa-add" aria-label="Nieuwe regel" data-tip="Nieuwe regel" onClick=${() => openOwnRule()}><${Icon} name="plus" size=${18} stroke=${2.4} /></button>`}</div>
     <${List}>
       ${rules.map((r) => {
         const cat = categoryById(r.category_id);

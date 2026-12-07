@@ -15,6 +15,7 @@ import { openMenu } from '../components/Menu.js';
 import { toast } from '../components/Toast.js';
 import { openSheet } from '../router.js';
 import { PickBakjeSheet } from './transacties.js';
+import { PriceHistory } from './_price.js';
 
 const FREQS = [['weekly', 'Week'], ['4-weekly', '4 weken'], ['monthly', 'Maand'], ['yearly', 'Jaar']];
 export function openSubscription(it = null, init = {}) { openSheet(SubscriptionSheet, { it, init }); }
@@ -72,6 +73,7 @@ function SubscriptionSheet({ close, it, init = {} }) {
         options=${[...cards.map((a) => [String(a.id), cards.length > 1 ? a.name : 'Creditcard']), ['', 'Privé']]} /></li>`}
     </${List}>
     ${cards.length > 0 && card !== null && html`<p class="sub-from-note">${card === '' ? 'Telt niet mee in je budget.' : 'Cents zet elke betaling op de creditcard, in dit bakje.'}</p>`}
+    ${it?.price_history && html`<${PriceHistory} ph=${it.price_history} />`}
     ${it && html`<${List}>
       <li class="field-row vm-add-row"><${Button} variant="gray" size="medium" block onClick=${stop} disabled=${busy}>${it.end_date ? 'Loopt weer' : 'Opgezegd'}</${Button}></li>
       <li class="field-row vm-add-row"><${Button} variant="plain" size="medium" block onClick=${remove} disabled=${busy}>Verwijder…</${Button}></li>

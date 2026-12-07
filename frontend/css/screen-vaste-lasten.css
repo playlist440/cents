@@ -189,3 +189,24 @@
 .chk-row.is-absent .row-title { color: var(--label-2); }
 .vl2-main .abo { max-width: 760px; }
 .chk-row .row-title { white-space: normal; }
+
+/* 1.20: one hero style for Alle, Abonnementen and Checklist; compact rows; label as value */
+.abo .row-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.abo .row-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.abo .row-title .abo-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.abo .row-title .mini-chip { margin-left: 0; flex: none; }
+.chk .row-title { white-space: normal; }
+.chk-label { color: var(--label-2); font-size: var(--fs-subhead); white-space: nowrap; }
+.chk-label.is-warn { color: var(--orange-text); }
+.vl2-main .abo, .vl2-main .vl2-cal-wrap { max-width: none; }
+.navbtn[aria-pressed="true"] { color: var(--tint); background: var(--tint-soft); border-radius: 8px; }
+
+/* Prijsverloop (screens/_price.js) */
+.ph { margin-top: 6px; }
+.ph-card { padding: 12px 14px 8px; margin: 0 0 18px; }
+.ph-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: var(--fs-subhead); color: var(--label-2); margin-bottom: 6px; }
+.ph-head b { font: 700 var(--fs-title3)/1.2 var(--font-rounded); color: var(--label); }
+.ph-change { color: var(--tint); }
+.ph-change.is-up, .ph-step.is-up { color: var(--orange-text); }
+.ph-step { font-size: var(--fs-footnote); color: var(--tint); margin-left: 4px; }
+.ph-steps { display: block; width: 100%; height: 64px; color: var(--tint); }

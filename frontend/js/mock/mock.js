@@ -10,7 +10,7 @@ import { generate } from './data.js';
 import { mortgagePlan, annuity, isDeductible } from './mortgage-plan.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.19.1-mock';
+const VERSION = '1.20.0-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -1763,7 +1763,7 @@ function reviewQueue() {
   const own = misfiledTransfers(yearAgo).filter((id) => !done['own:' + id]).map((id) => db.transactions.find((t) => t.id === id))
     .sort((a, b) => (a.date === b.date ? b.id - a.id : a.date < b.date ? 1 : -1))
     .map((t) => ({ kind: 'own', key: 'own:' + t.id, tx_id: t.id, name: t.merchant_name || t.description || 'Overboeking',
-      amount_cents: t.amount_cents, date: t.date, category_id: t.category_id, account_name: accById(t.transfer_account_id)?.name || null,
+      amount_cents: t.amount_cents, date: t.date, category_id: t.category_id, account_name: accById(t.transfer_account_id)?.name || null, account_iban: accById(t.transfer_account_id)?.iban || null,
       counts_as: catById(t.category_id)?.grp === 'income' ? 'income' : 'spending' }));
   const rec = cands.filter((i) => !done[i.key]).map((i) => ({ kind: 'recurring', key: i.key, name: i.name, merchant_key: i.merchant_key,
     amount_cents: i.amount_cents, frequency: i.frequency, variable: i.variable, per_month_cents: i.per_month_cents, category_id: i.category_id,

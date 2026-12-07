@@ -126,7 +126,7 @@ export function Potjes() {
     ${!empty && html`<${Moves} plan=${data.plan} goals=${goals} />`}
     ${empty && !suggestions.length && html`<${EmptyState} emoji="🐷" title="Nog geen potjes"
       action=${{ label: 'Nieuw potje', onClick: () => add() }} />`}
-    ${data.plan?.accounts ? html`<${ByAccount} data=${data} goals=${goals} suggestions=${suggestions} add=${add} />` : GROUPS.map((gr) => {
+    ${GROUPS.map((gr) => {
       const mine = goals.filter((g) => gr.kinds.includes(g.kind));
       const sugg = suggestions.filter((x) => gr.kinds.includes(x.pot_kind || 'goal'));
       if (!mine.length && !sugg.length) return null;
@@ -134,7 +134,7 @@ export function Potjes() {
       return html`<${Section} key=${gr.key} title=${gr.title} class="pj-group"
           trailing=${per > 0 ? html`<span class="pj-group-total num" aria-label=${`${euros(per)} per maand`}>${euros(per)}/mnd</span>` : null}>
         <div class="pj-grid" role="list">
-          ${mine.map((g) => html`<${GoalCard} key=${g.id} g=${g} />`)}
+          ${mine.map((g) => html`<${GoalCard} key=${g.id} g=${g} account=${accountLabel(data.plan, g)} />`)}
           ${sugg.map((x) => html`<${SuggestionCard} key=${'s' + x.kind + (x.category_id || '')} s=${x} onClick=${() => add(fromSuggestion(x))} />`)}
           <${GhostCard} key="new" label=${gr.add} onClick=${() => add({ kind: gr.kinds[0] })} />
         </div>
@@ -144,31 +144,13 @@ export function Potjes() {
   </${Screen}>`;
 }
 
-/** Two or more potjes accounts (1.18): the potjes per account, with its balance and what is free
- *  on it; potjes on no account share what is left ("Algemeen"). Within an account: Maand, Jaar,
- *  Doelen. */
-function ByAccount({ data, goals, suggestions, add }) {
-  const order = (g) => ['pass', 'season', 'goal', 'buffer'].indexOf(g.kind);
-  const sorted = (list) => [...list].sort((a, b) => order(a) - order(b));
-  const accounts = data.plan.accounts;
-  const known = new Set(accounts.map((a) => a.id));
-  const general = goals.filter((g) => !known.has(g.account_id));
-  const section = (key, title, list, trailing, prefill) => html`<${Section} key=${key} title=${title} class="pj-group" trailing=${trailing}>
-    <div class="pj-grid" role="list">
-      ${sorted(list).map((g) => html`<${GoalCard} key=${g.id} g=${g} />`)}
-      <${GhostCard} key="new" onClick=${() => add(prefill)} />
-    </div>
-  </${Section}>`;
-  return html`
-    ${accounts.map((a) => section('a' + a.id, a.name, goals.filter((g) => g.account_id === a.id),
-      html`<span class="pj-group-total num">${a.balance_cents == null ? '' : `${euros(a.balance_cents)} · vrij ${euros(a.free_cents)}`}</span>`,
-      { account_id: a.id }))}
-    ${general.length > 0 && section('general', 'Algemeen', general, null, {})}
-    ${suggestions.length > 0 && html`<${Section} key="sugg" title="Voorstellen" class="pj-group">
-      <div class="pj-grid" role="list">
-        ${suggestions.map((x) => html`<${SuggestionCard} key=${'s' + x.kind + (x.category_id || '')} s=${x} onClick=${() => add(fromSuggestion(x))} />`)}
-      </div>
-    </${Section}>`}`;
+/** Two or more potjes accounts (1.18; 1.20 the user's choice): the three blocks Maand / Jaar /
+ *  Spaardoelen stay, every card names its account; balance and "vrij" per account are in the
+ *  summary. A potje on no (known) account: "Zonder rekening". One account: no label at all. */
+function accountLabel(plan, g) {
+  const accounts = plan?.accounts;
+  if (!accounts) return null;
+  return accounts.find((a) => a.id === g.account_id)?.name || 'Zonder rekening';
 }
 
 /* ---------- Header: savings and how they are divided; the monthly saving ---------- */
@@ -190,6 +172,9 @@ function Summary({ data, goals }) {
         ${fs.buffer_cents > 0 && html`<span>Buffer ${euros(fs.buffer_cents)}</span>`}
         <span>Vrij ${euros(fs.free_cents)}</span>
         ${plan.shortfall_cents > 0 && html`<span class="c-warn">Niet gedekt ${euros(plan.shortfall_cents)}</span>`}
+      </span>`}
+      ${plan.accounts && html`<span class="pj-split pj-accts">
+        ${plan.accounts.map((a) => html`<span key=${a.id}>${a.name} ${a.balance_cents == null ? '' : `${euros(a.balance_cents)} · vrij ${euros(a.free_cents)}`}</span>`)}
       </span>`}
       <span class="pj-split">
         ${diff != null && Math.abs(diff) >= 1000 && html`<span class="c-warn" aria-label=${'Verschil met spaarsaldo ' + money(diff, { signed: true, negative: true })}>${money(diff, { signed: true, negative: true, whole: true })}</span>`}
@@ -301,7 +286,7 @@ function Moves({ plan, goals }) {
 
 /* ---------- Cards ---------- */
 
-function GoalCard({ g }) {
+function GoalCard({ g, account = null }) {
   const pct = Math.round(g.progress * 100);
   const real = g.real_cents != null;
   const target = g.kind === 'goal' ? g.target_cents : g.advised_cents;
@@ -326,6 +311,7 @@ function GoalCard({ g }) {
       <span class="pj-card-name">${g.name}</span>
       <span class="pj-card-amount num">${lead && html`<span>${lead}</span>`}<b class=${off ? 'c-warn' : ''}>${euros(shown)}</b>${right && html` <span class="num">${right}</span>`}</span>
       <span class="pj-card-sub">${adviceLine(g)}</span>
+      ${account && html`<span class="pj-card-acct">${account}</span>`}
     </${Card}>
   </div>`;
 }
@@ -552,10 +538,10 @@ export function GoalSheet({ close, goal = null, prefill = null, used = [] }) {
         <${AmountField} label="Doelbedrag" cents=${target} onChange=${setTarget} placeholder="auto" />
       </${List}>`}
       ${accounts.length >= 2 && html`<${List}>
-        <${ListRow} title="Rekening" value=${accounts.find((a) => a.id === accId)?.name || 'Algemeen'} chevron
+        <${ListRow} title="Rekening" value=${accounts.find((a) => a.id === accId)?.name || 'Zonder rekening'} chevron
           onClick=${(e) => openMenu(e.currentTarget, [
             ...accounts.map((a) => ({ label: a.name, icon: accId === a.id ? 'check' : undefined, onSelect: () => setAccId(a.id) })),
-            { label: 'Algemeen', icon: !accounts.some((a) => a.id === accId) ? 'check' : undefined, onSelect: () => setAccId(null) },
+            { label: 'Zonder rekening', icon: !accounts.some((a) => a.id === accId) ? 'check' : undefined, onSelect: () => setAccId(null) },
           ])} />
       </${List}>`}
       ${edit && html`<${List} header="Kleur"><li class="field-row is-block"><${ColorPicker} value=${color} onChange=${setColor} /></li></${List}>`}

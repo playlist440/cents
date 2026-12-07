@@ -1,6 +1,6 @@
 // Transacties on the phone (1.16): one large title "Transacties", the three views as segments
-// under it (Lijst | Inzichten | Vaste lasten) and, while something waits, the Beoordelen row —
-// a task that ends, not a view. On ≥ 1000 px the sidebar carries the views (sub items) and
+// under it (Lijst | Inzichten | Vaste lasten) and, while something waits, the Beoordelen row on
+// Lijst only (1.20; the tab's counter says it elsewhere) — a task that ends, not a view. On ≥ 1000 px the sidebar carries the views (sub items) and
 // Beoordelen (badge), so this renders nothing there.
 //
 //   html`<${TxViews} current="lijst" />`      txTitle('Vaste lasten', desk) -> the screen title
@@ -31,7 +31,7 @@ export function TxViews({ current }) {
   };
   return html`<div class="txv">
     <${Segmented} value=${current} onChange=${go} label="Weergave" options=${TX_VIEWS.map(([v, l]) => [v, l])} />
-    ${n > 0 && html`<button type="button" class="txv-review card" onClick=${() => navigate('/transacties/beoordelen')}>
+    ${n > 0 && current === 'lijst' && html`<button type="button" class="txv-review card" onClick=${() => navigate('/transacties/beoordelen')}>
       <span class="txv-dot num" aria-hidden="true">${n}</span>
       <span class="txv-text">${n} te beoordelen</span>
       <span class="txv-go">Begin</span>

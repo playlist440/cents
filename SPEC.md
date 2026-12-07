@@ -760,6 +760,9 @@ Tone: `good`, `warn`, `info`. Never moralise.
   and the buffer taken from what is left, account by account); the free amounts add up to
   `free_savings.free_cents`. A move between potjes on two accounts carries `from_account` and
   `to_account` (a real transfer at the bank). The buffer is one household target.
+  Screen (1.20, the user's choice): always the three blocks Maandpotjes / Jaarpotjes /
+  Spaardoelen; with two or more accounts every card names its account ("Zonder rekening" when it
+  has none) and the summary lists balance and vrij per account.
 - `suggestions`: a buffer goal (the assumed buffer target above, rounded up to € 100, reason
   e.g. "3 maanden uitgaven") when no potje's name contains "buffer"; a "Jaarlijkse
   rekeningen" goal summing yearly recurring items ÷ 12; `irregular` goals (at most two) for
@@ -1052,7 +1055,16 @@ transfers) that fall in the period: `paid` when a matching payment exists in the
 "data today", `missed` when it lies more than 5 days before "data today" without a payment.
 An item with a frequency shorter than the period appears once per occurrence.
 
-**Abonnementen and Controle (1.17).** `GET /subscriptions` (`recurring.subscriptions_json`):
+**Vaste lasten screen (1.20).** Three views: Alle (the items, hero), Abonnementen and Checklist
+(`?view=abo|checklist`; `controle` and `kijk` still open them), the segments always right under
+the Transacties segments on the phone; Kalender is a button (toolbar, phone nav bar,
+`?view=kalender`). Abonnementen: total without privately paid ones ("+ € x privé" apart), yearly
+items as /jaar with ≈ /mnd, "↑ +x %" on a price change of the last 92 days, contracts > 1 year
+without the subscriptions above. The detail of a subscription shows its `price_history`: a step
+line from the start to today, every step with date and %, "+x % sinds start", "Totaal betaald
+sinds …". Checklist: the status is the row's value, orange only for `basic` posts.
+
+**Abonnementen and Checklist (1.17; "Controle" until 1.20).** `GET /subscriptions` (`recurring.subscriptions_json`):
 the one list of running subscriptions (`recurring.subscription_items`: live items in Abonnementen
 and Telecom plus every subscription entered by hand), totals equal to `/recurring` subscriptions,
 per item `since`, `prices` (each new amount paid, when it changed), `paid` (bank | card |

@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.20.0 — 2026-12-07
+
+Potjes
+- Ook met twee of meer spaarrekeningen staan de potjes weer in de blokken Maandpotjes, Jaarpotjes en Spaardoelen. Elk potje noemt zijn rekening, en bovenaan staan saldo en vrij geld per rekening.
+- Een potje zonder rekening heet "Zonder rekening".
+
+Vaste lasten
+- Drie weergaven: Alle, Abonnementen en Checklist. Op de iPhone staan ze altijd op dezelfde plek. De kalender opent met de knop rechtsboven.
+- "Controle" in Vaste lasten heet nu Checklist.
+- Abonnementen: privé betaalde abonnementen staan apart in het totaal. Jaarbedragen staan per jaar. Een prijswijziging van de laatste drie maanden staat als ↑ +x% bij het abonnement. Contracten die al bij Abonnementen staan, staan er niet nog eens onder.
+- Tik op een abonnement en je ziet zijn prijsverloop: elke prijs met datum, hoeveel duurder sinds het begin en wat je in totaal betaalde.
+- Checklist: "Niet gevonden" staat rechts in de rij, oranje alleen bij wat bijna iedereen heeft. "Hebben we niet" kun je herstellen.
+
+Transacties
+- Inzichten: de lopende maand toont "tot nu toe", zonder oranje. Bij een andere maand blijft de vorige staan tot de nieuwe er is.
+- Inzichten › Opvallend: een bakje opent binnen Transacties.
+- "Nog te sorteren" staat onderaan de bakjes en opent Beoordelen. Overal heet het nu zo.
+- De rij "te beoordelen" staat alleen nog bij Lijst. De teller is overal oranje.
+- Beoordelen: de kaart Eigen geld toont de rekening en het eind van het rekeningnummer. Op de iPhone staan de knoppen onderaan, binnen bereik van je duim.
+- Bij een betaling die al een vaste last is, staat geen "Markeer als abonnement" meer.
+
+Instellingen
+- Eigen regels: één + voor een nieuwe regel. Wat een regel verandert staat bovenaan de voorvertoning.
+- Kleine bedragen, Koersen en Meldingen staan nu bij Instellingen › Algemeen.
+- Slimme aannames en de rekening zelf tonen of een spaarrekening vast is of voor een ander.
+- De bakjeskeuze heeft een zoekveld.
+
 ## 1.19.1 — 2026-12-07
 
 Abonnementen blijven één abonnement

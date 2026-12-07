@@ -135,3 +135,7 @@
 .pj-misfiled > svg:first-child { flex: none; color: var(--warn-text); }
 .pj-misfiled > span { flex: 1; min-width: 0; }
 .pj-misfiled > svg:last-child { flex: none; color: var(--label-3); }
+
+/* 1.20: two or more savings accounts — the account on the card, balance and vrij per account in the summary */
+.pj-card-acct { display: block; margin-top: 4px; font: 500 var(--fs-caption, .75rem)/1.2 var(--font); color: var(--label-3, var(--label-2)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pj-accts { flex-wrap: wrap; }

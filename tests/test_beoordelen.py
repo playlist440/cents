@@ -81,6 +81,8 @@ def test_own_money_in_a_spending_bakje_comes_first(client, book, today):
     own = [i for i in q["items"] if i["kind"] == "own"]
     assert [i["tx_id"] for i in own] == [out] and ok not in [i.get("tx_id") for i in q["items"]]
     assert own[0]["counts_as"] == "spending" and own[0]["account_name"] == "Spaar"
+    # the card names the account and the end of its IBAN (1.20): which of two savings accounts
+    assert own[0]["account_iban"] == "NL01TEST0000000002"
     assert q["items"][0]["kind"] == "own"
     assert q["counts"]["merchants"] == 1 and q["total"] == 3          # own, Kiosk, price rise
     # to Sparen (what the card's button does): no longer asked

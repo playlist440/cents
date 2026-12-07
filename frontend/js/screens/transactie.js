@@ -226,8 +226,8 @@ export function TransactieDetail({ id, tx: listTx, onDone, inline = false }) {
               <span class="td-bakje-name">${unsorted ? 'Kies een bakje' : cat?.name}</span>
               <${Icon} name="chevron-up-down" size=${14} stroke=${2.4} />
             </button>`}
-        ${(t.category_reason_label || (detail.data && t.kind === 'normal')) && html`<div class="td-reason-row">${t.category_reason_label && html`<p class="td-reason" aria-label=${`Bakje gekozen door: ${t.category_reason_label}`}><${Icon} name=${reasonIcon(t.category_reason)} size=${13} stroke=${2.2} /> ${t.category_reason_label}</p>`}
-          ${detail.data && t.kind === 'normal' && html`<button type="button" class="td-rule-btn" onClick=${() => (ownRule ? openRuleById(Number(ownRule)) : openRuleFor(t))}>${ownRule ? 'Regel…' : 'Maak regel…'}</button>`}</div>`}
+        ${(t.category_reason_label || t.kind === 'normal') && html`<div class="td-reason-row">${t.category_reason_label && html`<p class="td-reason" aria-label=${`Bakje gekozen door: ${t.category_reason_label}`}><${Icon} name=${reasonIcon(t.category_reason)} size=${13} stroke=${2.2} /> ${t.category_reason_label}</p>`}
+          ${t.kind === 'normal' && html`<button type="button" class="td-rule-btn" disabled=${!detail.data} onClick=${() => (ownRule ? openRuleById(Number(ownRule)) : openRuleFor(t))}>${ownRule ? 'Regel…' : 'Maak regel…'}</button>`}</div>`}
         ${canAll && html`<${ScopeRow} scope=${scope} setScope=${setScope} name=${shortName} count=${m?.count}
           below=${belowCents} setBelow=${setBelow} threshold=${threshold} onRemove=${removeThreshold} />`}
         ${!(desk && inline) && html`<${BakjeGrid} value=${t.category_id} onPick=${pickCat} sign=${income ? 'in' : 'out'} withInternal=${t.kind !== 'normal'} />`}
@@ -363,7 +363,7 @@ function MerchantLine({ t, m }) {
         : null}
       <span class="row-chev"><${Icon} name="chevron-right" size=${14} stroke=${2.6} /></span>
     </button>
-    ${!t.manual && !rec?.pinned && t.merchant_key && pinnable(t) && html`<button class="section-link td-own-link" onClick=${() => openPin(t)}>Markeer als abonnement…</button>`}
+    ${m && !t.manual && !rec && t.merchant_key && pinnable(t) && html`<button class="section-link td-own-link" onClick=${() => openPin(t)}>Markeer als abonnement…</button>`}
   </section>`;
 }
 

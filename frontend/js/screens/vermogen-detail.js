@@ -10,7 +10,7 @@
 
 import { html, useEffect, useRef, useState } from '../vendor/preact-htm.js';
 import { api } from '../api.js';
-import { useQuery } from '../store.js';
+import { useQuery, useStore } from '../store.js';
 import { navigate, openSheet } from '../router.js';
 import { money, euros, longDate, shortDate, monthLabel, daysBetween, todayISO, number } from '../format.js';
 import { Screen, NavButton } from '../components/Screen.js';
@@ -148,8 +148,12 @@ function NotFound({ title, what }) {
 
 /* ---------- One account ---------- */
 
+// the use of a savings account (1.18), under the title when it is not plain saving (1.20)
+const ROLE_LABEL = { fixed: 'Vast of deposito', other: 'Voor een ander · telt niet mee als eigen geld' };
+
 export function VermogenRekening({ params }) {
   const id = Number(params.id);
+  const boot = useStore((s) => s.boot);
   const nw = useQuery('networth', () => api.networth());
   const a = nw.data?.accounts.find((x) => x.id === id);
   // the same query as HoldingsPart: its trades mark the buys and sells on the line
@@ -158,7 +162,9 @@ export function VermogenRekening({ params }) {
   if (!a) return html`<${Screen} title="" large=${false}><${Skeleton} h=${240} r=${12} /></${Screen}>`;
   const invest = a.type === 'investment';
   const edit = html`<${NavButton} text="Wijzig" onClick=${() => openSheet(AccountSheet, { account: a })} />`;
+  const role = a.type === 'savings' ? ROLE_LABEL[(boot?.accounts || []).find((x) => x.id === id)?.role] : null;
   return html`<${Screen} title=${a.name} trailing=${edit} class="vm-detail">
+    ${role && html`<p class="vm-role">${role}</p>`}
     <${HistoryCard} qkey=${`hist:acc:${id}`} load=${(r) => api.accountHistory(id, r)} color=${colorVar(typeColor(a.type))}
       label=${invest ? 'Waarde' : a.type === 'credit' ? 'Open' : 'Saldo'} compare=${invest ? { key: 'invested_cents', label: 'Ingelegd' } : null}
       trades=${invest && a.has_holdings ? (holdings.data?.holdings || []).flatMap((h) => h.trades || []) : null}

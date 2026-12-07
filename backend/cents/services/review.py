@@ -73,14 +73,14 @@ def _own(conn: sqlite3.Connection, lg: ledger_mod.Ledger, done: set[str]) -> lis
     marks = ",".join("?" * len(ids))
     rows = db.rows(conn, f"""
         SELECT t.id, t.merchant_name, t.description, t.amount_cents, COALESCE(t.book_date, t.date) AS date,
-               t.category_id, s.name AS account_name, c.grp
+               t.category_id, s.name AS account_name, s.iban AS account_iban, c.grp
         FROM transactions t LEFT JOIN accounts s ON s.id = t.transfer_account_id
         JOIN categories c ON c.id = t.category_id
         WHERE t.id IN ({marks}) ORDER BY date DESC, t.id DESC""", ids)
     return [{"kind": "own", "key": f"own:{r['id']}", "tx_id": r["id"],
              "name": r["merchant_name"] or r["description"] or "Overboeking",
              "amount_cents": r["amount_cents"], "date": r["date"], "category_id": r["category_id"],
-             "account_name": r["account_name"],
+             "account_name": r["account_name"], "account_iban": r["account_iban"],
              "counts_as": "income" if r["grp"] == "income" else "spending"} for r in rows]
 
 

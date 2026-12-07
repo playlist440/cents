@@ -114,6 +114,7 @@ const RECURRING = [
   ['obs de regenboog', 'OBS De Regenboog', 'opvang-school', 'debit', 6, 60, { months: [10] }],
   ['disney plus', 'Disney+', 'abonnementen', 'debit', 1, 10.99, { since: -2 }],   // new: a question in Beoordelen
   ['videoland', 'Videoland', 'abonnementen', 'debit', 7, 9.99, { until: -5 }],
+  ['klarna', 'Klarna', 'kleding', 'ideal', 14, 41.65, { since: -3, until: -1 }],   // achteraf betalen in 3 termijnen: Inzichten › Opvallend
 ];
 
 const INCOME = [
@@ -269,6 +270,9 @@ export function generate({ today = todayISO(), empty = false } = {}) {
     if (r() < 0.25) {
       add({ date: dateIn(period, 3 + Math.floor(r() * 24)), amount: cents(15, 120), name: 'Marktplaats', key: 'marktplaats', cat: 'inkomen-overig', method: 'transfer', description: 'Verkoop Marktplaats' });
     }
+
+    // bank costs of the checking account (Inzichten › Opvallend, Kosten)
+    add({ date: dateIn(period, 1), amount: -295, name: 'Bankkosten', key: 'bankkosten', cat: 'overig', method: 'fee', description: 'Kosten betaalrekening' });
 
     // Fixed / recurring
     for (const [key, name, c, method, day, amount, o] of RECURRING) {

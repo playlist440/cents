@@ -186,8 +186,10 @@ function BankPillar({ accounts, total, share }) {
       ${checking.length > 0 && html`<${Fact} label="Betaalrekening${checking.length > 1 ? 'en' : ''}" value=${money(sum(checking), { negative: true })} />`}
       ${savings.length > 0 && html`<${Fact} label="Sparen" value=${money(sum(savings), { negative: true })} />`}
       ${fixed.length > 0 && html`<${Fact} label="Vast (niet vrij)" value=${money(sum(fixed), { negative: true })} />`}
-      ${others.length > 0 && html`<${Fact} label=${others.some((a) => a.in_networth) ? 'Voor een ander' : 'Voor een ander (telt niet mee)'} value=${money(sum(others), { negative: true })} />`}
       ${credit.length > 0 && html`<${Fact} label="Creditcard open" value=${money(-open, { negative: true })} />`}
+      ${others.length > 0 && (others.some((a) => a.in_networth)
+        ? html`<${Fact} label="Voor een ander" value=${money(sum(others), { negative: true })} />`
+        : html`<div class="vm-p-apart"><${Fact} label="Voor een ander · telt niet mee" value=${money(sum(others), { negative: true })} /></div>`)}
     </div>
     <${PillarRows} list=${[...checking, ...savings, ...fixed, ...credit, ...others]} />
   </section>`;
@@ -425,7 +427,7 @@ export function AccountSheet({ close, account = null }) {
 
   return html`<${Sheet} title=${isNew ? 'Nieuwe rekening' : account.name} detents=${['large']}
       leading=${html`<${SheetButton} onClick=${close}>Annuleer</${SheetButton}>`}
-      trailing=${html`<${SheetButton} bold onClick=${save} disabled=${!name.trim() || busy}>${isNew ? 'Voeg toe' : 'Klaar'}</${SheetButton}>`}>
+      trailing=${html`<${SheetButton} bold onClick=${save} disabled=${!name.trim() || busy}>${isNew ? 'Voeg toe' : 'Bewaar'}</${SheetButton}>`}>
     <div class="sheet-pad">
       ${!isNew && html`<div class="vm-sheet-head">
         <div class="vm-sheet-amount rounded num">${account.type === 'credit' ? money(account.outstanding_cents || 0) : account.balance_cents == null ? '—' : money(account.balance_cents, { negative: true })}</div>

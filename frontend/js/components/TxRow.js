@@ -28,7 +28,7 @@ export function TxRow({ tx, onClick, sub, hideCategory = false, date = false, se
   const income = tx.amount_cents > 0;
   const line2 = sub ?? [
     date ? shortDate(tx.date) : null,
-    hideCategory ? null : unsorted ? 'Nog geen bakje' : cat.name,
+    hideCategory ? null : unsorted ? 'Nog te sorteren' : cat.name,
     costTag(tx) || tx.city,
   ].filter(Boolean).join(' · ');
   const inner = html`
@@ -37,8 +37,8 @@ export function TxRow({ tx, onClick, sub, hideCategory = false, date = false, se
     <span class="row-main">
       <span class="row-title">${tx.merchant_name}</span>
       <span class="row-sub">
-        ${line2}
-        ${tags.map((t) => html`<span class="tag-mini" style=${{ '--c': colorVar(t.color) }}>${t.emoji ? t.emoji + ' ' : ''}${t.name}</span>`)}
+        <span class="row-sub-text">${line2}</span>
+        ${tags.map((t) => html`<span class="tag-mini" style=${{ '--c': colorVar(t.color) }}>${t.emoji ? t.emoji + ' ' : ''}<span class="tag-mini-name">${t.name}</span></span>`)}
       </span>
     </span>
     <span class=${'row-amount num' + (income && tx.kind === 'normal' ? ' is-income' : '')}>${money(tx.amount_cents, { signed: true })}</span>`;

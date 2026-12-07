@@ -84,3 +84,6 @@
 .or-effect { font-size: var(--fs-footnote); color: var(--label-2); }
 p.or-effect { margin: 0 20px 16px; min-height: 1em; }
 .or-move { display: inline-flex; align-items: center; gap: 3px; }
+/* own rule preview (1.20): what changes first and in the text colour; room kept while it loads */
+.or-preview-wrap { min-height: 120px; }
+p.or-effect.is-lead { margin: 4px 20px 10px; font: 600 var(--fs-subhead)/1.35 var(--font); color: var(--label); min-height: 1.35em; }

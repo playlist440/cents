@@ -23,6 +23,7 @@ import { useLayout, canHover } from '../hooks.js';
 import { ConfirmSheet, commitLater, usePending, downloadFrom } from './_kit.js';
 import { SettingsSplit } from '../components/SettingsSplit.js';
 import { openPopover } from '../components/Menu.js';
+import { Voorkeuren } from './aannames.js';
 
 /* ---------- Mac: System Settings layout (DESIGN §5) ---------- */
 
@@ -67,6 +68,7 @@ export function Instellingen() {
     <${List}>
       <${ListRow} icon="calendar" iconColor="blue" title="Maand begint op" value=${`de ${day}e`} chevron onClick=${openDay} />
     </${List}>
+    <${Voorkeuren} />
     ${!desk && html`<${List}>
       <${ListRow} icon="bakjes" iconColor="yellow" title="Bakjes" chevron onClick=${() => navigate('/instellingen/bakjes')} />
       <${ListRow} icon="check" iconColor="green" title="Controle" chevron onClick=${() => navigate('/instellingen/controle')} />

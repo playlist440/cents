@@ -44,3 +44,4 @@
 .iz-val small, .iz-parts { font: 400 var(--fs-caption1)/1.2 var(--font); }
 .iz-parts { color: var(--label-2); }
 .screen:not(.is-desk) .iz-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 12px; }
+.iz-range { font-size: var(--fs-subhead); color: var(--label-2); }
