@@ -493,3 +493,9 @@ li.ps-actions.is-row { margin: 0; padding: 10px 16px; }
 .ps-join .list-group { margin: 0 -12px; border-radius: 0; background: transparent; box-shadow: inset 0 var(--hair) 0 var(--sep), inset 0 calc(-1 * var(--hair)) 0 var(--sep); }
 .td-costs > .td-own-link { margin: 12px 4px 0; }
 .td-sub-note { margin: 12px 4px 0; font-size: var(--fs-footnote); color: var(--label-2); }
+
+/* "Maak regel…" next to why the payment has its bakje (1.19) */
+.td-reason-row { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; column-gap: 10px; margin: 8px 4px; }
+.td-reason-row .td-reason { margin: 0; }
+.td-rule-btn { border: 0; background: none; padding: 4px 2px; font: 400 var(--fs-footnote)/1.3 var(--font); color: var(--tint); cursor: pointer; }
+.td-rule-btn:hover { text-decoration: underline; }

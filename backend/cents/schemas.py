@@ -156,6 +156,23 @@ class RulePatch(BaseModel):
     below_category_id: int | None = None
 
 
+class OwnRuleBody(BaseModel):
+    match_kind: Literal["merchant", "description", "iban"]
+    pattern: str = Field(min_length=1, max_length=200)
+    category_id: int | None = None     # required to save; without it a preview only lists matches
+    below_cents: PositiveMoney | None = None
+    below_category_id: int | None = None
+    tag_id: int | None = None
+    retro: bool = True               # also existing payments; False = "alleen vanaf nu"
+
+
+class OwnRulePatch(BaseModel):
+    category_id: int | None = None
+    below_cents: PositiveMoney | None = None          # null clears the threshold
+    below_category_id: int | None = None
+    tag_id: int | None = None
+
+
 class SettingsPatch(BaseModel):
     month_start_day: int | None = Field(default=None, ge=1, le=28)
     household_name: str | None = Field(default=None, max_length=80)

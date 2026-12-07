@@ -1,5 +1,7 @@
-// Slimme aannames (SPEC §13, #/instellingen/aannames): everything the app assumed, each on one
-// row with a switch or an undo action. Salary series, account soorten (import or own choice),
+// Slimme aannames (SPEC §13, #/instellingen/aannames): one list in three parts. Eigen regels
+// (the user's own "als … dan bakje" rules, + for a new one: bakje-regel, rekening van ons, vaste
+// last), Geleerd (rules learned from sorting) and Automatisch: everything the app assumed, each
+// on one row with a switch or an undo action. Salary series, account soorten (import or own choice),
 // suggested month start day, Nog te besteden (salarisdag, buffer, ondergrens betaalrekening), the
 // small-amount split at fuel stations, ignored vaste lasten,
 // insight kinds, automatic prices of funds, and a link to Geleerde regels.
@@ -7,9 +9,9 @@
 
 import { html, useState } from '../vendor/preact-htm.js';
 import { api } from '../api.js';
-import { useQuery, useStore, invalidate } from '../store.js';
-import { navigate } from '../router.js';
-import { money, euros, freqLabel, shortDate } from '../format.js';
+import { useQuery, useStore, invalidate, categoryById, tagById } from '../store.js';
+import { navigate, openSheet } from '../router.js';
+import { money, euros, freqLabel, shortDate, plural } from '../format.js';
 import { Screen } from '../components/Screen.js';
 import { List, ListRow } from '../components/List.js';
 import { Button, Switch } from '../components/Controls.js';
@@ -20,6 +22,10 @@ import { Icon } from '../icons.js';
 import { useLayout } from '../hooks.js';
 import { InstSplit } from './instellingen.js';
 import { Iban } from '../components/Iban.js';
+import { EmojiTile } from '../components/EmojiTile.js';
+import { openOwnRule, ruleCondition } from './_ownrule.js';
+import { openSubscription } from './_subs.js';
+import { AccountSheet } from './vermogen.js';
 
 const TYPE_LABEL = { checking: 'Betaalrekening', savings: 'Spaarrekening', investment: 'Beleggingen', credit: 'Creditcard' };
 const FLOOR_STEPS = [0, 5000, 10000, 25000, 50000, 100000, 150000, 200000];
@@ -121,6 +127,12 @@ function Content({ a, settings }) {
   };
 
   return html`
+    <${OwnRulesPart} />
+    <h2 class="sa-part">Geleerd</h2>
+    <${List}>
+      <${ListRow} icon="sparkles" iconColor="purple" title="Geleerde regels" value=${String(a.rules_count ?? '')} chevron onClick=${() => navigate('/instellingen/regels')} />
+    </${List}>
+    <h2 class="sa-part">Automatisch</h2>
     ${(a.salary || []).length > 0 && html`<${List} header="Salaris">
       ${a.salary.map((s) => html`<${ListRow} key=${s.merchant_key} icon="euro" iconColor="green" title=${s.name}
         subtitle=${html`<span class="num">${money(Math.abs(s.amount_cents), { signed: true })} ${freqLabel(s.frequency) || ''}</span>`}
@@ -188,9 +200,31 @@ function Content({ a, settings }) {
       ${showKinds && kinds.map((k) => html`<li class="field-row sa-indent" key=${k.kind}><label class="field-label sa-grow" for=${'sa-k-' + k.kind}>${KIND_LABEL[k.kind] || k.label}</label>
         <${Switch} id=${'sa-k-' + k.kind} checked=${!muted.has(k.kind)} onChange=${(on) => toggleKind(k.kind, on)} label=${KIND_LABEL[k.kind] || k.label} /></li>`)}
     </${List}>`}
+`;
+}
 
+// Eigen regels (1.19): the user's rules, strongest first, and + for a new one.
+function OwnRulesPart() {
+  const q = useQuery('own-rules', () => api.ownRules());
+  const rules = q.data || [];
+  const add = (e) => openMenu(e.currentTarget, [
+    { label: 'Bakje-regel', icon: 'bakjes', onSelect: () => openOwnRule() },
+    { label: 'Rekening van ons', icon: 'wallet', onSelect: () => openSheet(AccountSheet, {}) },
+    { label: 'Vaste last', icon: 'vaste-lasten', onSelect: () => openSubscription() },
+  ]);
+  return html`<div class="sa-part-head"><h2 class="sa-part">Eigen regels</h2>
+      <button class="navbtn sa-add" aria-label="Nieuwe regel" aria-haspopup="menu" onClick=${add}><${Icon} name="plus" size=${18} stroke=${2.4} /></button></div>
     <${List}>
-      <${ListRow} icon="sparkles" iconColor="purple" title="Geleerde regels" value=${String(a.rules_count ?? '')} chevron onClick=${() => navigate('/instellingen/regels')} />
+      ${rules.map((r) => {
+        const cat = categoryById(r.category_id);
+        const bcat = r.below_cents != null ? categoryById(r.below_category_id) : null;
+        const tag = r.tag_id != null ? tagById(r.tag_id) : null;
+        const sub = [cat?.name, bcat && `onder ${euros(r.below_cents)}: ${bcat.name}`, tag && `${tag.emoji ? tag.emoji + ' ' : ''}${tag.name}`,
+          r.since_date ? `vanaf ${shortDate(r.since_date)}` : null, r.count ? plural(r.count, 'betaling', 'betalingen') : null].filter(Boolean).join(' · ');
+        return html`<${ListRow} key=${r.id} leading=${html`<${EmojiTile} emoji=${cat?.emoji} color=${cat?.color} size=${32} />`}
+          title=${ruleCondition(r)} subtitle=${sub} chevron onClick=${() => openOwnRule({ rule: r })} />`;
+      })}
+      ${q.data && !rules.length && html`<${ListRow} icon="plus" title="Nieuwe regel" tint onClick=${() => openOwnRule()} />`}
     </${List}>`;
 }
 

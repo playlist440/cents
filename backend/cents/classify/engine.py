@@ -1,6 +1,6 @@
 """The classification engine (SPEC 6). First hit wins:
 
-user > rule > transfer > interest > strong merchant > mcc > keyword > weak merchant > bank >
+user > own account number > own rule (iban > description > merchant) > learned rule > transfer > interest > strong merchant > mcc > keyword > weak merchant > bank >
 heuristic > unsorted
 
 `kind` (normal/transfer/settlement) and `transfer_account_id` are facts about own accounts and
@@ -32,6 +32,7 @@ class Context:
     accounts: list[dict]
     cat_ids: dict[str, int]
     rules: dict[str, dict] = field(default_factory=dict)
+    own_rules: list[dict] = field(default_factory=list)
     assumptions: dict = field(default_factory=lambda: copy.deepcopy(assumptions_service.DEFAULTS))
 
     @classmethod
@@ -39,7 +40,11 @@ class Context:
         rules = {r["merchant_key"]: r for r in db.rows(conn, "SELECT * FROM rules")}
         return cls(lib=lib or get_library(), accounts=transfers.load_accounts(conn),
                    cat_ids=db.category_ids(conn), rules=rules,
+                   own_rules=sort_own_rules(db.rows(conn, "SELECT * FROM own_rules")),
                    assumptions=assumptions_service.get(conn))
+
+    def own_rule_for(self, tx: dict) -> dict | None:
+        return next((r for r in self.own_rules if own_rule_matches(r, tx)), None)
 
     def own_ibans(self) -> set[str]:
         return {a["iban"] for a in self.accounts if a["iban"]}
@@ -52,6 +57,35 @@ class Result:
     kind: str = "normal"
     transfer_account_id: int | None = None
     reason: str = "none"          # short machine string, see reason_label()
+
+
+OWN_KIND_ORDER = {"iban": 0, "description": 1, "merchant": 2}
+
+
+def sort_own_rules(rules: list[dict]) -> list[dict]:
+    """Own rules in the order they are tried: account number, then text, then merchant; a
+    longer text before a shorter one ("albert heijn to go" before "albert heijn"), else newest."""
+    return sorted(rules, key=lambda r: (OWN_KIND_ORDER.get(r["match_kind"], 9), -len(r["pattern"]), -r["id"]))
+
+
+def norm_iban(text: str | None) -> str:
+    return re.sub(r"\s+", "", text or "").upper()
+
+
+def own_rule_text(tx: dict) -> str:
+    return " ".join(tx.get(k) or "" for k in ("merchant_name", "counterparty_name", "description",
+                                              "raw_description")).lower()
+
+
+def own_rule_matches(rule: dict, tx: dict, ignore_since: bool = False) -> bool:
+    if not ignore_since and rule.get("since_date") and (tx.get("date") or "") < rule["since_date"]:
+        return False
+    kind, pattern = rule["match_kind"], rule["pattern"]
+    if kind == "iban":
+        return bool(pattern) and norm_iban(tx.get("counterparty_iban")) == pattern
+    if kind == "description":
+        return bool(pattern) and pattern in own_rule_text(tx)
+    return (tx.get("merchant_key") or "") == pattern
 
 
 PRIVATE_PREFIXES = ("p:", "via:")
@@ -156,6 +190,13 @@ def classify(tx: dict, ctx: Context) -> Result:
             return result
 
     amount = tx.get("amount_cents") or 0
+    own = ctx.own_rule_for(tx) if ctx.own_rules else None
+    if own:
+        below, below_cat = own.get("below_cents"), own.get("below_category_id")
+        if below and below_cat and abs(amount) < below:
+            return Result(below_cat, "rule", kind, transfer_account_id, f"own:{own['id']}:below")
+        return Result(own["category_id"], "rule", kind, transfer_account_id, f"own:{own['id']}")
+
     rule = ctx.rules.get(tx.get("merchant_key") or "")
     if rule:
         below, below_cat = rule.get("below_cents"), rule.get("below_category_id")
@@ -259,6 +300,10 @@ def classify_all(conn: sqlite3.Connection, lib: Library | None = None,
             if rule and rule.get("tag_id"):
                 conn.execute("INSERT OR IGNORE INTO transaction_tags (transaction_id, tag_id) VALUES (?, ?)",
                              (tx["id"], rule["tag_id"]))
+            own = ctx.own_rule_for(tx) if ctx.own_rules else None
+            if own and own.get("tag_id") and tx.get("category_source") != "user":
+                conn.execute("INSERT OR IGNORE INTO transaction_tags (transaction_id, tag_id) VALUES (?, ?)",
+                             (tx["id"], own["tag_id"]))
     changed += detect_salary(conn, ctx)
     return changed
 

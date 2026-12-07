@@ -119,7 +119,11 @@ def get_transaction(tx_id: int, conn: sqlite3.Connection = Depends(get_conn)) ->
         out[field] = tx[field]
     out["mcc_label"] = get_library().mcc_label(tx["mcc"])
     out["category_reason"] = tx.get("category_reason") or tx["category_source"]
-    out["category_reason_label"] = reason_label(tx.get("category_reason"), tx, get_library())
+    reason = tx.get("category_reason") or ""
+    own = db.row(conn, "SELECT * FROM own_rules WHERE id = ?", (int(reason.split(":")[1]),)) \
+        if reason.startswith("own:") and reason.split(":")[1].isdigit() else None
+    out["category_reason_label"] = reason_label(reason or None, tx, get_library(), own)
+    out["own_rule_id"] = own["id"] if own else None
     out["merchant"] = merchant_summary(conn, tx["merchant_key"])
     # the recurring item THIS payment belongs to (a name can have several: potjes, accounts,
     # policies), not the merchant's biggest one; None when it is part of none

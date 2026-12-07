@@ -889,3 +889,29 @@ A financial advisor and a UI designer reviewed Cents for simplification without 
 - **Quality signals** in Controle, not (yet) in Beoordelen: "Eenmalig in een vast bakje" and
   "Lijkt een vaste last". Kept out of the queue on purpose: a yearly camping or swimming lessons
   in a daily bakje is often a fine choice, and the queue should only hold things to fix.
+
+## Eigen regels (1.19, 2026-12-07)
+
+- **Own rules are a separate table** (`own_rules`, SCHEMA_V23), not a `source` column on
+  `rules`: learned rules stay one per merchant (`UNIQUE merchant_key`), own rules are keyed by
+  `(match_kind, pattern)` and may overlap each other and learned rules. Both keep their own
+  screens: Eigen regels on Slimme aannames, Geleerde regels one level deeper.
+- **Order**: choice per payment > own account number (a transfer to an own IBAN stays a
+  transfer, whatever a rule says) > own rule (IBAN > text > merchant) > learned rule > library.
+  An own rule wins over a learned one, so sorting a merchant can never move a payment that
+  follows an own rule; the sorting count leaves those out. A per-payment choice still wins, so
+  the user can always make an exception.
+- **Retroactive by default** (user's choice), with a preview of what moves ("Verandert N
+  betalingen in M maanden") and "Ook op bestaande betalingen" to switch it off. "Alleen vanaf nu"
+  is a start date (today), not "imported after": simple to explain, and payments of the past
+  days that arrive with the next import keep their bakje.
+- **Undo** deletes the rule and re-runs the engine for the payments it held; the tags it added
+  when it was made are taken off again (remembered in `added_tags`). Tags it adds to later
+  imports stay, like a learned tag rule.
+- **Quick kinds** behind the +: "Rekening van ons" opens the existing account sheet (role is
+  chosen there afterwards) and "Vaste last" the existing abonnement-met-de-hand sheet; no new
+  mechanism. "Overboekingen naar een potje" is not built: potjes are never linked to transfers
+  (2026-12-05).
+- On a payment that follows an own rule the transaction sheet hides "Geldt voor" (Alle / Onder):
+  a learned rule could not move those payments anyway. "Regel…" opens the rule instead.
+

@@ -25,6 +25,7 @@ import { useId, useLayout } from '../hooks.js';
 import { openBakjePopover } from './_txdesk.js';
 import { Iban } from '../components/Iban.js';
 import { openPin } from './_subs.js';
+import { openRuleFor, openRuleById } from './_ownrule.js';
 import { BakjeGrid, TagEditor, METHOD_LABEL, maskIban, emitTxChange, isUnsorted } from './_tx.js';
 import { CostSection, canSpread, canPossess, COSTS_FROM } from './_costs.js';
 
@@ -63,7 +64,9 @@ export function TransactieDetail({ id, tx: listTx, onDone, inline = false }) {
   const account = accountById(t.account_id);
   const m = detail.data?.merchant;
   // `via:` keys (Tikkie and other intermediaries) are not one merchant: never "Alle van …".
-  const canAll = !!t.merchant_key && !t.merchant_key.startsWith('via:') && !t.manual && t.kind === 'normal' && (!m || m.count > 1);
+  // a payment that follows an own rule: changing it is a choice for this payment only
+  const ownRule = /^own:(\d+)/.exec(t.category_reason || '')?.[1];
+  const canAll = !ownRule && !!t.merchant_key && !t.merchant_key.startsWith('via:') && !t.manual && t.kind === 'normal' && (!m || m.count > 1);
   const shortName = t.merchant_name || 'deze winkel';
 
   /* ---------- Bakje ---------- */
@@ -223,7 +226,8 @@ export function TransactieDetail({ id, tx: listTx, onDone, inline = false }) {
               <span class="td-bakje-name">${unsorted ? 'Kies een bakje' : cat?.name}</span>
               <${Icon} name="chevron-up-down" size=${14} stroke=${2.4} />
             </button>`}
-        ${t.category_reason_label && html`<p class="td-reason" aria-label=${`Bakje gekozen door: ${t.category_reason_label}`}><${Icon} name=${reasonIcon(t.category_reason)} size=${13} stroke=${2.2} /> ${t.category_reason_label}</p>`}
+        ${(t.category_reason_label || (detail.data && t.kind === 'normal')) && html`<div class="td-reason-row">${t.category_reason_label && html`<p class="td-reason" aria-label=${`Bakje gekozen door: ${t.category_reason_label}`}><${Icon} name=${reasonIcon(t.category_reason)} size=${13} stroke=${2.2} /> ${t.category_reason_label}</p>`}
+          ${detail.data && t.kind === 'normal' && html`<button type="button" class="td-rule-btn" onClick=${() => (ownRule ? openRuleById(Number(ownRule)) : openRuleFor(t))}>${ownRule ? 'Regel…' : 'Maak regel…'}</button>`}</div>`}
         ${canAll && html`<${ScopeRow} scope=${scope} setScope=${setScope} name=${shortName} count=${m?.count}
           below=${belowCents} setBelow=${setBelow} threshold=${threshold} onRemove=${removeThreshold} />`}
         ${!(desk && inline) && html`<${BakjeGrid} value=${t.category_id} onPick=${pickCat} sign=${income ? 'in' : 'out'} withInternal=${t.kind !== 'normal'} />`}
@@ -454,7 +458,7 @@ const capitalize = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 /** Where the bakje came from, as an icon next to the short label (classify/reasons.py). */
 function reasonIcon(reason) {
   const kind = (reason || '').split(':')[0];
-  if (kind === 'user' || kind === 'rule') return 'person';
+  if (kind === 'user' || kind === 'rule' || kind === 'own') return 'person';
   if (kind === 'transfer') return 'arrow';
   if (kind === 'none' || !kind) return 'sorteren';
   return 'sparkles';

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.19.0 — 2026-12-07
+
+Eigen regels
+- Slimme aannames is nu één lijst in drie delen: Eigen regels, Geleerd en Automatisch.
+- Met + maak je een eigen regel: als de winkel, een woord in de omschrijving of de tegenrekening klopt, dan dit bakje. Kleine bedragen kunnen naar een ander bakje, en een tag kan erbij.
+- Terwijl je de regel maakt zie je de eerste betalingen die passen (Alle N toont de rest) en wat er verandert: "Verandert 12 betalingen in 6 maanden".
+- Een regel geldt ook voor betalingen die er al zijn. Zet "Ook op bestaande betalingen" uit om hem alleen vanaf vandaag te laten gelden.
+- Na het bewaren kun je de regel met Herstel meteen weer weghalen. Alles staat dan weer zoals het was, ook de tags.
+- Een eigen regel gaat voor wat Cents leerde. Sorteren en Beoordelen veranderen er niets aan. Kies je voor één betaling een ander bakje, dan geldt dat voor die ene betaling.
+- Bij een betaling staat waarom hij in zijn bakje zit, zoals "Jouw regel: omschrijving bevat 'huur'". Ook staat er Maak regel…, en die zit ook in het rechtsklikmenu. De regel is dan al ingevuld.
+- Onder + staan ook Rekening van ons (een rekening toevoegen) en Vaste last (een abonnement met de hand).
+
 ## 1.18.0 — 2026-12-07
 
 Spaarrekeningen met een rol, en potjes per rekening

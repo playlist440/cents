@@ -133,6 +133,14 @@ export const api = {
   /* changes: { category_id?, below_cents?, below_category_id? } (amount-dependent bakje) */
   updateRule: (id, changes) => patch(`/rules/${id}`, changes),
 
+  /* Own rules (Slimme aannames > Eigen regels): body { match_kind: merchant|description|iban,
+     pattern, category_id, below_cents?, below_category_id?, tag_id?, retro } */
+  ownRules: () => get('/own-rules'),
+  previewOwnRule: (body, all = false) => request('POST', '/own-rules/preview', { body, query: { all } }),
+  createOwnRule: (body) => post('/own-rules', body),
+  updateOwnRule: (id, changes) => patch(`/own-rules/${id}`, changes),
+  deleteOwnRule: (id) => del(`/own-rules/${id}`),
+
   /* Overview and trends */
   overview: (period) => get('/overview', { period }),
   trends: (periods = 12) => get('/trends', { periods }),

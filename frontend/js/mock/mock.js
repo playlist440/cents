@@ -10,7 +10,7 @@ import { generate } from './data.js';
 import { mortgagePlan, annuity, isDeductible } from './mortgage-plan.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.18.0-mock';
+const VERSION = '1.19.0-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -1718,7 +1718,7 @@ function applyRule(merchant_key, { onlyBelow = false } = {}) {
   if (!r) return 0;
   let n = 0;
   for (const t of db.transactions) {
-    if (t.merchant_key !== merchant_key || t.category_source === 'user' || t.kind === 'transfer' || t.kind === 'settlement') continue;
+    if (t.merchant_key !== merchant_key || t.category_source === 'user' || t.own_rule_id != null || t.kind === 'transfer' || t.kind === 'settlement') continue;
     const below = r.below_cents != null && r.below_category_id != null && Math.abs(t.amount_cents) < r.below_cents;
     if (onlyBelow && !below) continue;
     const cat = below ? r.below_category_id : r.category_id;
@@ -1733,6 +1733,12 @@ function categoryReason(t) {
   const name = t.merchant_name;
   if (t.kind === 'transfer' || t.kind === 'settlement') return ['transfer', 'Eigen rekening'];
   if (t.category_source === 'user') return ['user', 'Jouw keuze'];
+  if (t.own_rule_id != null) {
+    const r = (db.ownRules || []).find((x) => x.id === t.own_rule_id);
+    const below = r && r.below_cents != null && Math.abs(t.amount_cents) < r.below_cents;
+    const label = r ? ownLabel(r) : '';
+    return [`own:${t.own_rule_id}${below ? ':below' : ''}`, `Jouw regel${label ? ': ' + label[0].toLowerCase() + label.slice(1) : ''}${below ? ' · klein bedrag' : ''}`];
+  }
   if (t.category_source === 'rule') {
     const r = db.rules.find((x) => x.merchant_key === t.merchant_key);
     if (r?.below_cents != null && r.below_category_id === t.category_id && Math.abs(t.amount_cents) < r.below_cents) {
@@ -1746,6 +1752,121 @@ function categoryReason(t) {
   if (t.category_source === 'bank') return [`bank:${t.bank_category || ''}`, 'Categorie van de bank'];
   if (t.category_source === 'heuristic') return ['heuristic', 'Herkend patroon'];
   return [null, null];
+}
+
+/* ======================================================================================
+   Own rules (services/own_rules.py, 1.19): "als winkel / omschrijving bevat / tegenrekening
+   dan bakje". Order: own choice per payment > own rule (iban > omschrijving > winkel) >
+   learned rule. The mock keeps the bakje a payment had before (`_pre`) to undo.
+   ====================================================================================== */
+
+const OWN_ORDER = { iban: 0, description: 1, merchant: 2 };
+const ownRulesSorted = () => [...(db.ownRules ||= [])].sort((a, b) => (OWN_ORDER[a.match_kind] - OWN_ORDER[b.match_kind]) || (b.pattern.length - a.pattern.length) || (b.id - a.id));
+const normIban = (x) => String(x || '').replace(/\s+/g, '').toUpperCase();
+const ownText = (t) => [t.merchant_name, t.counterparty_name, t.description, t.raw_description].map((x) => x || '').join(' ').toLowerCase();
+
+function ownLabel(r) {
+  if (r.match_kind === 'iban') return `Tegenrekening ${r.pattern}`;
+  if (r.match_kind === 'description') return `Omschrijving bevat “${r.pattern}”`;
+  return `Winkel ${r.label || r.pattern}`;
+}
+
+function ownMatches(r, t, ignoreSince = false) {
+  if (!ignoreSince && r.since_date && t.date < r.since_date) return false;
+  if (r.match_kind === 'iban') return normIban(t.counterparty_iban) === r.pattern;
+  if (r.match_kind === 'description') return ownText(t).includes(r.pattern);
+  return t.merchant_key === r.pattern;
+}
+
+function ownNormalize(kind, text) {
+  text = String(text || '').trim();
+  if (kind === 'iban') {
+    const p = normIban(text);
+    if (p.length < 8) fail(400, 'bad_iban', 'Vul een volledig rekeningnummer in.');
+    return { pattern: p, label: null };
+  }
+  if (kind === 'description') {
+    const p = text.toLowerCase().split(/\s+/).join(' ');
+    if (p.length < 3) fail(400, 'pattern_short', 'Gebruik minstens 3 tekens.');
+    return { pattern: p, label: null };
+  }
+  if (kind !== 'merchant') fail(400, 'bad_kind', 'Onbekende soort regel.');
+  if (!text) fail(400, 'pattern_short', 'Kies een winkel.');
+  const hit = db.transactions.find((t) => t.merchant_key === text) || db.transactions.find((t) => (t.merchant_name || '').toLowerCase() === text.toLowerCase());
+  return hit ? { pattern: hit.merchant_key, label: hit.merchant_name } : { pattern: merchantKeyOf(text), label: text };
+}
+
+const ownTarget = (r, t) => (r.below_cents != null && r.below_category_id != null && Math.abs(t.amount_cents) < r.below_cents ? r.below_category_id : r.category_id);
+const ownEligible = (t) => t.kind === 'normal' && !t.manual_sub_id;
+
+/** Put every payment where the own rules say (or back where it was). Returns the moved ids. */
+function applyOwnRules(rules = ownRulesSorted()) {
+  const moved = [];
+  for (const t of db.transactions) {
+    if (!ownEligible(t)) continue;
+    if (t.category_source === 'user') { delete t.own_rule_id; delete t._pre; continue; }
+    const r = rules.find((x) => ownMatches(x, t));
+    if (r) {
+      if (t.own_rule_id == null) t._pre = { category_id: t.category_id, category_source: t.category_source };
+      const to = ownTarget(r, t);
+      if (to !== t.category_id) moved.push(t.id);
+      t.category_id = to; t.category_source = 'rule'; t.own_rule_id = r.id;
+    } else if (t.own_rule_id != null) {
+      Object.assign(t, t._pre || {}); delete t.own_rule_id; delete t._pre;
+      moved.push(t.id);
+    }
+  }
+  return moved;
+}
+
+function ownPreview(fields, retro, all = false) {
+  const existing = (db.ownRules || []).find((x) => x.match_kind === fields.match_kind && x.pattern === fields.pattern);
+  const rule = { id: existing?.id ?? 0, since_date: retro ? null : db.today, ...fields };
+  const rules = [...ownRulesSorted().filter((r) => r.id !== rule.id), rule].sort((a, b) => (OWN_ORDER[a.match_kind] - OWN_ORDER[b.match_kind]) || (b.pattern.length - a.pattern.length) || (b.id - a.id));
+  const fits = db.transactions.filter((t) => ownEligible(t) && ownMatches(rule, t, true)).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.id - a.id));
+  let changed = 0; const months = new Set(); const from = new Map(); const examples = [];
+  for (const t of fits) {
+    const mine = rule.category_id != null && t.category_source !== 'user' && rules.find((x) => ownMatches(x, t)) === rule;
+    const to = mine ? ownTarget(rule, t) : t.category_id;
+    if (mine && to !== t.category_id) { changed++; months.add(t.date.slice(0, 7)); from.set(t.category_id, (from.get(t.category_id) || 0) + 1); }
+    examples.push({ id: t.id, date: t.date, merchant_name: t.merchant_name, description: t.description, amount_cents: t.amount_cents, category_id: t.category_id, to_category_id: to });
+  }
+  examples.sort((a, b) => (a.to_category_id !== a.category_id ? 0 : 1) - (b.to_category_id !== b.category_id ? 0 : 1));
+  examples.length = Math.min(examples.length, all ? 500 : 3);
+  return { count: fits.length, months: months.size, changed, kept_by_you: fits.filter((t) => t.category_source === 'user').length,
+    from: [...from.entries()].sort((a, b) => b[1] - a[1]).map(([category_id, count]) => ({ category_id, count })), examples, label: ownLabel(rule) };
+}
+
+function ownFields(body) {
+  for (const c of [body.category_id, body.below_category_id]) if (c != null) need(catById(c), 'Dit bakje bestaat niet.');
+  if (body.tag_id != null) need(db.tags.find((t) => t.id === body.tag_id), 'Deze tag bestaat niet.');
+  const { pattern, label } = ownNormalize(body.match_kind, body.pattern);
+  const withBelow = body.below_cents != null && body.below_category_id != null;
+  return { match_kind: body.match_kind, pattern, label, category_id: body.category_id, below_cents: withBelow ? body.below_cents : null,
+    below_category_id: withBelow ? body.below_category_id : null, tag_id: body.tag_id ?? null };
+}
+
+function ownSerialize(r) {
+  return { id: r.id, match_kind: r.match_kind, pattern: r.pattern, label: ownLabel(r), name: r.label, category_id: r.category_id,
+    below_cents: r.below_cents, below_category_id: r.below_category_id, tag_id: r.tag_id, since_date: r.since_date, created_at: r.created_at,
+    count: db.transactions.filter((t) => t.own_rule_id === r.id).length };
+}
+
+/** Apply a rule's tag to its payments; remembers which ones got it (undo). */
+function ownTag(r) {
+  if (!r.tag_id) return;
+  r.added_tags = r.added_tags || [];
+  for (const t of db.transactions) {
+    if (t.own_rule_id !== r.id) continue;
+    const cur = tagIdsOf(t.id);
+    if (!cur.includes(r.tag_id)) { setTags(t.id, [...cur, r.tag_id]); r.added_tags.push(t.id); }
+  }
+}
+
+function ownDelete(r) {
+  for (const id of r.added_tags || []) setTags(id, tagIdsOf(id).filter((x) => x !== r.tag_id));
+  db.ownRules = db.ownRules.filter((x) => x.id !== r.id);
+  applyOwnRules();
 }
 
 /* ======================================================================================
@@ -2864,6 +2985,7 @@ const ROUTES = [
         results.push({ filename: name, format, ok: true, error: null, import_id: null, new_accounts: [], account_id: 1, account_name: 'Betaalrekening', is_new_account: false, new: 0, duplicates: 42, enriched: 3, date_from: addDays(db.today, -32), date_to: addDays(db.today, -2) });
       }
     }
+    if (db.ownRules?.length) applyOwnRules();
     const totals = results.reduce((t, r) => ({ new: t.new + r.new, duplicates: t.duplicates + r.duplicates, enriched: t.enriched + r.enriched }), { new: 0, duplicates: 0, enriched: 0 });
     touch();
     return ok({ files: results, totals, unsorted_merchants: sortQueue().length });
@@ -2918,7 +3040,7 @@ const ROUTES = [
       if (scope === 'merchant' && !t.manual) {
         updated = applyCategoryToMerchant(t.merchant_key, body.category_id);
         if (t.category_source === 'user') { t.category_id = body.category_id; }
-      } else { t.category_id = body.category_id; t.category_source = 'user'; }
+      } else { t.category_id = body.category_id; t.category_source = 'user'; delete t.own_rule_id; delete t._pre; }
     }
     if (body.tag_ids) {
       setTags(t.id, body.tag_ids);
@@ -3102,6 +3224,30 @@ const ROUTES = [
     applyRule(r.merchant_key);
     return ok({ id: r.id, merchant_key: r.merchant_key, category_id: r.category_id, tag_id: r.tag_id, below_cents: r.below_cents, below_category_id: r.below_category_id });
   }],
+  ['GET', /^\/own-rules$/, () => ok(ownRulesSorted().map(ownSerialize))],
+  ['POST', /^\/own-rules\/preview$/, ({ body, query }) => ok(ownPreview(ownFields(body), body.retro !== false, !!query.all))],
+  ['POST', /^\/own-rules$/, ({ body }) => {
+    if (body.category_id == null) fail(400, 'category_required', 'Kies een bakje.');
+    const f = ownFields(body);
+    const old = (db.ownRules ||= []).find((x) => x.match_kind === f.match_kind && x.pattern === f.pattern);
+    if (old) ownDelete(old);
+    db.seq.ownRule = (db.seq.ownRule || 0) + 1;
+    const r = { id: db.seq.ownRule, ...f, since_date: body.retro === false ? db.today : null, created_at: db.today };
+    db.ownRules.push(r);
+    applyOwnRules();
+    ownTag(r);
+    return ok(ownSerialize(r));
+  }],
+  ['PATCH', /^\/own-rules\/(\d+)$/, ({ params: [id], body }) => {
+    const r = need((db.ownRules || []).find((x) => x.id === id), 'Deze regel bestaat niet (meer).');
+    if ('category_id' in body && body.category_id == null) fail(400, 'category_required', 'Kies een bakje.');
+    for (const k of ['category_id', 'below_cents', 'below_category_id', 'tag_id']) if (k in body) r[k] = body[k];
+    if (r.below_cents == null || r.below_category_id == null) { r.below_cents = null; r.below_category_id = null; }
+    applyOwnRules();
+    ownTag(r);
+    return ok(ownSerialize(r));
+  }],
+  ['DELETE', /^\/own-rules\/(\d+)$/, ({ params: [id] }) => { ownDelete(need((db.ownRules || []).find((x) => x.id === id), 'Deze regel bestaat niet (meer).')); return ok({ ok: true }); }],
   ['DELETE', /^\/rules\/(\d+)$/, ({ params: [id] }) => { need(db.rules.find((r) => r.id === id)); db.rules = db.rules.filter((r) => r.id !== id); return ok({ ok: true }); }],
 
   /* Overview and trends */

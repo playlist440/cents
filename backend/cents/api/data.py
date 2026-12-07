@@ -281,7 +281,7 @@ def delete_data(body: PasswordBody, conn: sqlite3.Connection = Depends(get_conn)
     if not auth.check_password(conn, body.password):
         raise ApiError(400, "wrong_password", "Dat wachtwoord klopt niet.")
     for table in ("transaction_tags", "goal_entries", "transactions", "trades", "cash_events",
-                  "prices", "imports", "rules", "tags", "goals", "account_values",
+                  "prices", "imports", "own_rules", "rules", "tags", "goals", "account_values",
                   "recurring_ignored", "reviewed", "accounts", "securities", "mortgage_years",
                   "mortgage_parts", "home_values", "asset_entries", "assets"):
         conn.execute(f"DELETE FROM {table}")

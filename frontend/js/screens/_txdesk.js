@@ -15,6 +15,7 @@ import { Icon } from '../icons.js';
 import { colorVar } from '../colors.js';
 import { orderedCategories, allTags, createTag, emitTxChange, isUnsorted } from './_tx.js';
 import { copyText } from './_kit.js';
+import { openRuleFor } from './_ownrule.js';
 
 /* ======================================================================================
    Mutations (optimistic, with undo)
@@ -255,6 +256,7 @@ export function openRowMenu(e, tx, targets, byId) {
       const text = (Math.abs(tx.amount_cents) / 100).toFixed(2).replace('.', ',');
       toast((await copyText(text)) ? { text: `${text} gekopieerd`, icon: 'copy' } : { text: 'Kopiëren lukt hier niet', icon: 'warning' });
     } },
+    !multi && tx.kind === 'normal' && { label: 'Maak regel…', icon: 'sparkles', onSelect: () => openRuleFor(tx) },
     !multi && tx.merchant_key && { label: `Toon alles van ${tx.merchant_name}`, icon: 'search', onSelect: () => replaceQuery({ merchant_key: tx.merchant_key, q: undefined, category_id: undefined, tag_id: undefined, unsorted: undefined, period: undefined, flow: undefined }) },
   ].filter(Boolean);
   openContextMenu(e, items, { width: 250 });

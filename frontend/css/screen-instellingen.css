@@ -72,3 +72,15 @@
 .sa .sa-lead { flex: none; }
 .sa .field-row.sa-indent, .sa .row.sa-indent { padding-left: 58px; }
 .sa-src-word { color: var(--label-2); }
+
+/* Slimme aannames in three parts (1.19): Eigen regels (+), Geleerd, Automatisch */
+.sa-part { margin: 28px 20px 8px; font-size: var(--fs-title3); font-weight: 700; color: var(--label); letter-spacing: -0.01em; }
+.sa-part-head { display: flex; align-items: center; justify-content: space-between; margin: 0 8px 0 0; }
+.sa-part-head .sa-part { margin-top: 8px; }
+.sa-add { color: var(--tint); }
+
+/* Eigen regel sheet */
+.or-effect-row { min-height: 0; padding-top: 10px; padding-bottom: 12px; }
+.or-effect { font-size: var(--fs-footnote); color: var(--label-2); }
+p.or-effect { margin: 0 20px 16px; min-height: 1em; }
+.or-move { display: inline-flex; align-items: center; gap: 3px; }

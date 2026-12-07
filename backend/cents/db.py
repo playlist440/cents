@@ -473,10 +473,32 @@ ALTER TABLE accounts ADD COLUMN in_networth INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE goals ADD COLUMN account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL;
 """
 
+# Own rules (1.19, SPEC 13): the user's own "if ... then bakje" rules, above learned rules.
+# match_kind merchant (pattern = merchant_key), description (lowercase text the payment's
+# name or description contains) or iban (counterparty account number, no spaces). since_date:
+# only payments from that day on ("alleen vanaf nu"); NULL = also existing payments.
+# added_tags: JSON list of transaction ids that got the rule's tag when it was made (undo).
+SCHEMA_V23 = """
+CREATE TABLE own_rules (
+    id INTEGER PRIMARY KEY,
+    match_kind TEXT NOT NULL CHECK (match_kind IN ('merchant', 'description', 'iban')),
+    pattern TEXT NOT NULL,
+    label TEXT,
+    category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+    below_cents INTEGER,
+    below_category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+    tag_id INTEGER REFERENCES tags(id) ON DELETE SET NULL,
+    since_date TEXT,
+    added_tags TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE (match_kind, pattern)
+);
+"""
+
 MIGRATIONS: list[str] = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8,
                          SCHEMA_V9, SCHEMA_V10, SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14,
                          SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18, SCHEMA_V19,
-                         SCHEMA_V20, SCHEMA_V21, SCHEMA_V22]
+                         SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 DEFAULT_SETTINGS: dict[str, Any] = {"month_start_day": 1, "household_name": ""}

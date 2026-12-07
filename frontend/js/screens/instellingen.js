@@ -1,4 +1,4 @@
-// Instellingen (DESIGN §3): Maand begint op (day picker; refreshes everything), Geleerde regels,
+// Instellingen (DESIGN §3): Maand begint op (day picker; refreshes everything), Geleerde regels (via Slimme aannames),
 // Importgeschiedenis (with a calm confirmation for "Maak ongedaan"), Back-up en export
 // (download backup / CSV, restore with confirmation), Wachtwoord wijzigen, Alles wissen
 // (password, destructive), Uitloggen, version. The three lists are pushed screens:
@@ -35,7 +35,6 @@ export function InstSplit({ active, children }) {
     { id: 'bakjes', label: 'Bakjes', icon: 'bakjes', iconColor: 'yellow', onClick: () => go('/instellingen/bakjes') },
     { id: 'controle', label: 'Controle', icon: 'check', iconColor: 'green', onClick: () => go('/instellingen/controle') },
     { id: 'aannames', label: 'Slimme aannames', icon: 'sparkles', iconColor: 'indigo', onClick: () => go('/instellingen/aannames') },
-    { id: 'regels', label: 'Geleerde regels', icon: 'sparkles', iconColor: 'purple', onClick: () => go('/instellingen/regels') },
     { id: 'imports', label: 'Importgeschiedenis', icon: 'clock', iconColor: 'blue', onClick: () => go('/instellingen/imports') },
     { id: 'backup', label: 'Back-up en export', icon: 'doc', iconColor: 'teal', onClick: () => go('/instellingen/backup') },
     ...(mock ? ['-', { id: 'gallery', label: 'Componenten', icon: 'sparkles', iconColor: 'pink', onClick: () => navigate('/_gallery') }] : []),
@@ -72,7 +71,6 @@ export function Instellingen() {
       <${ListRow} icon="bakjes" iconColor="yellow" title="Bakjes" chevron onClick=${() => navigate('/instellingen/bakjes')} />
       <${ListRow} icon="check" iconColor="green" title="Controle" chevron onClick=${() => navigate('/instellingen/controle')} />
       <${ListRow} icon="sparkles" iconColor="indigo" title="Slimme aannames" chevron onClick=${() => navigate('/instellingen/aannames')} />
-      <${ListRow} icon="sparkles" iconColor="purple" title="Geleerde regels" chevron onClick=${() => navigate('/instellingen/regels')} />
       <${ListRow} icon="clock" iconColor="blue" title="Importgeschiedenis" chevron onClick=${() => navigate('/instellingen/imports')} />
       <${ListRow} icon="doc" iconColor="teal" title="Back-up en export" chevron onClick=${() => navigate('/instellingen/backup')} />
     </${List}>`}
@@ -253,9 +251,9 @@ export function Regels() {
       } },
     ].filter(Boolean));
   };
-  const wrap = useInst('regels');
+  const wrap = useInst('aannames');
   const desk = useLayout() === 'wide';
-  return html`<${Screen} title="Geleerde regels" back=${desk ? false : BACK} class="inst">${wrap(html`
+  return html`<${Screen} title="Geleerde regels" back=${desk ? { to: '/instellingen/aannames', label: 'Slimme aannames' } : { to: '/instellingen/aannames', label: 'Terug' }} class="inst">${wrap(html`
     ${!data && !error && html`<${ListSkeleton} />`}
     ${error && !data && html`<${EmptyState} emoji="🧠" title="Regels laden niet" subtitle=${error.message} action=${{ label: 'Probeer opnieuw', variant: 'tinted', onClick: () => reload() }} />`}
     ${data && !all.length && html`<${EmptyState} emoji="🧠" title="Nog niets geleerd" />`}

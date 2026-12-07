@@ -54,7 +54,8 @@ def _apply_rule(conn: sqlite3.Connection, merchant_key: str, lib: Library | None
     everything but individual choices). Returns the merchant's non-user transaction count."""
     engine.classify_merchant(conn, merchant_key, lib or get_library())
     return int(db.value(conn, "SELECT COUNT(*) FROM transactions WHERE merchant_key = ? "
-                              "AND category_source != 'user'", (merchant_key,)) or 0)
+                              "AND category_source != 'user' AND COALESCE(category_reason, '') NOT LIKE 'own:%'",
+                        (merchant_key,)) or 0)
 
 
 def main_category(conn: sqlite3.Connection, merchant_key: str, below_cents: int) -> int | None:

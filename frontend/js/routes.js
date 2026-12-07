@@ -72,7 +72,7 @@ export const routes = [
   { path: '/instellingen', screen: Instellingen, title: 'Instellingen', tab: 'meer', sidebar: 'instellingen', sidebarRoot: true, parent: '/meer' },
   { path: '/instellingen/aannames', screen: Aannames, title: 'Slimme aannames', tab: 'meer', sidebar: 'instellingen', parent: '/instellingen' },
   { path: '/instellingen/controle', screen: Controle, title: 'Controle', tab: 'meer', sidebar: 'instellingen', parent: '/instellingen' },
-  { path: '/instellingen/regels', screen: Regels, title: 'Geleerde regels', tab: 'meer', sidebar: 'instellingen', parent: '/instellingen' },
+  { path: '/instellingen/regels', screen: Regels, title: 'Geleerde regels', tab: 'meer', sidebar: 'instellingen', parent: '/instellingen/aannames' },
   { path: '/instellingen/imports', screen: Imports, title: 'Importgeschiedenis', tab: 'meer', sidebar: 'instellingen', parent: '/instellingen' },
   { path: '/instellingen/backup', screen: Backup, title: 'Back-up en export', tab: 'meer', sidebar: 'instellingen', parent: '/instellingen' },
   // old addresses (before 1.16)

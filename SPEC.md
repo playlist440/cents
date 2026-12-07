@@ -986,6 +986,29 @@ Every smart assumption must be visible and correctable by the family.
   ignored recurring items, learned goal links, suggested month start day, `payday: {date,
   source}` = the next salary date Nog te besteden counts to (after the balance date)) for the settings
   screen "Slimme aannames"; each item can be undone there.
+- **Own rules (1.19).** Slimme aannames is one list in three parts: Eigen regels (+), Geleerd
+  (the rules learned from sorting, `rules`) and Automatisch (the items above). An own rule
+  (`own_rules`) reads "als [winkel | omschrijving bevat | tegenrekening] dan bakje X [, onder
+  € Y bakje Z] [en tag T]": `match_kind` merchant (pattern = `merchant_key`; a typed name is
+  resolved to the key of a payment with that name), description (lowercase text that the name,
+  counterparty or description contains, ≥ 3 characters) or iban (no spaces, upper case).
+  Order in the engine: a choice per payment > own account number > own rule (iban >
+  description > merchant; a longer text before a shorter one, then the newest) > learned rule
+  > library. `category_reason` is `own:<id>[:below]`, labelled "Jouw regel: omschrijving bevat
+  “huur”". Sorting and Beoordelen write learned rules or per-payment choices only, so they never
+  overwrite an own rule (their counts leave its payments out); on a payment that follows an own
+  rule the transaction sheet changes only that payment.
+  `POST /own-rules/preview[?all=1]` (nothing saved) → `{count, changed, months, from, examples,
+  label}`: payments that fit, how many would move in how many months, the newest 3 (or all,
+  max 500; moving ones first). `POST /own-rules {…, retro}`: by default also on existing
+  payments; `retro: false` ("alleen vanaf nu") stores `since_date` = today and leaves earlier
+  payments alone. The same condition again replaces the rule. `PATCH /own-rules/{id}`
+  (bakje, threshold, tag), `DELETE /own-rules/{id}` = undo: the engine puts every payment back
+  and the tags the rule added (`added_tags`) are removed. Second entry: "Maak regel…" in the
+  transaction sheet and the context menu, prefilled (merchant, else counter account, else
+  text). The + also offers "Rekening van ons" (the account sheet, role afterwards) and "Vaste
+  last" (an abonnement met de hand). Transfers to a potje are not a rule kind: potjes are never
+  linked to transfers (DECISIONS 2026-12-05).
 
 ## 14. Calendar, yearly cost, recap (added later; additive)
 
