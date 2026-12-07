@@ -93,7 +93,12 @@ def test_advice_status_room(client, book):
     # room: the tempo of the Overzicht (income - fixed - daily over Jan and Feb = 300000)
     room = g["room"]
     assert (room["avg_over_cents"], room["investing_cents"], room["available_cents"]) == (300000, 0, 300000)
-    assert room["fits"] and room["difference_cents"] == 300000 - g["total_advice_cents"]
+    # the advice per potje: a Doel that runs behind needs what reaches its date, not the 500 set
+    assert auto["advice_cents"] == auto["needed_per_month_cents"] > 50000
+    assert room["monthly_cents"] == sum(x["advice_cents"] for x in g["goals"] if x["kind"] != "pass")
+    assert room["fits"] and room["difference_cents"] == 300000 - room["monthly_cents"]
+    # really saved: net transfers to the savings account, a month over Jan and Feb (500 + 250 a month)
+    assert room["saved_cents"] == 75000
     assert [s["kind"] for s in g["suggestions"]] == []        # a buffer potje exists
 
 

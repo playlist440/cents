@@ -411,6 +411,11 @@ def _status(p: dict, today: date) -> None:
         p["catch_up_cents"] = None
     p["status"] = status
     p["monthly_advice_cents"] = 0 if status == "reached" else p["monthly_cents"]
+    # what to set per month: a Doel that runs behind needs what reaches its date, not the amount
+    # set now (that stays `monthly_set_cents`)
+    p["advice_cents"] = (0 if status == "reached"
+                         else max(p["monthly_cents"], p.get("needed_per_month_cents") or 0) if p["kind"] == "goal"
+                         else p["monthly_cents"])
 
 
 def advise(conn: sqlite3.Connection, lg: ledger_mod.Ledger, pots: list[dict],
@@ -572,17 +577,21 @@ def room_for(conn: sqlite3.Connection, lg: ledger_mod.Ledger, pots: list[dict]) 
     # has left: it cannot go into a potje (SPEC 9, audit 2026-12 K1)
     recent = lg.complete_before(lg.current(), outlook.TEMPO_MONTHS)
     repaid = int(round(sum(lg.flows_for(p).repaid for p in recent) / len(recent))) if recent else 0
-    pass_cents = sum(g["monthly_advice_cents"] for g in pots if g["kind"] == "pass")
-    monthly = sum(g["monthly_advice_cents"] for g in pots if g["kind"] != "pass")
+    pass_cents = sum(g["advice_cents"] for g in pots if g["kind"] == "pass")
+    monthly = sum(g["advice_cents"] for g in pots if g["kind"] != "pass")
     deposit: dict[int, int] = {}           # per bakje: what its Seizoen-potjes get a month
     for g in pots:
-        if g["kind"] == "season" and g["category_id"] and g["monthly_advice_cents"] > 0:
-            deposit[g["category_id"]] = deposit.get(g["category_id"], 0) + g["monthly_advice_cents"]
+        if g["kind"] == "season" and g["category_id"] and g["advice_cents"] > 0:
+            deposit[g["category_id"]] = deposit.get(g["category_id"], 0) + g["advice_cents"]
     skip = fuel_ids(conn) if deposit else set()
     covered = int(round(sum(min(deposit[cid], max(0, spent_in(lg, cid, p, skip)))
                             for p in recent for cid in deposit) / len(recent))) if recent else 0
     available = over - repaid - investing + covered
-    return {"avg_over_cents": over, "repaid_cents": repaid, "investing_cents": investing,
+    # what really goes to savings: transfers from checking to the savings accounts minus what
+    # came back, a month on average over the same months (Maandpotjes go and return: ~0)
+    sparen = lg.cat_ids.get("sparen")
+    saved = int(round(sum(lg.flows_for(p).saved_by_cat.get(sparen, 0) for p in recent) / len(recent))) if recent else 0
+    return {"avg_over_cents": over, "repaid_cents": repaid, "investing_cents": investing, "saved_cents": saved,
             "covered_cents": covered, "available_cents": available,
             "monthly_cents": monthly, "pass_cents": pass_cents, "fits": available >= monthly,
             "difference_cents": available - monthly, "months": tempo["periods"]}

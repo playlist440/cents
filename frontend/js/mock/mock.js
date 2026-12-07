@@ -10,7 +10,7 @@ import { generate } from './data.js';
 import { mortgagePlan, annuity, isDeductible } from './mortgage-plan.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.13.6-mock';
+const VERSION = '1.14.0-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -1684,6 +1684,8 @@ function goalsData() {
       }
       p.status = status;
       p.monthly_advice_cents = status === 'reached' ? 0 : p.monthly_cents;
+      // what to set per month: a Doel that runs behind needs what reaches its date (goals.py _status)
+      p.advice_cents = status === 'reached' ? 0 : p.kind === 'goal' ? Math.max(p.monthly_cents, p.needed_per_month_cents || 0) : p.monthly_cents;
       delete p._entries;
     });
     const typed = goals.filter((p) => p.real_cents != null);
@@ -1730,17 +1732,20 @@ function goalsData() {
       // a Maand-/Seizoen-potje linked to a bakje pays spending that is already off "over": per month
       // at most its deposit comes back on (goals.py room_for)
       // a Maand-potje is no saving (filled and emptied in the month): it stays out
-      const passCents = goals.filter((g) => g.kind === 'pass').reduce((t, g) => t + g.monthly_advice_cents, 0);
-      const saving = total_advice_cents - passCents;
+      const passCents = goals.filter((g) => g.kind === 'pass').reduce((t, g) => t + g.advice_cents, 0);
+      const saving = goals.filter((g) => g.kind !== 'pass').reduce((t, g) => t + g.advice_cents, 0);
       const deposit = new Map();
       for (const g of goals) {
-        if (g.kind === 'season' && g.category_id != null && g.monthly_advice_cents > 0) {
-          deposit.set(g.category_id, (deposit.get(g.category_id) || 0) + g.monthly_advice_cents);
+        if (g.kind === 'season' && g.category_id != null && g.advice_cents > 0) {
+          deposit.set(g.category_id, (deposit.get(g.category_id) || 0) + g.advice_cents);
         }
       }
       const covered = Math.round(recent.reduce((s, x) => s + [...deposit].reduce((t, [cid, d]) => t + Math.min(d, potSpent(cid, x)), 0), 0) / recent.length);
       const available = over - repaid - investing + covered;
-      room = { avg_over_cents: over, repaid_cents: repaid, investing_cents: investing, covered_cents: covered, available_cents: available, monthly_cents: saving, pass_cents: passCents,
+      // what really goes to savings, net (goals.py room_for)
+      const sparen = catByKey('sparen')?.id;
+      const saved = Math.round(recent.reduce((s, x) => s + (flows(x).savedCats.get(sparen) || 0), 0) / recent.length);
+      room = { avg_over_cents: over, repaid_cents: repaid, investing_cents: investing, covered_cents: covered, saved_cents: saved, available_cents: available, monthly_cents: saving, pass_cents: passCents,
         fits: available >= saving, difference_cents: available - saving, months: recent.length };
     }
     const suggestions = [];

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.14.0 — 2026-12-07
+
+Potjes: wat jullie echt sparen
+- Bovenaan staan drie getallen: Gespaard (wat er gemiddeld per maand netto van je betaalrekening naar je spaarrekening gaat, over de laatste 3 volle maanden), Advies (wat de jaarpotjes en spaardoelen per maand vragen) en Ruimte (wat er per maand over is). Daaronder of jullie genoeg sparen voor het advies, of het advies past, en een waarschuwing als jullie meer sparen dan er gemiddeld over is.
+- De potjes staan in drie blokken: Maandpotjes (elke maand erin en weer op, geen sparen), Jaarpotjes en Spaardoelen (met de buffer), elk met het totaal per maand.
+- Elk potje toont zijn advies per maand. Bij een spaardoel dat achterloopt is dat wat nodig is om de datum te halen, met het bedrag dat nu is ingesteld erachter.
+- "Nieuw maandpotje", "Nieuw jaarpotje" en "Nieuw spaardoel" openen het blad met die soort al gekozen.
+
 ## 1.13.6 — 2026-12-07
 
 Bezitting in delen betaald

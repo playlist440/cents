@@ -80,6 +80,26 @@ export function kindLine(g) {
   return html`<span class="num"><span class=${g.status === 'behind' ? 'c-warn' : ''}>${euros(per || 0)}/mnd</span> → ${goalMonth(g.target_date)}</span>`;
 }
 
+// Maand- and Jaarpotjes shift money in time; Spaardoelen (and the buffer) are the real saving
+const GROUPS = [
+  { key: 'pass', title: 'Maandpotjes', kinds: ['pass'], add: 'Nieuw maandpotje' },
+  { key: 'season', title: 'Jaarpotjes', kinds: ['season'], add: 'Nieuw jaarpotje' },
+  { key: 'goal', title: 'Spaardoelen', kinds: ['goal', 'buffer'], add: 'Nieuw spaardoel' },
+];
+
+/** On a card: what to set per month. Maand: its amount (no saving); Jaar: a month's share and when
+ *  it goes out; Doel: what reaches its date (with the amount set now when that is less). */
+function adviceLine(g) {
+  if (g.kind === 'pass' || g.status === 'overdue' || g.status === 'reached') return kindLine(g);
+  const per = g.advice_cents || 0;
+  if (!per) return g.kind === 'season' ? kindLine(g) : null;
+  const set = g.monthly_set_cents;
+  const low = g.kind === 'goal' && set > 0 && set < per;
+  const when = g.kind === 'season' ? (g.target_date || g.peak) && ` · uitgave ${monthName(g.target_date || g.peak, true)}`
+    : g.kind === 'goal' && g.target_date ? ` · ${goalMonth(g.target_date)}` : '';
+  return html`<span class="num">Advies <span class=${low || g.status === 'behind' ? 'c-warn' : ''}>${euros(per)}/mnd</span>${low ? ` (nu ${euros(set)})` : ''}${when || ''}</span>`;
+}
+
 export function Potjes() {
   const { data, error, reload } = useQuery('goals', goalsQuery);
   const pending = usePending();
@@ -104,11 +124,20 @@ export function Potjes() {
     ${!empty && html`<${Moves} plan=${data.plan} goals=${goals} />`}
     ${empty && !suggestions.length && html`<${EmptyState} emoji="🐷" title="Nog geen potjes"
       action=${{ label: 'Nieuw potje', onClick: () => add() }} />`}
-    ${(goals.length > 0 || suggestions.length > 0) && html`<div class="pj-grid" role="list">
-      ${goals.map((g) => html`<${GoalCard} key=${g.id} g=${g} />`)}
-      ${suggestions.map((s) => html`<${SuggestionCard} key=${'s' + s.kind + (s.category_id || '')} s=${s} onClick=${() => add(fromSuggestion(s))} />`)}
-      <${GhostCard} key="new" onClick=${() => add()} />
-    </div>`}
+    ${GROUPS.map((gr) => {
+      const mine = goals.filter((g) => gr.kinds.includes(g.kind));
+      const sugg = suggestions.filter((x) => gr.kinds.includes(x.pot_kind || 'goal'));
+      if (!mine.length && !sugg.length) return null;
+      const per = mine.reduce((t, g) => t + (g.advice_cents || 0), 0);
+      return html`<${Section} key=${gr.key} title=${gr.title} class="pj-group"
+          trailing=${per > 0 ? html`<span class="pj-group-total num" aria-label=${`${euros(per)} per maand`}>${euros(per)}/mnd</span>` : null}>
+        <div class="pj-grid" role="list">
+          ${mine.map((g) => html`<${GoalCard} key=${g.id} g=${g} />`)}
+          ${sugg.map((x) => html`<${SuggestionCard} key=${'s' + x.kind + (x.category_id || '')} s=${x} onClick=${() => add(fromSuggestion(x))} />`)}
+          <${GhostCard} key="new" label=${gr.add} onClick=${() => add({ kind: gr.kinds[0] })} />
+        </div>
+      </${Section}>`;
+    })}
     <${Archived} goals=${archived} />
   </${Screen}>`;
 }
@@ -120,10 +149,8 @@ function Summary({ data, goals }) {
   const fs = data.free_savings;
   const bal = plan.balance_cents;
   const room = data.room;
-  // a Maand-potje is no saving (filled and emptied in the month): its own line, not in the sum
-  const monthly = goals.filter((g) => g.kind !== 'pass').reduce((t, g) => t + (g.monthly_advice_cents || 0), 0);
-  const parts = goals.filter((g) => g.monthly_advice_cents > 0 && g.kind !== 'pass');
-  const passes = goals.filter((g) => g.monthly_advice_cents > 0 && g.kind === 'pass');
+  // a Maand-potje is no saving (filled and emptied in the month): not in the advice
+  const monthly = goals.filter((g) => g.kind !== 'pass').reduce((t, g) => t + (g.advice_cents || 0), 0);
   const diff = plan.real_difference_cents;
   return html`<section class="pj-head" aria-label="Samenvatting">
     <div class="pj-head-label">${bal != null ? 'Spaarsaldo' : 'In potjes'}</div>
@@ -141,20 +168,55 @@ function Summary({ data, goals }) {
         <button type="button" class="section-link pj-real-btn" onClick=${() => openSheet(BalancesSheet, { goals, plan })}>Saldi invoeren</button>
       </span>
     </div>
-    ${(monthly > 0 || passes.length > 0) && html`<div class="pj-advice card">
-      <span class="pj-advice-icon" aria-hidden="true"><${Icon} name="calendar" size=${20} stroke=${2} /></span>
-      <span class="pj-advice-main">
-        <span class="pj-advice-value num">${euros(monthly)}/mnd
-          ${room && (room.fits
-            ? html` <span class="pj-advice-state is-fits"><${Icon} name="check" size=${14} stroke=${2.8} /> past</span>`
-            : html` <span class="pj-advice-state is-tight">${euros(-room.difference_cents)} te veel</span>`)}
-        </span>
-        ${room && html`<span class="pj-advice-note num">Gem. over ${euros(room.avg_over_cents)}${room.repaid_cents > 0 ? ` · aflossing −${euros(room.repaid_cents)}` : ''}${room.investing_cents > 0 ? ` · beleggen −${euros(room.investing_cents)}` : ''}${room.covered_cents > 0 ? ` · al uitgegeven uit potjes +${euros(room.covered_cents)}` : ''}</span>`}
-        ${parts.length > 1 && html`<span class="pj-advice-note num">${parts.map((g) => `${g.name} ${euros(g.monthly_advice_cents)}`).join(' · ')}</span>`}
-        ${passes.length > 0 && html`<span class="pj-advice-note num">Maandpotjes, geen sparen: ${passes.map((g) => `${g.name} ${euros(g.monthly_advice_cents)}`).join(' · ')}</span>`}
-      </span>
-    </div>`}
+    ${room ? html`<${MonthCard} room=${room} />`
+      : monthly > 0 && html`<div class="pj-month card"><div class="pj-month-stats">
+          <${Stat} label="Advies" value=${monthly} sub="per maand" />
+        </div></div>`}
   </section>`;
+}
+
+function Stat({ label, value, sub, tone }) {
+  return html`<div class="pj-stat">
+    <span class="pj-stat-label">${label}</span>
+    <span class=${'pj-stat-value num' + (tone ? ' c-' + tone : '')}>${euros(value)}</span>
+    <span class="pj-stat-sub">${sub}</span>
+  </div>`;
+}
+
+/** Sparen per maand: what really goes to savings, what the Jaarpotjes and Spaardoelen ask, and
+ *  what is over for it (services/goals.py room_for); then whether that adds up. */
+function MonthCard({ room }) {
+  const MARGIN = 2500;                          // € 25: no verdict on small differences
+  const saved = room.saved_cents;
+  const advice = room.monthly_cents;
+  const lines = [];
+  if (advice > 0) {
+    lines.push(saved >= advice - MARGIN
+      ? { ok: true, text: 'Jullie sparen genoeg voor het advies' }
+      : { ok: false, text: `Jullie sparen ${euros(advice - saved)} per maand minder dan het advies` });
+    lines.push(room.fits
+      ? { ok: true, text: 'Het advies past in wat er over is' }
+      : { ok: false, text: `Het advies is ${euros(-room.difference_cents)} meer dan er over is` });
+  }
+  if (saved > room.available_cents + MARGIN) {
+    lines.push({ ok: false, text: `Jullie sparen ${euros(saved - room.available_cents)} meer dan er gemiddeld over is` });
+  }
+  const parts = [`Gem. over ${euros(room.avg_over_cents)}`];
+  if (room.repaid_cents > 0) parts.push(`aflossing −${euros(room.repaid_cents)}`);
+  if (room.investing_cents > 0) parts.push(`beleggen −${euros(room.investing_cents)}`);
+  if (room.covered_cents > 0) parts.push(`al uitgegeven uit jaarpotjes +${euros(room.covered_cents)}`);
+  return html`<div class="pj-month card">
+    <div class="pj-month-stats">
+      <${Stat} label="Gespaard" value=${saved} sub=${`per maand · gem. ${room.months} mnd`} />
+      <${Stat} label="Advies" value=${advice} sub="jaarpotjes en doelen" />
+      <${Stat} label="Ruimte" value=${room.available_cents} sub="per maand over" />
+    </div>
+    ${lines.length > 0 && html`<ul class="pj-month-verdict">
+      ${lines.map((l) => html`<li class=${l.ok ? 'is-ok' : 'is-warn'}>
+        <${Icon} name=${l.ok ? 'check' : 'warning'} size=${14} stroke=${2.4} /><span>${l.text}</span></li>`)}
+    </ul>`}
+    <p class="pj-advice-note num">${parts.join(' · ')}</p>
+  </div>`;
 }
 
 /** "€ 150 Spulletjes → Cadeaus": the transfers that bring the typed balances to the advice. */
@@ -192,7 +254,7 @@ function GoalCard({ g }) {
       </span>
       <span class="pj-card-name">${g.name}</span>
       <span class="pj-card-amount num"><b class=${off ? 'c-warn' : ''}>${euros(g.balance_cents)}</b>${right && html` <span class="num">${right}</span>`}${g.shortfall_cents > 0 && !real && html` <span class="c-warn num">−${euros(g.shortfall_cents)}</span>`}</span>
-      <span class="pj-card-sub">${kindLine(g)}</span>
+      <span class="pj-card-sub">${adviceLine(g)}</span>
     </${Card}>
   </div>`;
 }
@@ -214,13 +276,13 @@ function SuggestionCard({ s, onClick }) {
   </div>`;
 }
 
-function GhostCard({ onClick }) {
+function GhostCard({ onClick, label = 'Nieuw potje' }) {
   return html`<div role="listitem" class="pj-cell">
-    <button class="pj-card pj-ghost card is-pressable is-blank" onClick=${onClick} aria-label="Nieuw potje">
+    <button class="pj-card pj-ghost card is-pressable is-blank" onClick=${onClick} aria-label=${label}>
       <span class="pj-card-top">
         <span class="pj-ghost-ring" aria-hidden="true"><${Icon} name="plus" size=${26} stroke=${2.4} /></span>
       </span>
-      <span class="pj-card-name">Nieuw potje</span>
+      <span class="pj-card-name">${label}</span>
     </button>
   </div>`;
 }
@@ -372,8 +434,8 @@ export function GoalSheet({ close, goal = null, prefill = null, used = [] }) {
       leading=${html`<${SheetButton} onClick=${close}>Annuleer</${SheetButton}>`}
       trailing=${html`<${SheetButton} bold onClick=${save} disabled=${!valid || busy}>${edit ? 'Klaar' : 'Voeg toe'}</${SheetButton}>`}>
     <div class="sheet-pad">
-      ${!edit && !prefill && html`<div class="pj-templates" role="group" aria-label="Begin met">
-        ${TEMPLATES.map((t) => html`<${Chip} key=${t.name} emoji=${t.emoji} selected=${name === t.name && kind === t.kind} onClick=${() => useTemplate(t)}>${t.name}</${Chip}>`)}
+      ${!edit && !prefill?.name && html`<div class="pj-templates" role="group" aria-label="Begin met">
+        ${TEMPLATES.filter((t) => !prefill?.kind || t.kind === kind).map((t) => html`<${Chip} key=${t.name} emoji=${t.emoji} selected=${name === t.name && kind === t.kind} onClick=${() => useTemplate(t)}>${t.name}</${Chip}>`)}
       </div>`}
       <${EmojiPicker} value=${emoji} onChange=${setEmoji} color=${color} collapsed
         suggestions=${['✈️', '🛟', '🛒', '🍽️', '🎁', '🏠', '🚗', '🐶', '🎂', '👕', '📱', '🎉', '🔧', '🎄', '🚲', '🎓', '💍', '🛋️', '💻', '🏕️', '⛷️', '👶', '🦷', '🎯']} />
