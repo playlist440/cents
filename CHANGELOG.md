@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.13.4 — 2026-12-07
+
+Past het sparen?
+- Een Maand- of Seizoen-potje dat aan een bakje hangt (Boodschappen, Vakantie, Cadeaus) werd dubbel geteld: de uitgaven in dat bakje gaan al van "Gem. over" af, en het maandbedrag van het potje ging er nog eens af. Wat zulke potjes in dezelfde maanden betaalden telt nu weer mee, per maand hoogstens hun maandbedrag. De kaart toont het als "al uitgegeven uit potjes".
+
 ## 1.13.3 — 2026-12-07
 
 Een senior designer keek mee op Mac en iPhone. Alle punten zijn afgewerkt.

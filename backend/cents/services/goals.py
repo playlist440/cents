@@ -550,10 +550,14 @@ def irregular_suggestions(lg: ledger_mod.Ledger, names: str) -> list[dict]:
     return sorted(out, key=lambda s: -s["target_cents"])[:2]
 
 
-def room_for(conn: sqlite3.Connection, lg: ledger_mod.Ledger, monthly: int) -> dict | None:
+def room_for(conn: sqlite3.Connection, lg: ledger_mod.Ledger, pots: list[dict]) -> dict | None:
     """Does the monthly saving for all potjes fit (audit A5)? "Over per maand" is the one of the
     Overzicht (outlook.tempo); the repaid part of the mortgage (saved, but not cash) and
-    investing that is set up to repeat come off, each as its own number."""
+    investing that is set up to repeat come off, each as its own number.
+
+    A Maand- or Seizoen-potje linked to a bakje pays for spending in that bakje, and that
+    spending is already off "over" (income − fixed − daily). Its deposit would count twice: what
+    such potjes paid in the same months comes back on, per month at most their deposit."""
     from . import outlook                  # local import: outlook reads the goals
     tempo = outlook.tempo(lg)
     if tempo is None:
@@ -567,8 +571,17 @@ def room_for(conn: sqlite3.Connection, lg: ledger_mod.Ledger, monthly: int) -> d
     # has left: it cannot go into a potje (SPEC 9, audit 2026-12 K1)
     recent = lg.complete_before(lg.current(), outlook.TEMPO_MONTHS)
     repaid = int(round(sum(lg.flows_for(p).repaid for p in recent) / len(recent))) if recent else 0
-    available = over - repaid - investing
-    return {"avg_over_cents": over, "repaid_cents": repaid, "investing_cents": investing, "available_cents": available,
+    monthly = sum(g["monthly_advice_cents"] for g in pots)
+    deposit: dict[int, int] = {}           # per bakje: what its Maand-/Seizoen-potjes get a month
+    for g in pots:
+        if g["kind"] in ("pass", "season") and g["category_id"] and g["monthly_advice_cents"] > 0:
+            deposit[g["category_id"]] = deposit.get(g["category_id"], 0) + g["monthly_advice_cents"]
+    skip = fuel_ids(conn) if deposit else set()
+    covered = int(round(sum(min(deposit[cid], max(0, spent_in(lg, cid, p, skip)))
+                            for p in recent for cid in deposit) / len(recent))) if recent else 0
+    available = over - repaid - investing + covered
+    return {"avg_over_cents": over, "repaid_cents": repaid, "investing_cents": investing,
+            "covered_cents": covered, "available_cents": available,
             "monthly_cents": monthly, "fits": available >= monthly,
             "difference_cents": available - monthly, "months": tempo["periods"]}
 
@@ -595,7 +608,7 @@ def overview(conn: sqlite3.Connection, roll: bool = True) -> dict:
         return {
             "goals": active,
             "total_advice_cents": total_monthly,
-            "room": room_for(conn, lg, total_monthly),
+            "room": room_for(conn, lg, active),
             "savings_balance_cents": savings_balance,
             "plan": plan,
             "free_savings": free,

@@ -10,7 +10,7 @@ import { generate } from './data.js';
 import { mortgagePlan, annuity, isDeductible } from './mortgage-plan.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.13.3-mock';
+const VERSION = '1.13.4-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -1717,8 +1717,17 @@ function goalsData() {
       // the repaid part of the mortgage is saved, but not cash: it cannot go into a potje (audit 2026-12 K1)
       const repaid = Math.round(recent.reduce((s, x) => s + flows(x).repaid, 0) / recent.length);
       const investing = Math.max(0, recurringItems().filter((it) => it.direction === 'out' && it.status !== 'ended' && catById(it.category_id)?.key === 'beleggen').reduce((s, it) => s - it.per_month_cents, 0));
-      const available = over - repaid - investing;
-      room = { avg_over_cents: over, repaid_cents: repaid, investing_cents: investing, available_cents: available, monthly_cents: total_advice_cents,
+      // a Maand-/Seizoen-potje linked to a bakje pays spending that is already off "over": per month
+      // at most its deposit comes back on (goals.py room_for)
+      const deposit = new Map();
+      for (const g of goals) {
+        if ((g.kind === 'pass' || g.kind === 'season') && g.category_id != null && g.monthly_advice_cents > 0) {
+          deposit.set(g.category_id, (deposit.get(g.category_id) || 0) + g.monthly_advice_cents);
+        }
+      }
+      const covered = Math.round(recent.reduce((s, x) => s + [...deposit].reduce((t, [cid, d]) => t + Math.min(d, potSpent(cid, x)), 0), 0) / recent.length);
+      const available = over - repaid - investing + covered;
+      room = { avg_over_cents: over, repaid_cents: repaid, investing_cents: investing, covered_cents: covered, available_cents: available, monthly_cents: total_advice_cents,
         fits: available >= total_advice_cents, difference_cents: available - total_advice_cents, months: recent.length };
     }
     const suggestions = [];

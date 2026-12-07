@@ -147,7 +147,7 @@ function Summary({ data, goals }) {
             ? html` <span class="pj-advice-state is-fits"><${Icon} name="check" size=${14} stroke=${2.8} /> past</span>`
             : html` <span class="pj-advice-state is-tight">${euros(-room.difference_cents)} te veel</span>`)}
         </span>
-        ${room && html`<span class="pj-advice-note num">Gem. over ${euros(room.avg_over_cents)}${room.repaid_cents > 0 ? ` · aflossing −${euros(room.repaid_cents)}` : ''}${room.investing_cents > 0 ? ` · beleggen −${euros(room.investing_cents)}` : ''}</span>`}
+        ${room && html`<span class="pj-advice-note num">Gem. over ${euros(room.avg_over_cents)}${room.repaid_cents > 0 ? ` · aflossing −${euros(room.repaid_cents)}` : ''}${room.investing_cents > 0 ? ` · beleggen −${euros(room.investing_cents)}` : ''}${room.covered_cents > 0 ? ` · al uitgegeven uit potjes +${euros(room.covered_cents)}` : ''}</span>`}
         ${parts.length > 1 && html`<span class="pj-advice-note num">${parts.map((g) => `${g.name} ${euros(g.monthly_advice_cents)}`).join(' · ')}</span>`}
       </span>
     </div>`}
