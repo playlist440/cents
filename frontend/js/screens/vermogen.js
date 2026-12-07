@@ -289,7 +289,8 @@ function Hero({ data, accounts, desk = false }) {
   const diff = pts.length > 1 ? data.total_cents - first : null;
   // vermogensgroei apart: the home's value is not money you put aside
   const homeDiff = pts.length > 1 && pts.at(-1).home_cents != null && pts[0].home_cents != null ? pts.at(-1).home_cents - pts[0].home_cents : null;
-  const span = range === '6m' ? 'in 6 maanden' : range === '1j' ? 'in een jaar' : pts.length ? `sinds ${monthLabel(pts[0].month)}` : '';
+  // the series has one point per month end: say from which one, never "in een jaar" (audit M2)
+  const span = pts.length ? `sinds eind ${monthLabel(pts[0].month)}` : '';
   // the screen is about the whole: Vermogen is the big number (the chart is the same line); the
   // money on the bank is the Bank pillar below
   return html`<section class="vm-hero" aria-label="Vermogen">

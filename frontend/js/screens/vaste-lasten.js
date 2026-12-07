@@ -182,12 +182,17 @@ function Hero({ data, items, desk = false }) {
   const draw = useDrawIn([{ transform: 'scaleX(0)' }, {}], { duration: 900 });
   return html`<section class=${'vl-hero' + (desk ? ' is-desk' : '')} aria-label="Vaste lasten">
     <div class="vl-hero-amount rounded"><${Amount} cents=${month} whole animate /> <span class="vl-hero-unit">per maand</span></div>
-    <div class="vl-hero-sub num">${euros(year)} per jaar${data.repaid_cents > 0 ? ` · waarvan ${euros(data.repaid_cents)} aflossing` : ''}</div>
+    <div class="vl-hero-sub num">${euros(year)} per jaar${data.repaid_cents > 0 ? ` · aflossing ${euros(data.repaid_cents)} per maand` : ''}</div>
     ${share != null && html`<div class=${'vl-share' + (share > 0.6 ? ' is-high' : '')}>
       <span class="vl-share-track" aria-hidden="true"><span ref=${draw} style=${{ transform: `scaleX(${Math.min(1, share)})` }}></span><i class="vl-share-norm" style=${{ left: '60%' }}></i></span>
       <span class="vl-share-label num">${percent(share)} van je inkomen</span>
     </div>`}
-    ${subs?.count > 0 && html`<p class="vl2-subs num">${plural(subs.count, 'abonnement', 'abonnementen')} · ${euros(subs.per_month_cents)} per maand · ${euros(subs.per_year_cents)} per jaar</p>`}
+    ${subs?.count > 0 && (() => {
+      // privately paid ones apart, the same total as the Abonnementen view (audit M7)
+      const priv = Math.abs(subs.private_per_month_cents || 0);
+      return html`<p class="vl2-subs num">${[plural(subs.count, 'abonnement', 'abonnementen'), `${euros(subs.per_month_cents - priv)} per maand`,
+        `${euros(subs.per_year_cents - priv * 12)} per jaar`, priv > 0 ? `+ ${euros(priv)} privé` : ''].filter(Boolean).join(' · ')}</p>`;
+    })()}
   </section>`;
 }
 

@@ -2,7 +2,9 @@
 background: a figure with a bar and a norm marker. No traffic lights.
 
 Income is the real income averaged over the last up to twelve complete periods (at least two),
-so holiday pay and a thirteenth month count. Without spread parts (one-off purchases are not a
+so holiday pay and a thirteenth month count. Unsorted money in of € 500 or more (counted as
+income in the month itself, ledger.UNSORTED_INCOME_FROM) stays out until it is sorted (M12):
+a sold car must not lift "x % van je inkomen" for a year. Without spread parts (one-off purchases are not a
 monthly pattern):
 
 - `buffer`: the buffer bar's figures (outlook.buffer_status) in months of fixed costs.
@@ -48,7 +50,7 @@ def income(lg: Ledger) -> dict | None:
     if not history:
         return None
     flows = [lg.flows_for(p) for p in history]
-    return {"income_cents": int(round(sum(f.income for f in flows) / len(flows))),
+    return {"income_cents": int(round(sum(f.income - f.unsorted_income for f in flows) / len(flows))),
             "repaid_cents": int(round(sum(f.repaid for f in flows) / len(flows))),
             "months": len(flows)}
 
@@ -71,7 +73,7 @@ def compute(conn: sqlite3.Connection, lg: Ledger, buffer: dict | None,
     n = len(flows)
     if not any(f.fixed or f.daily for f in flows):
         return None         # no spending seen (only a savings account): nothing to say yet
-    inc = sum(f.income for f in flows) / n
+    inc = sum(f.income - f.unsorted_income for f in flows) / n
     fixed = sum(f.fixed for f in flows) / n
     saved = sum(f.saved for f in flows) / n
     invested = sum(f.invested for f in flows) / n

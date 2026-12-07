@@ -73,7 +73,9 @@ export function kindLine(g) {
   if (g.kind === 'pass') return html`<span class="num">${euros(g.monthly_cents || 0)}/mnd</span>`;
   if (g.kind === 'season') {
     const when = g.target_date || g.peak;
-    return html`<span class="num">${euros(g.yearly_cents || 0)}/jaar${when ? ` · uitgave ${monthName(when, true)}` : ''}</span>`;
+    // a year learned from fewer than 12 full months is an estimate (audit M9)
+    const est = g.learned_months != null && g.learned_months < 12 ? ` (schatting, ${g.learned_months} mnd)` : '';
+    return html`<span class="num">${euros(g.yearly_cents || 0)}/jaar${est}${when ? ` · uitgave ${monthName(when, true)}` : ''}</span>`;
   }
   if (g.kind === 'buffer') return g.monthly_cents ? html`<span class="num">${euros(g.monthly_cents)}/mnd</span>` : null;
   if (g.status === 'reached') return null;

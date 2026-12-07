@@ -70,8 +70,20 @@ def entry_json(e: dict) -> dict:
             "note": e["note"], "transaction_id": e["transaction_id"]}
 
 
-def months_between(today: date, target: date) -> int:
-    return (target.year - today.year) * 12 + (target.month - today.month)
+def months_between(today: date, target: date, start_day: int = 1) -> int:
+    """How many monthly deposits are still possible before `target` (audit M8): one at each
+    start of a month (the period of "Maand begint op") after today and before the target date,
+    plus this month's own when today is its first day. Never calendar-month numbers."""
+    from . import periods as periods_mod
+    if target <= today:
+        return 0
+    cur = periods_mod.period_for(today, start_day)
+    n = 1 if today == cur.start else 0
+    q = periods_mod.shift(cur, 1, start_day)
+    while q.start < target:
+        n += 1
+        q = periods_mod.shift(q, 1, start_day)
+    return n
 
 
 def round_up_5(cents: float) -> int:
@@ -91,7 +103,7 @@ def goal_json(goal: dict, entries: list[dict], lg: ledger_mod.Ledger) -> dict:
     if overdue:
         months_left, advice = 0, remaining
     else:
-        months_left = max(1, months_between(today, target_date)) if target_date else None
+        months_left = max(1, months_between(today, target_date, lg.start_day)) if target_date else None
         advice = round_up_5(remaining / months_left) if target_date else 0
 
     # average contribution over the last three complete periods since the goal started
@@ -324,7 +336,8 @@ def _advise_one(p: dict, lg: ledger_mod.Ledger, skip: set[int], buffer_target) -
             pattern = [float(x) for x in learned]
         elif target_date:                          # all of it in that month, every year
             pattern = [0.0] * 12
-            pattern[target_date.month - 1] = float(yearly)
+            # the month the date falls in, as "Maand begint op" counts it (audit M9)
+            pattern[int(lg.period_of(target_date).id[5:7]) - 1] = float(yearly)
         else:
             pattern = [yearly / 12] * 12
         monthly = (p["monthly_set_cents"] or (int(round(target / 12)) if target else None)
@@ -333,7 +346,11 @@ def _advise_one(p: dict, lg: ledger_mod.Ledger, skip: set[int], buffer_target) -
         spent_now = max(0, spent_in(lg, cid, cur, skip)) if cid else 0
         need, peak_k = season_need(pattern, monthly, int(cur.id[5:7]), spent_now, horizon=horizon)
         soon = need > 0 and peak_k < SOON
+        # a learned year from fewer than 12 full months fills the rest with their average: an
+        # estimate, and the screen says so (audit M9)
+        n_learned = len(lg.complete_before(cur, 12)) if learned else None
         p.update(advised_cents=need, monthly_cents=monthly, yearly_cents=int(round(yearly)),
+                 learned_months=n_learned if not target else None,
                  used_cents=spent_now if cid else None,
                  peak=lg.shift(cur, peak_k).id if need > 0 else None,
                  tier=TIER_SOON if soon else TIER_REST, urgent=soon)
@@ -357,7 +374,7 @@ def _advise_one(p: dict, lg: ledger_mod.Ledger, skip: set[int], buffer_target) -
                  tier=TIER_BUFFER)
 
 
-def _status(p: dict, today: date) -> None:
+def _status(p: dict, today: date, start_day: int = 1) -> None:
     """Status, progress and the monthly advice from the typed balance, else the share of the
     savings, else (no savings account known) the tracked saldo."""
     if p["real_cents"] is not None:
@@ -373,7 +390,7 @@ def _status(p: dict, today: date) -> None:
         deposit = p["monthly_set_cents"] or max(0, p["avg_contribution_cents"])
         p["months_left"] = None
         if target_date and not reached:
-            left = max(1, months_between(today, target_date))
+            left = max(1, months_between(today, target_date, start_day))
             p["needed_per_month_cents"] = round_up_5((target - base) / left)
             p["months_left"] = 0 if target_date < today else left
         needed = p["needed_per_month_cents"] or 0
@@ -515,7 +532,7 @@ def advise(conn: sqlite3.Connection, lg: ledger_mod.Ledger, pots: list[dict],
     for p, share in zip(pots, shares):
         p["allocated_cents"] = share
         p["shortfall_cents"] = p["advised_cents"] - share if share is not None else 0
-        _status(p, lg.today)
+        _status(p, lg.today, lg.start_day)
 
     typed = [p for p in pots if p["real_cents"] is not None]
     dates = [p["real_date"] for p in typed if p["real_date"]]

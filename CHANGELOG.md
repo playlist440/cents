@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.26.0 — 2026-12-07
+
+Elk getal zegt over welke maanden het gaat
+- Vaste lasten-tegel: "nog" telt tot het eind van de maand, niet meer de huur van volgende maand. Binnenkort en Nog te besteden lopen nog steeds tot je salaris.
+- Hoe staan we ervoor: elke rij zegt zijn venster. Gemiddelden "gem. 12 mnd", buffer en schulden "nu".
+- Jaar op het Overzicht en Inzichten: "per maand" is het gemiddelde over de volle maanden, met "gem. N mnd". Totalen en gemiddelden in Inzichten tellen de lopende maand niet mee; de grafiek toont hem wel.
+- Terugblik: vaste lasten per maand is wat je echt betaalde, gemiddeld over de volle maanden van die periode.
+- Betaling openen: aantal, "meestal", sparkline en totaal gaan over dezelfde 12 maanden plus deze maand, met "sinds …" erbij. Terugbetalingen tellen mee.
+- Vermogen: de grafiek zegt "sinds eind …".
+- Bakje en Besparen: "normaal" zonder "per maand".
+
+Vaste lasten
+- De regel boven de lijst zegt "per jaar" en de aflossing per maand apart.
+- Abonnementen: wat je privé betaalt staat apart ("+ € X privé"), het totaal is wat uit je budget gaat.
+
+Potjes
+- Nodig per maand rekent met een storting bij elk begin van een maand vóór de datum, volgens je eerste dag van de maand. Halverwege de maand telt de lopende maand niet meer mee.
+- Jaarpotje: de maand van de uitgave volgt je eerste dag van de maand. Met minder dan een jaar historie staat er "schatting".
+
+Niet gesorteerd
+- Geld dat binnenkomt zonder bakje vanaf € 500 telt in die maand als inkomen, met "waarvan € X niet gesorteerd". In Hoe staan we ervoor telt het pas mee als je het sorteert.
+
 ## 1.25.0 — 2026-12-07
 
 Vermogensopbouw

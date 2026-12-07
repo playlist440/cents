@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 import statistics
 import uuid
-from datetime import date, timedelta
+from datetime import date
 
 from fastapi import APIRouter, Depends, Query
 
@@ -137,17 +137,38 @@ def get_transaction(tx_id: int, conn: sqlite3.Connection = Depends(get_conn)) ->
 
 
 def merchant_summary(conn: sqlite3.Connection, merchant_key: str | None) -> dict:
+    """One window for every figure (audit M11): the 12 full months before this one plus this
+    month so far, months as "Maand begint op" counts them, on booking date, visible accounts only.
+    Spending is positive: `months` holds what went out net per month (refunds lower it),
+    `total_12m_cents` their sum, `typical_cents` the median payment, `count` the payments in the
+    window (`count_all`: ever, for "eerste keer"), `since` the window's first day."""
     if not merchant_key:
-        return {"count": 0, "total_12m_cents": 0, "typical_cents": None, "recurring": None}
-    since = (periods.today() - timedelta(days=365)).isoformat()
-    count = db.value(conn, "SELECT COUNT(*) FROM transactions WHERE merchant_key = ?", (merchant_key,))
-    amounts = [r["amount_cents"] for r in db.rows(
-        conn, "SELECT amount_cents FROM transactions WHERE merchant_key = ? AND date >= ?",
-        (merchant_key, since))]
+        return {"count": 0, "count_all": 0, "total_12m_cents": 0, "typical_cents": None,
+                "months": [], "since": None, "recurring": None}
+    start_day = periods.start_day_of(conn)
+    cur = periods.period_for(periods.today(), start_day)
+    plist = [periods.shift(cur, -i, start_day) for i in range(12, -1, -1)]
+    since = plist[0].start
+    rows = db.rows(conn, """
+        SELECT t.amount_cents, COALESCE(t.book_date, t.date) AS d FROM transactions t
+        JOIN accounts a ON a.id = t.account_id
+        WHERE t.merchant_key = ? AND a.hidden = 0 AND COALESCE(t.book_date, t.date) >= ?""",
+        (merchant_key, since.isoformat()))
+    count_all = db.value(conn, """SELECT COUNT(*) FROM transactions t JOIN accounts a ON a.id = t.account_id
+                                  WHERE t.merchant_key = ? AND a.hidden = 0""", (merchant_key,))
+    index = {p.id: i for i, p in enumerate(plist)}
+    months = [0] * len(plist)
+    for r in rows:
+        i = index.get(periods.period_for(date.fromisoformat(r["d"]), start_day).id)
+        if i is not None:
+            months[i] -= r["amount_cents"]
+    out = [r["amount_cents"] for r in rows if r["amount_cents"] < 0]
+    typical = [-a for a in out] if out else [r["amount_cents"] for r in rows]
     return {
-        "count": count,
-        "total_12m_cents": sum(amounts),
-        "typical_cents": int(statistics.median(amounts)) if amounts else None,
+        "count": len(rows), "count_all": count_all,
+        "total_12m_cents": sum(months),
+        "typical_cents": int(statistics.median(typical)) if typical else None,
+        "months": months, "since": since.isoformat(),
         "recurring": hooks.recurring_for_merchant(conn, merchant_key),
     }
 

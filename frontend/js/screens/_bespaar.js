@@ -53,7 +53,7 @@ export function Opvallend() {
       ${higher.items.map((x) => {
         const cat = categoryById(x.category_id) || { name: 'Bakje' };
         return html`<${ListRow} key=${x.category_id} emoji=${emojiOf(x.category_id)} color=${colorOf(x.category_id)} title=${cat.name}
-          subtitle=${`${euros(x.now_cents)} per maand, was ${euros(x.then_cents)}`} value=${html`<span class="num">${money(x.extra_per_year_cents, { whole: true, signed: true })}/jaar</span>`}
+          subtitle=${`normaal ${euros(x.now_cents)}, een jaar eerder ${euros(x.then_cents)}`} value=${html`<span class="num">${money(x.extra_per_year_cents, { whole: true, signed: true })}/jaar</span>`}
           chevron onClick=${() => navigate(`/transacties/inzichten/bakje/${x.category_id}`)} />`;
       })}
     </${List}>`}

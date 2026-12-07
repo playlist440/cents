@@ -56,7 +56,7 @@ export function Bakje({ params, query }) {
       <div class="bc-head">
         <div>
           <div class="bc-value rounded num">${data ? euros(head.cents || 0) : html`<${Skeleton} w=${110} h=${30} />`}</div>
-          <div class="bc-label">${head.label}${!scrub && data?.avg_cents ? html` · normaal <span class="num">${euros(data.avg_cents)}</span> per maand` : ''}</div>
+          <div class="bc-label">${head.label}${!scrub && data?.avg_cents ? html` · normaal <span class="num">${euros(data.avg_cents)}</span>` : ''}</div>
           ${!scrub && room != null && data?.avg_cents > 0 && html`<span class=${'bc-normbar' + (room < 0 ? ' is-over' : '')} role="img"
             aria-label=${room >= 0 ? `Nog ${euros(room)} tot een normale maand` : `${euros(-room)} meer dan een normale maand`}>
             <span style=${{ width: `${Math.min(100, ((data.avg_cents - room) / Math.max(data.avg_cents, data.avg_cents - room)) * 100)}%` }}></span>

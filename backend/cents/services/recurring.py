@@ -654,8 +654,11 @@ def recurring_json(conn: sqlite3.Connection) -> dict:
     subs = subscription_items(conn, lg, live)
     return {**share, "monthly_out_cents": monthly_out, "monthly_in_cents": monthly_in,
             "yearly_out_cents": monthly_out * 12, "items": [dict(i) for i in all_items] + manual,
+            # privately paid ones apart, as on the Abonnementen view (audit M7): never budget money
             "subscriptions": {"per_month_cents": -sum(i["per_month_cents"] for i in subs),
                               "per_year_cents": sum(i["per_year_cents"] for i in subs),
+                              "private_per_month_cents": -sum(i["per_month_cents"] for i in subs
+                                                              if i.get("manual") and not i.get("via_card")),
                               "count": len(subs)}}
 
 

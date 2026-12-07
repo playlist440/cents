@@ -82,8 +82,9 @@ def test_advice_status_room(client, book):
     assert plan["shortfall_cents"] == auto["advised_cents"] + vak["advised_cents"] - 234500
     assert g["free_savings"]["free_cents"] == g["unallocated_cents"] == 0
     # needed per month from the share it got; 50000 a month is set, less than needed: behind
-    assert auto["months_left"] == 6
-    assert auto["needed_per_month_cents"] == -(-(600000 - auto["allocated_cents"]) // 6 // 500) * 500
+    # deposits at the starts of Apr, May, Jun, Jul and Aug (audit M8: not mid-March, not on 1 Sep)
+    assert auto["months_left"] == 5
+    assert auto["needed_per_month_cents"] == -(-(600000 - auto["allocated_cents"]) // 5 // 500) * 500
     assert auto["status"] == "behind" and auto["catch_up_cents"] == auto["needed_per_month_cents"]
     assert auto["monthly_advice_cents"] == 50000
     assert auto["progress"] == round(auto["allocated_cents"] / 600000, 4)

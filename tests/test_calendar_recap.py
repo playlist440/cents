@@ -76,7 +76,10 @@ def test_calendar_current_period(client, book):
     o = client.get("/api/overview").json()
     left = lambda status: sum(-i["amount_cents"] for (d, n), i in items_by_day(cal).items()  # noqa: E731
                               if i["status"] == status and n in ("Polis", "Opvang"))
-    assert left("expected") == 40000 and o["fixed_upcoming_cents"] == 20000 == cal["out"]["expected_cents"]
+    # the month tile counts the rest of the month (both Opvang dates); "Komt nog" in the
+    # calendar runs until payday (audit M1)
+    assert left("expected") == 40000 == o["fixed_upcoming_cents"]
+    assert cal["out"]["expected_cents"] == 20000
     # a missed payment is "achterstallig?", not still to come
     assert left("missed") == 4000 == o["fixed_overdue_cents"]
     assert [u["overdue"] for u in o["upcoming"] if u["name"] == "Polis"] == [True]
@@ -141,7 +144,8 @@ def test_per_year_and_subscriptions(client, book):
     per_year = {i["name"]: i["per_year_cents"] for i in r["items"]}
     assert per_year == {"Netflix": 1599 * 12, "Mobiel": 2200 * 12, "Wegenbelasting": 11800 * 4,
                         "Oppas": 3000 * 52}
-    assert r["subscriptions"] == {"per_month_cents": 3799, "per_year_cents": 3799 * 12, "count": 2}
+    assert r["subscriptions"] == {"per_month_cents": 3799, "per_year_cents": 3799 * 12,
+                                  "private_per_month_cents": 0, "count": 2}
 
 
 def test_bank_fees_and_fx_costs(client, book):

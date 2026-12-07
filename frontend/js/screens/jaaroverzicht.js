@@ -245,13 +245,18 @@ function MonthBakjes({ rows, period, spent, desk }) {
 function ChartCard({ periods, sel, setSel, desk = false }) {
   const narrow = useMedia('(max-width: 420px)');
   const p = sel != null ? periods[sel] : null;
-  const sum = (k) => periods.reduce((s, x) => s + (x[k] || 0), 0);
+  // the totals are over the full months only, never the running one (audit M6, woordenlijst
+  // "laatste N maanden"); the chart still shows every month
+  const full = periods.filter((x) => !x.partial);
+  const sum = (k) => full.reduce((s, x) => s + (x[k] || 0), 0);
   const v = p
     ? { income: p.income_cents, spent: p.fixed_cents + p.daily_cents, fixed: p.fixed_cents, daily: p.daily_cents, repaid: p.repaid_cents || 0,
       opbouw: { saved_cents: p.saved_cents, invested_cents: p.invested_cents || 0, repaid_cents: p.repaid_cents || 0 } }
     : { income: sum('income_cents'), spent: sum('fixed_cents') + sum('daily_cents'), fixed: sum('fixed_cents'), daily: sum('daily_cents'), repaid: sum('repaid_cents'),
       opbouw: { saved_cents: sum('saved_cents'), invested_cents: sum('invested_cents'), repaid_cents: sum('repaid_cents') } };
-  const title = p ? capitalize(monthSmart(p.period)) : `${capitalize(monthLabel(periods[0].period))} – ${monthLabel(periods[periods.length - 1].period)}`;
+  const title = p ? capitalize(monthSmart(p.period))
+    : full.length ? `${capitalize(monthLabel(full[0].period))} – ${monthLabel(full[full.length - 1].period)} · ${plural(full.length, 'volle maand', 'volle maanden')}`
+      : capitalize(monthLabel(periods[periods.length - 1].period));
   // over / tekort: the same result as the Overzicht and the Terugblik (saving is not spending)
   const result = v.income - v.spent;
   const data = periods.map((x) => ({
@@ -342,17 +347,19 @@ const trendOf = (values) => {
 const JO_COLS = [
   { key: 'name', label: 'Bakje', value: (r) => (r.cat || { name: 'Onbekend' }).name },
   { key: 'trend', label: 'Verloop', value: (r) => r.trend, num: true, text: () => '' },
-  { key: 'avg', label: 'Per maand', value: (r) => r.avg, num: true, text: (r) => euros(r.avg) },
+  { key: 'avg', label: 'Gem. per maand', value: (r) => r.avg, num: true, text: (r) => euros(r.avg) },
   { key: 'total', label: 'Totaal', value: (r) => r.total, num: true, text: (r) => euros(r.total) },
 ];
 
 function joRows(cats, offset, n, periods) {
   return cats.map((c) => {
     const values = (c.cents || []).slice(offset, offset + n);
-    // Averages leave out incomplete months (they would pull "normal" down).
+    // Totals and averages are over the full months only (audit M6): the running month is shown
+    // in the sparkline, never counted
     const complete = values.filter((_, i) => !periods?.[i]?.partial);
-    return { c, cat: categoryById(c.category_id), values, total: values.reduce((s, x) => s + x, 0),
-      avg: complete.length ? complete.reduce((s, x) => s + x, 0) / complete.length : 0, trend: trendOf(values) };
+    const total = complete.reduce((s, x) => s + x, 0);
+    return { c, cat: categoryById(c.category_id), values, total, months: complete.length,
+      avg: complete.length ? total / complete.length : 0, trend: trendOf(values) };
   }).filter((r) => r.total > 0);
 }
 
@@ -366,7 +373,7 @@ function Bakjes({ cats, offset, n, periods }) {
   return html`<${Section} title="Bakjes" trailing=${html`<span class="section-value num">${euros(base.reduce((s, r) => s + r.total, 0))}</span>`}>
     <${TableTools} t=${t} menu placeholder="Filter bakjes" />
     <${List}>
-      ${shown.map(({ c, cat, values, total }) => {
+      ${shown.map(({ c, cat, values, total, months }) => {
         const k = cat || { name: 'Onbekend', emoji: '❔', color: 'gray', key: 'unsorted' };
         return html`<${ListRow} key=${c.category_id} emoji=${k.key === 'unsorted' ? null : k.emoji} color=${k.color}
           leading=${k.key === 'unsorted' ? html`<span class="etile is-dashed" style=${{ '--size': '32px' }} aria-hidden="true"></span>` : null}
@@ -374,7 +381,7 @@ function Bakjes({ cats, offset, n, periods }) {
           subtitle=${html`<span class="jo-spark"><${Sparkline} values=${values} width=${96} height=${20} color=${colorVar(k.color)} /></span>`}
           value=${html`<span class="num jo-total">${euros(total)}</span>`}
           chevron onClick=${cat ? () => navigate(bakjeHref(c.category_id)) : undefined}
-          label=${`${k.name}, ${euros(total)} in ${plural(n, 'maand', 'maanden')}`} />`;
+          label=${`${k.name}, ${euros(total)} in ${plural(months, 'volle maand', 'volle maanden')}`} />`;
       })}
     </${List}>
     ${shown.length < rows.length && html`<button class="show-all" onClick=${() => setAll(true)}>Toon alle ${rows.length}</button>`}
@@ -408,10 +415,10 @@ function BakjesTable({ cats, offset, n, periods }) {
     <${TableTools} t=${t} placeholder="Filter bakjes" />
     <div class="dt jo-dt" role="table" aria-label="Bakjes per maand">
       <div class="dt-head" role="row">${JO_COLS.map((col) => html`<${SortHead} t=${t} col=${col} />`)}</div>
-      ${rows.map(({ c, cat, values, total, avg }) => {
+      ${rows.map(({ c, cat, values, total, avg, months }) => {
         const k = cat || { name: 'Onbekend', emoji: '❔', color: 'gray', key: 'unsorted' };
         return html`<button class="dt-row" role="row" key=${c.category_id} disabled=${!cat}
-            onClick=${() => cat && navigate(bakjeHref(c.category_id))} aria-label=${`${k.name}, ${euros(total)} in ${plural(n, 'maand', 'maanden')}`}>
+            onClick=${() => cat && navigate(bakjeHref(c.category_id))} aria-label=${`${k.name}, ${euros(total)} in ${plural(months, 'volle maand', 'volle maanden')}, gemiddeld ${euros(avg)} per maand`}>
           <span class="dt-cell jo-dt-name" role="cell"><${EmojiTile} emoji=${k.emoji} color=${k.color} dashed=${k.key === 'unsorted'} size=${24} /><span>${k.name}</span></span>
           <span class="dt-cell jo-dt-spark" role="cell"><${Sparkline} values=${values} width=${140} height=${22} color=${colorVar(k.color)} /></span>
           <span class="dt-cell is-num num c-2" role="cell">${euros(avg)}</span>

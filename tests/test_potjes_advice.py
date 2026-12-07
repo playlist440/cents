@@ -291,7 +291,8 @@ def test_goal_needs_more_per_month(client, book, today):
     assert pot["advised_cents"] == round(1200000 * 306 / 669)
     assert pot["allocated_cents"] == 0           # the buffer (from the assumption) comes first
     need = pot["needed_per_month_cents"]
-    assert need == -(-(1200000 - pot["allocated_cents"]) // 12 // 500) * 500
+    # 1 Dec 2026 to 1 Oct 2027: eleven deposits before 1 Nov 2027 (audit M8)
+    assert need == -(-(1200000 - pot["allocated_cents"]) // 11 // 500) * 500
     assert pot["status"] == "behind" and pot["monthly_advice_cents"] == 20000 and need > 20000
 
 
@@ -324,11 +325,12 @@ def test_room_advice_is_all_saving_but_maandpotjes(client, book, today):
     client.post("/api/goals", json={"name": "Fiets", "kind": "goal", "target_cents": 120000,
                                     "target_date": "2027-11-01", "monthly_cents": 10000})
     room = client.get("/api/goals").json()["room"]
-    assert (room["pass_cents"], room["advice_cents"]) == (190000, 10000)
+    # Fiets: € 1.200 in eleven deposits is € 110, more than the € 100 set (audit M8)
+    assert (room["pass_cents"], room["advice_cents"]) == (190000, 11000)
     client.post("/api/goals", json={"name": "Cadeaus", "kind": "season", "category_id": cats["cadeaus"],
                                     "target_cents": 120000})
     room = client.get("/api/goals").json()["room"]
-    assert room["advice_cents"] == 20000
+    assert room["advice_cents"] == 21000
 
 
 def test_gespaard_is_how_much_the_savings_grew(client, book, today):

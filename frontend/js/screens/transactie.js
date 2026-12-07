@@ -10,7 +10,7 @@
 import { html, useEffect, useRef, useState } from '../vendor/preact-htm.js';
 import { api } from '../api.js';
 import { useQuery, useStore, categoryById, accountById, invalidate, getState } from '../store.js';
-import { freqLabel, money, euros, plural, longDate, dayLabel, addDays, todayISO, shiftPeriod } from '../format.js';
+import { freqLabel, money, euros, plural, longDate, dayLabel, addDays, shortDate } from '../format.js';
 import { Sheet } from '../components/Sheet.js';
 import { DateField } from '../components/Fields.js';
 import { EmojiTile } from '../components/EmojiTile.js';
@@ -332,22 +332,15 @@ function autosize(el) {
 /* ---------- Merchant line ---------- */
 
 function MerchantLine({ t, m }) {
-  const from = addDays(todayISO(), -370);
-  const hist = useQuery('merchant-hist:' + t.merchant_key, () => api.transactions({ merchant_key: t.merchant_key, from, limit: 1000 }));
-  const months = [];
-  const cur = todayISO().slice(0, 7);
-  for (let i = 11; i >= 0; i--) months.push(shiftPeriod(cur, -i));
-  const byMonth = new Map(months.map((k) => [k, 0]));
-  for (const x of hist.data?.items || []) {
-    const k = x.date.slice(0, 7);
-    if (byMonth.has(k)) byMonth.set(k, byMonth.get(k) + Math.abs(x.amount_cents));
-  }
-  const values = [...byMonth.values()];
+  // one window for every figure (audit M11): the 12 full months plus this month, per month as
+  // "Maand begint op" counts it; spending positive, refunds lower it
+  const sign = m && m.total_12m_cents < 0 ? -1 : 1;
+  const values = (m?.months || []).map((v) => Math.max(0, v * sign));
   const year = m ? Math.abs(m.total_12m_cents) : null;
   const parts = m ? [
-    m.count === 1 ? 'eerste keer' : `${m.count} keer`,
+    m.count_all === 1 ? 'eerste keer' : `${m.count} keer`,
     m.typical_cents != null && m.count > 1 ? `meestal ${euros(Math.abs(m.typical_cents))}` : null,
-    year && m.count > 1 ? `afgelopen jaar ${euros(year)}` : null,
+    year && m.count > 1 && m.since ? `sinds ${shortDate(m.since)} ${euros(year)}` : null,
   ].filter(Boolean) : null;
   const rec = m?.recurring;
   return html`<section class="td-sec">
@@ -359,7 +352,7 @@ function MerchantLine({ t, m }) {
         ${rec && html`<span class="td-merchant-sub">${recLabel(rec)}${rec.name && rec.name !== t.merchant_name ? ` "${rec.name}"` : ''} · ${freqLabel(rec.frequency, 'every') || 'terugkerend'}${rec.amount_cents ? ' · ' + euros(Math.abs(rec.amount_cents)) : ''}</span>`}
       </span>
       ${values.some((v) => v > 0) && values.filter((v) => v > 0).length > 1
-        ? html`<${Sparkline} values=${values} width=${76} height=${30} label=${`${t.merchant_name} per maand, afgelopen jaar`} />`
+        ? html`<${Sparkline} values=${values} width=${76} height=${30} label=${`${t.merchant_name} per maand, sinds ${m?.since ? shortDate(m.since) : ''}`} />`
         : null}
       <span class="row-chev"><${Icon} name="chevron-right" size=${14} stroke=${2.6} /></span>
     </button>

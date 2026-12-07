@@ -54,6 +54,7 @@ class Flows:
     repaid: int = 0                                            # part of `fixed`: mortgage + debt repaid (Afgelost)
     invested: int = 0                                          # Belegd (services/saving.py)
     unlinked: int = 0                                          # bakje Sparen without a linked savings account
+    unsorted_income: int = 0                                   # part of `income`: unsorted money in ≥ € 500 (M12)
     spent: dict[int, int] = field(default_factory=dict)        # fixed + daily, per bakje
     counts: dict[int, int] = field(default_factory=dict)       # transactions per bakje
     income_by_cat: dict[int, int] = field(default_factory=dict)
@@ -429,6 +430,8 @@ def build(conn: sqlite3.Connection) -> Ledger:
         if grp == INCOME:
             f.income += value
             f.income_by_cat[cat] = f.income_by_cat.get(cat, 0) + value
+            if cat == unsorted_cat:
+                f.unsorted_income += value
             f.result_by_day[day] += value
         elif grp == SAVING:
             f.saved += value

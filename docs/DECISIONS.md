@@ -1067,3 +1067,17 @@ Besluiten van de gebruiker op 2026-12-07, na de audit "getallen, tijdvensters en
   - In gestapelde grafieken naast vast en dagelijks staat "Gespaard en belegd": Afgelost zit al in de vaste lasten en telt anders dubbel.
   - Potjes "erbij" blijft de saldoverandering van de potjesrekening(en), met rente (1.24).
 
+
+## Tijdvensters per getal (1.26.0, 2026-12-07)
+
+Audit "getallen, tijdvensters en woorden", de M-punten, volgens de woordenlijst van 1.25. Keuzes van de bouwer (fork, veiligste optie), te bevestigen:
+- **M1 Tegel "nog" stopt aan het eind van de maand** (`outlook.due_until_payday(..., end=p.end)`). Na het salaris liep de horizon tot de volgende betaaldag en telde de huur van volgende maand mee. Binnenkort, de hero-popup en de Kalender houden de horizon tot salaris ("tot salaris" alleen daar).
+- **M4 Elke rij van Hoe staan we ervoor zegt zijn venster:** gemiddelden "gem. N mnd", buffer en schulden "nu".
+- **M5/M6 "Per maand" is altijd een gemiddelde over volle maanden** met "gem. N mnd"; totalen en gemiddelden in Inzichten 12 mnd en de jaartegels laten de lopende maand weg. "Normaal" krijgt nooit "per maand" erbij.
+- **M7 Privé betaalde abonnementen** blijven in de lijst maar staan apart (`subscriptions.private_per_month_cents`); de kop toont wat uit het budget gaat.
+- **M8 Nodig per maand telt stortingen per periode:** één bij elk begin van een periode na vandaag en vóór de doeldatum, plus die van de lopende periode alleen als vandaag de eerste dag is. Veiligste kant: halverwege de maand wordt niet aangenomen dat er nog gestort wordt; een storting op de doeldatum zelf is te laat.
+- **M9 Jaarpotje:** de maand van de uitgave is de periode waarin de doeldatum valt (niet het kalendermaandnummer); met minder dan 12 maanden geleerde historie "schatting, N mnd".
+- **M10 Terugblik vaste lasten per maand** = werkelijk betaald in vaste bakjes, gemiddeld over de volle periodes van het bereik; zonder volle periode het totaal tot nu toe. Eerder: de lijstprijzen van nu.
+- **M11 Winkelregel in een betaling:** één venster voor alles: 12 volle periodes plus de lopende, op boekdatum, zichtbare rekeningen. `months` = netto uitgegeven per periode; `typical_cents` = mediaan van de betalingen eruit; `count_all` alleen voor "eerste keer".
+- **M12 Niet gesorteerd inkomen ≥ € 500** telt in de maand zelf als inkomen (anders toont een nieuw huishouden negatieve uitgaven), met "waarvan € X niet gesorteerd" in de hero en de Inkomen-tegel. Uit het 12-maandsgemiddelde van Hoe staan we ervoor (en elk "x % van je inkomen") tot het gesorteerd is (`Flows.unsorted_income`).
+- **M13 Bakje-Sparen-terugval:** na 1.25 geen restanten. Alleen zonder enige spaarrekening in Cents is bakje Sparen nog de bron (1.25-besluit); Potjes "erbij" idem.

@@ -86,7 +86,7 @@ def _days_without_spending(r: Range) -> int:
 def _recurring(conn: sqlite3.Connection, lg: Ledger, r: Range) -> dict:
     rows_by_id = {x["id"]: x for x in lg.rows}
     lo, hi = r.start.isoformat(), r.end.isoformat()
-    new, ended, changed, per_month = [], [], [], 0
+    new, ended, changed = [], [], []
     for item in recurring.full_items(conn):
         cat = lg.categories.get(item["category_id"] or -1, {})
         if cat.get("grp") != FIXED or item["direction"] != "out":
@@ -95,15 +95,21 @@ def _recurring(conn: sqlite3.Connection, lg: Ledger, r: Range) -> dict:
         if not dates:
             continue
         public = recurring.public(item)
-        if dates[0] < hi and dates[-1] >= lo:
-            per_month += -item["per_month_cents"]
         if lo <= dates[0] < hi and lg.first and dates[0] > (lg.first + timedelta(days=75)).isoformat():
             new.append(public)
         if item["status"] == "ended" and lo <= dates[-1] < hi:
             ended.append(public)
         if item["change"] and lo <= item["change"]["date"] < hi:
             changed.append(public)
-    return {"per_month_cents": per_month, "new": new, "ended": ended, "changed": changed}
+    # what was really paid in fixed costs, gemiddeld over the full months of the stretch; a
+    # stretch without a full month (the running one): what was paid so far (audit M10)
+    complete = {q.id for q in lg.complete_before(lg.current(), 10000)}
+    full = [q for q in r.periods if q.id in complete and lg.has_data(q.id)]
+    if full:
+        per_month = int(round(sum(lg.flows_for(q).fixed for q in full) / len(full)))
+    else:
+        per_month = sum(lg.flows_for(q).fixed for q in r.periods)
+    return {"per_month_cents": per_month, "months": len(full), "new": new, "ended": ended, "changed": changed}
 
 
 def _goals(conn: sqlite3.Connection, r: Range) -> list[dict]:

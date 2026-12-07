@@ -555,7 +555,11 @@ fly and cached until the next write:
   /overview, the year, /trends, /recap totals and months carry `invested_cents` and `built_cents`.
 - `expected_income`: recurring income expected in the period, else the average of the last
   three complete periods; `fixed_upcoming`: recurring `fixed` items whose `next_date` falls in
-  the rest of the period; `saving_upcoming` likewise for recurring transfers to savings.
+  the rest of the period, never past its last day (1.26, M1: the month tiles; Binnenkort, the
+  hero popup and the Kalender keep the horizon until payday); `saving_upcoming` likewise for
+  recurring transfers to savings. `unsorted_income_cents` (1.26, M12): the part of `income` that
+  is unsorted money in of € 500 or more; the hero of a past month or year and the Inkomen tile
+  say "waarvan € X niet gesorteerd".
 - Current period: `left = max(income, expected_income) − fixed − fixed_upcoming − saved −
   invested − unlinked − saving_upcoming − daily`; `per_day_left = left / days remaining`. With fewer than two
   complete periods of history `left` is `null`. *(Kept in the API for compatibility; the
@@ -673,7 +677,8 @@ equal the sum of the month overviews. `per_month` divides by the complete months
 
 **Hoe staan we ervoor** (`health`, current period only; `services/health.py`): five calm
 read-outs for people without a financial background, each with one plain sentence in the UI and
-no traffic lights. Averages over the last up to twelve complete periods (at least two): `buffer`
+no traffic lights. Averages over the last up to twelve complete periods (at least two), with
+unsorted money in of € 500 or more left out of income until it is sorted (1.26, M12): `buffer`
 (as above, in months of uitgaven), `housing` (what was really paid in bakjes Wonen with the full
 mortgage payment, Energie & water, Belastingen & gemeente, spread parts included; per month and
 as a share of income), `fixed` (1.25, H4: what was really paid in fixed bakjes, the same window,
@@ -843,7 +848,11 @@ count, sum_in_cents, sum_out_cents}` (newest first; `q` searches merchant, descr
 tag names, and amounts typed as "12,50"); `transfer_account_id`: the rows linked to that own account (chip "Overboekingen met
 {rekening}"), `unlinked=1`: the rows of the Beoordelen card "Niet gekoppeld" (1.24) · `GET /transactions/{id}` → `Tx & {raw_description,
 counterparty_name, pay_type, bank_code, mcc, mcc_label, wallet, bank_category, mandate_id,
-merchant:{count, total_12m_cents, typical_cents, recurring: RecurringItem|null}}` ·
+merchant:{count, count_all, total_12m_cents, typical_cents, months: int[13], since, recurring:
+RecurringItem|null}}` (1.26, M11: one window for every figure: the 12 full periods before this
+one plus this one so far, by booking date, visible accounts only; `months` = net spending per
+period, refunds lower it; `typical_cents` = median of the payments out; `count_all` = every
+payment ever, for "eerste keer") ·
 `PATCH /transactions/{id} {category_id?, apply_to_merchant?, tag_ids?, tag_always?, note?,
 goal_id?, …manual fields}` → `{transaction: Tx, updated_count}` · `POST /transactions`
 (manual: `account_id, date, amount_cents, merchant_name, category_id?, tag_ids?, note?`) ·
@@ -935,7 +944,8 @@ date}|null}` · `POST /recurring/ignore {key}`.
 
 Goals: `GET /goals` → `{goals:[{id, name, emoji, color, target_cents, target_date, repeat,
 code, keywords, saldo_cents, progress /* 0..1 */, monthly_advice_cents, catch_up_cents,
-months_left, projected_date, status,
+months_left /* deposits still possible before target_date: one at each start of a period after
+today, plus this period's own when today is its first day (1.26, M8) */, projected_date, status,
 avg_contribution_cents, entries:[{id, date, amount_cents, kind, note, transaction_id}] /* last
 20 */}], unassigned:[{transaction_id, date, amount_cents, description}], total_advice_cents,
 room:{avg_over_cents, fits, difference_cents}|null, savings_balance_cents: number|null,
@@ -1132,7 +1142,7 @@ payments at a monthly to yearly rhythm, not variable, in a daily bakje (not Nog 
 
 **Yearly cost.** Every `RecurringItem` gets `per_year_cents` (positive, 12 × per month, or
 the sum of a full year for non-monthly frequencies) and `GET /recurring` gets
-`subscriptions: {per_month_cents, per_year_cents, count}` for items in bakje `abonnementen`
+`subscriptions: {per_month_cents, per_year_cents, private_per_month_cents, count}` for items in bakje `abonnementen`
 and `telecom` and the subscriptions entered by hand. New insights `bank_fees` ("Dit jaar € 86 aan bankkosten", once the year's fee
 total is ≥ €10, links to the payments) and `fx_costs` (currency-conversion costs found in card
 payments abroad, only when the bank's text makes them identifiable; otherwise never shown).
@@ -1148,7 +1158,9 @@ payments abroad, only when the bank's text makes them identifiable; otherwise ne
   merchants: [{ merchant_key, merchant_name, category_id, cents, count }],   // top 10
   largest: [Tx],                       // five largest single expenses, recurring ones excluded
   counts: { payments, merchants, days_without_spending },
-  recurring: { per_month_cents, new: RecurringItem[], ended: RecurringItem[],
+  recurring: { per_month_cents /* what was really paid in fixed bakjes, averaged over the full
+               periods of the range (1.26, M10); the total so far when none is full */, months,
+               new: RecurringItem[], ended: RecurringItem[],
                changed: RecurringItem[] },
   savings: { saved_cents, invested_cents, repaid_cents, built_cents,
              rate /* built / income, 0..1 */, goals: [{ id, name, emoji, added_cents,

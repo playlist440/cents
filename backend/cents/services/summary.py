@@ -119,8 +119,11 @@ def build_overview(conn: sqlite3.Connection, lg: Ledger, p: Period) -> dict:
         # the one "still to come" (outlook.due_until_payday): until payday, as the hero and its
         # popup; a payment whose date passed without showing up is outlook.overdue_fixed
         due = outlook.due_until_payday(conn, lg, items)
-        fixed_upcoming, fixed_overdue = due["fixed_cents"], due["overdue_cents"]
-        saving_upcoming = max(0, due["saving_cents"])
+        fixed_overdue = due["overdue_cents"]
+        # the month tiles ("nog") count the rest of this month, never past its end (audit M1):
+        # Binnenkort and the hero popup keep the horizon until payday
+        rest = outlook.due_until_payday(conn, lg, items, end=p.end)
+        fixed_upcoming, saving_upcoming = rest["fixed_cents"], max(0, rest["saving_cents"])
         upcoming_rows = ([{**x, "overdue": True} for x in due["overdue"]]
                          + [{**x, "overdue": False} for x in due["fixed"]])
     else:
@@ -195,6 +198,7 @@ def build_overview(conn: sqlite3.Connection, lg: Ledger, p: Period) -> dict:
     ov = {
         "period": _period_json(lg, p),
         "income_cents": f.income,
+        "unsorted_income_cents": f.unsorted_income,     # part of income: not sorted yet (M12)
         "expected_income_cents": expected_income,
         "fixed_cents": f.fixed,
         "fixed_upcoming_cents": fixed_upcoming,
@@ -241,9 +245,10 @@ def _spending_cats(lg: Ledger) -> list[int]:
 
 def _sum_flows(flows: list[Flows]) -> dict:
     out = {"income": 0, "fixed": 0, "daily": 0, "saved": 0, "invested": 0, "unlinked": 0, "repaid": 0,
+           "unsorted_income": 0,
            "spent": {}, "counts": {}, "income_by_cat": {}}
     for f in flows:
-        for k in ("income", "fixed", "daily", "saved", "invested", "unlinked", "repaid"):
+        for k in ("income", "fixed", "daily", "saved", "invested", "unlinked", "repaid", "unsorted_income"):
             out[k] += getattr(f, k)
         for name, src in (("spent", f.spent), ("counts", f.counts), ("income_by_cat", f.income_by_cat)):
             for cid, v in src.items():
@@ -328,6 +333,7 @@ def build_year_overview(conn: sqlite3.Connection, lg: Ledger, year: int) -> dict
     return {
         "period": year_period_json(lg, year, plist),
         "income_cents": tot["income"],
+        "unsorted_income_cents": tot["unsorted_income"],
         "expected_income_cents": tot["income"],
         "fixed_cents": tot["fixed"],
         "fixed_upcoming_cents": 0,

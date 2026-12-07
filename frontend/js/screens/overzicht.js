@@ -119,6 +119,10 @@ const resultOf = (o) => o.result_cents ?? o.income_cents - o.fixed_cents - o.dai
 const r100 = (c) => Math.round(c / 100) * 100;
 const dailyShown = (o) => r100(o.fixed_cents + o.daily_cents) - r100(o.fixed_cents);
 
+// a large amount in that is not sorted yet counts as income until it is (audit M12): say so
+const unsortedIn = (o) => (o.unsorted_income_cents > 0 ? `waarvan ${euros(o.unsorted_income_cents)} niet gesorteerd` : '');
+const heroSub = (o) => [`${euros(o.income_cents)} inkomen`, unsortedIn(o), `${euros(o.fixed_cents + o.daily_cents)} uitgegeven`].filter(Boolean).join(' · ');
+
 function heroModel(o) {
   const p = o.period;
   if (p.kind === 'year') {
@@ -127,7 +131,7 @@ function heroModel(o) {
       label: `${r >= 0 ? 'Over' : 'Tekort'} in ${yearLabel(p.id)}`,
       cents: Math.abs(r),
       warn: r < 0,
-      sub: `${euros(o.income_cents)} inkomen · ${euros(o.fixed_cents + o.daily_cents)} uitgegeven`,
+      sub: heroSub(o),
     };
   }
   const daysLeft = p.days_total - p.day_index + 1;
@@ -172,7 +176,7 @@ function heroModel(o) {
     label: r >= 0 ? 'Over' : 'Tekort',
     cents: Math.abs(r),
     warn: r < 0,
-    sub: `${euros(o.income_cents)} inkomen · ${euros(o.fixed_cents + o.daily_cents)} uitgegeven`,
+    sub: heroSub(o),
   };
 }
 
@@ -553,7 +557,9 @@ function YearTiles({ o }) {
   const py = o.previous_year;
   // Same months a year earlier; for the running year scaled to the days seen so far.
   const scale = p.ytd && p.days_total ? p.day_index / p.days_total : 1;
-  const perMonth = (c) => `${euros(c)} per maand`;
+  // "per maand" is always an average over full months (woordenlijst, audit M5)
+  // (two lines: one line does not fit a tile on iPhone)
+  const perMonth = (c) => html`<span class="tile-sub-line">${euros(c)} per maand</span>${pm.months ? html`<span class="tile-sub-line">gem. ${pm.months} mnd</span>` : null}`;
   return html`<div class="tiles">
     <${Tile} label="Inkomen" icon="euro" color="green" cents=${o.income_cents} sub=${perMonth(pm.income_cents || 0)} />
     <${Tile} label="Vaste lasten" icon="vaste-lasten" color="indigo" cents=${o.fixed_cents} sub=${perMonth(pm.fixed_cents || 0)}
@@ -583,7 +589,7 @@ function Tiles({ o }) {
     <${Tile} label="Inkomen" icon="euro" color="green" cents=${o.income_cents}
       progress=${p.is_current && exp ? o.income_cents / exp : null}
       sub=${p.is_current && !o.income_cents && o.salary_expected ? `salaris verwacht ${shortDate(o.salary_expected)}`
-        : p.is_current && exp ? `van ${euros(Math.max(exp, o.income_cents))}` : ''}
+        : p.is_current && exp ? `van ${euros(Math.max(exp, o.income_cents))}` : unsortedIn(o)}
       onClick=${() => navigate('/transacties', { query: { period: p.id, flow: 'in' } })} />
     <${Tile} label="Vaste lasten" icon="vaste-lasten" color="indigo" cents=${o.fixed_cents}
       progress=${p.is_current && fixedTotal ? o.fixed_cents / fixedTotal : null}
@@ -592,7 +598,7 @@ function Tiles({ o }) {
     <${Tile} label="Dagelijks" icon="creditcard" color="blue" cents=${dailyShown(o)}
       progress=${normalEnd ? o.daily_cents / normalEnd : null} mark=${p.is_current && normalEnd ? normalNow / normalEnd : null}
       sub=${status ? html`<span class=${status.warn ? 'c-warn' : ''}>${status.text}</span>` : normalEnd ? `normaal ${euros(normalEnd)}` : ''}
-      aria=${normalEnd ? `Dagelijks ${euros(dailyShown(o))}, normaal ${p.is_current ? `${euros(normalNow)} tot vandaag, ` : ''}${euros(normalEnd)} per maand` : null}
+      aria=${normalEnd ? `Dagelijks ${euros(dailyShown(o))}, normaal ${p.is_current ? `${euros(normalNow)} tot vandaag, ` : ''}${euros(normalEnd)} in een hele maand` : null}
       onClick=${() => navigate('/transacties', { query: { period: p.id, flow: 'out' } })} />
     <${Tile} label="Vermogens­opbouw" icon="piggy" color="teal" cents=${built}
       progress=${p.is_current && o.saving_upcoming_cents > 0 && builtTotal > 0 ? built / builtTotal : null}
@@ -794,6 +800,8 @@ const hlSub = (bar, text) => html`<span class="hl-sub">${bar}<span class="hl-sub
  *  Averages over the last up to twelve complete months (health in services/health.py). */
 function healthRows(h) {
   const rows = [];
+  // every row says its window (audit M4): averages "gem. N mnd", buffer and schulden "nu"
+  const gem = `gem. ${h.months} mnd`;
   const b = h.buffer;
   const goal = b?.target_months || 3;
   rows.push({
@@ -802,21 +810,21 @@ function healthRows(h) {
     // one norm, the same as the buffer-potje (its target, else the months of Slimme aannames):
     // the tick, the amount and "gehaald" all follow it
     sub: b?.months != null && hlSub(html`<${NormBar} value=${b.months} norm=${goal} scale=${Math.max(goal, b.months) * 1.25} more />`,
-      !b.target_cents ? euros(b.saved_cents) : b.saved_cents >= b.target_cents ? `${euros(b.saved_cents)} · doel gehaald`
-        : `${euros(b.saved_cents)} van ${euros(b.target_cents)}`),
+      !b.target_cents ? `${euros(b.saved_cents)} nu` : b.saved_cents >= b.target_cents ? `${euros(b.saved_cents)} nu · doel gehaald`
+        : `${euros(b.saved_cents)} nu van ${euros(b.target_cents)}`),
     label: `Buffer: ${b?.months != null ? monthsText(b.months) : 'nog geen'} uitgaven. Doel ${monthsText(goal)}.`,
     to: b?.source === 'potje' ? '/potjes' : '/instellingen/aannames',
   });
   if (h.income_cents > 0) {
     rows.push({
       key: 'housing', emoji: '🏠', color: 'orange', title: 'Woonlasten', value: pctText(h.housing.share),
-      sub: hlSub(html`<${NormBar} value=${h.housing.share} norm=${1 / 3} />`, `${euros(h.housing.cents)} per maand`),
+      sub: hlSub(html`<${NormBar} value=${h.housing.share} norm=${1 / 3} />`, `${euros(h.housing.cents)} per maand · ${gem}`),
       label: `Woonlasten: ${pctText(h.housing.share)} van je inkomen, ${euros(h.housing.cents)} per maand. Vuistregel: hooguit een derde van je netto inkomen.`,
       to: '/transacties/vaste-lasten',
     });
     rows.push({
       key: 'fixed', emoji: '📌', color: 'indigo', title: 'Vaste lasten', value: pctText(h.fixed.share),
-      sub: hlSub(html`<${NormBar} value=${h.fixed.share} norm=${0.6} />`, `${euros(h.fixed.cents)} per maand`),
+      sub: hlSub(html`<${NormBar} value=${h.fixed.share} norm=${0.6} />`, `${euros(h.fixed.cents)} per maand · ${gem}`),
       label: `Vaste lasten: ${pctText(h.fixed.share)} van je netto inkomen, ${euros(h.fixed.cents)} per maand. Boven de 60 procent wordt het meestal krap.`,
       to: '/transacties/vaste-lasten',
     });
@@ -827,7 +835,7 @@ function healthRows(h) {
       key: 'saving', emoji: '🏗️', color: 'pink', title: 'Vermogensopbouw',
       value: sv.cents > 0 ? pctText(sv.share) : 'Niets opzij',
       sub: html`${hlSub(sv.cents > 0 && html`<${NormBar} value=${sv.share} norm=${0.1} scale=${0.4} more />`,
-        `${sv.cents >= 0 ? '' : '− '}${euros(Math.abs(sv.cents))} per maand`)}${parts && html`<span class="hl-sub"><span class="hl-sub-text num">${parts}</span></span>`}`,
+        `${sv.cents >= 0 ? '' : '− '}${euros(Math.abs(sv.cents))} per maand · ${gem}`)}${parts && html`<span class="hl-sub"><span class="hl-sub-text num">${parts}</span></span>`}`,
       label: `Vermogensopbouw: ${sv.cents > 0 ? pctText(sv.share) + ' van je netto inkomen' : 'niets opzij'}, ${euros(sv.cents)} per maand${parts ? `: ${parts}` : ''}. Vuistregel: 10 procent.`,
       to: '/transacties/inzichten?mode=12',
     });
@@ -837,7 +845,7 @@ function healthRows(h) {
     const unknown = acc.unknown_cents > 0 ? Math.round(acc.unknown_cents / acc.months) : 0;
     rows.push({
       key: 'accounted', emoji: '🔎', color: 'green', title: 'Verantwoord', value: pctText(acc.share),
-      sub: unknown > 0 && hlSub(null, `${euros(unknown)}/mnd onbekend`),
+      sub: unknown > 0 && hlSub(null, `${euros(unknown)} per maand onbekend · gem. ${acc.months} mnd`),
       label: `Verantwoord: ${pctText(acc.share)} van je uitgaven zit in een bakje.${unknown > 0 ? ` ${euros(unknown)} per maand is onbekend.` : ''}`,
       to: '/instellingen/controle',
     });
@@ -856,7 +864,7 @@ function healthRows(h) {
   const action = maybe.length ? 'Koppel' : (loans.length || later.length || !d.known) ? 'Toevoegen' : null;
   rows.push({
     key: 'debts', emoji: '🧾', color: 'gray', title: 'Schulden',
-    value: !d.known ? 'Geen bekend' : d.total_cents > 0 ? euros(d.total_cents) : 'Alleen hypotheek',
+    value: !d.known ? 'Geen bekend' : d.total_cents > 0 ? `${euros(d.total_cents)} nu` : 'Alleen hypotheek',
     sub: (parts.length || action) && html`<span class="hl-sub">${parts.length > 0 && html`<span class="hl-sub-text num">${parts.join(' · ')}</span>`}${action && html`<span class="mini-chip tone-info hl-action">${action}</span>`}</span>`,
     label: `Schulden: ${!d.known ? 'geen bekend' : parts.join(', ')}.${maybe.length ? ` Is ${maybe.map((x) => x.name).join(' of ')} de hypotheek? Koppel die betaling bij Vermogen.` : ''}${loans.length ? ` ${loans.map((x) => x.name).join(' en ')} staat nog niet bij Vermogen.` : ''}${later.length ? ' Achteraf betaald: staat er nog iets open?' : ''}`,
     to: '/vermogen',
@@ -867,7 +875,7 @@ function healthRows(h) {
 function Health({ h, desk = false }) {
   if (!h) return null;
   const rows = healthRows(h);
-  const span = html`<span class="section-value ov-hl-span num" aria-label=${`Gemiddeld per maand over ${plural(h.months, 'maand', 'maanden')}`}>${h.months} mnd</span>`;
+  const span = html`<span class="section-value ov-hl-span num" aria-label=${`Gemiddelden over de laatste ${plural(h.months, 'volle maand', 'volle maanden')}; buffer en schulden zoals ze nu zijn`}>gem. ${h.months} mnd</span>`;
   const list = html`<ul class="inset ov-hl">${rows.map((r) => html`<${ListRow} key=${r.key} class="ov-hl-row" emoji=${r.emoji} color=${r.color}
       title=${html`<span class="ov-hl-title">${r.title}</span><span class="ov-hl-value num">${r.value}</span>`}
       subtitle=${r.sub || null} chevron onClick=${() => navigate(r.to)} label=${r.label} />`)}

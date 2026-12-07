@@ -337,7 +337,7 @@ def checking_as_of(accounts: list[dict]) -> str | None:
     return min((a["as_of"] for a in accounts if a["type"] == "checking" and a["as_of"]), default=None)
 
 
-def due_until_payday(conn: sqlite3.Connection, lg: Ledger, items: list[dict]) -> dict:
+def due_until_payday(conn: sqlite3.Connection, lg: Ledger, items: list[dict], end: date | None = None) -> dict:
     """The one "still to come" (SPEC 9): one horizon for the Overzicht popup, the Vaste lasten
     tile ("nog"), Binnenkort and the Kalender ("Komt nog"): from the day after the checking
     balance date (`start`, today without a balance) up to, not including, payday.
@@ -345,10 +345,13 @@ def due_until_payday(conn: sqlite3.Connection, lg: Ledger, items: list[dict]) ->
     - `fixed`: fixed costs paid from the checking account in that window (card-paid ones come
       in through the card's settlement), `fixed_cents` their sum;
     - `overdue`: `overdue_fixed` (expected earlier this period, not paid yet), `overdue_cents`;
-    - `saving_cents`: sparen min opnemen in that window (may be negative)."""
+    - `saving_cents`: sparen min opnemen in that window (may be negative).
+    `end`: another end than payday (the Overzicht tiles: the rest of the month, audit M1)."""
     as_of = checking_as_of(balance_accounts(conn))
     start = (date.fromisoformat(as_of) + timedelta(days=1)) if as_of else lg.today
     pay, source = payday(conn, lg, items)
+    if end is not None:
+        pay = end
     fixed = [{"key": i["key"], "name": i["name"], "date": d.isoformat(), "cents": -i["amount_cents"],
               "category_id": i["category_id"]}
              for i, d in sorted(_spend_items(lg, items, start, pay, (FIXED,)), key=lambda x: (x[1], x[0]["name"]))]

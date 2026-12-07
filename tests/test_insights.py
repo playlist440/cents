@@ -118,7 +118,7 @@ def test_goal_behind(client, book):
                                         "target_date": "2026-06-01"}).json()
     client.post(f"/api/goals/{g['id']}/entries", json={"amount_cents": 1000, "date": "2026-01-10"})
     found, _ = candidates(book)
-    assert found["goal_behind"]["title"] == f"Fiets loopt achter: {E}400 per maand nodig"
+    assert found["goal_behind"]["title"] == f"Fiets loopt achter: {E}600 per maand nodig"   # 1 Apr and 1 May (M8)
     assert found["goal_behind"]["link"] == {"screen": "goal", "params": {"id": g["id"]}}
 
 

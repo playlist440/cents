@@ -186,7 +186,7 @@ def test_empty_database_every_endpoint(client, today):
                                                    "monthly_out_cents": 0, "monthly_in_cents": 0,
                                                    "yearly_out_cents": 0, "items": [],
                                                    "subscriptions": {"per_month_cents": 0,
-                                                                     "per_year_cents": 0, "count": 0}}
+                                                                     "per_year_cents": 0, "private_per_month_cents": 0, "count": 0}}
     g = client.get("/api/goals").json()
     assert g["goals"] == [] and g["room"] is None and g["savings_balance_cents"] is None
     assert g["suggestions"] == [] and "unassigned" not in g
