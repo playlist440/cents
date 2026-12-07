@@ -212,6 +212,12 @@ an inline row to name it and pick the soort. Primary button afterwards: "Sorteer
 - Motion (1.22): five springs in `css/tokens.css` (smooth, snappy, bouncy, sheet, quick); exits are
   shorter than entrances; press = scale .97; rows that come or go move with FLIP only after the
   user's own action; reduced motion = fades only. See DECISIONS 1.22.
+- Glass and motion (1.23): the tab bar has one gliding lens (6 px inside the capsule, 3 px inset
+  per column); nav-bar capsules sit at 16 pt; the bar's edge blurs only once the page is scrolled;
+  edge stops are absolute (full material behind the buttons, 16 px run-out); View Transitions are
+  the push/pop default on the iPhone, with the tab bar and toast held nearly solid while they run;
+  a segmented control on a screen that is rebuilt glides from its last spot (`memory`); every list
+  with delete/undo uses `<List motion>` + `flip`. See DECISIONS 1.23.
 
 ## 5. Mac first (added later — this section takes priority)
 

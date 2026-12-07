@@ -128,6 +128,7 @@ a, button, label, [role="button"], input, select, textarea, summary { touch-acti
   z-index: 1;
 }
 .page.is-top, .page.anim-push-in, .page.anim-cover-in { z-index: 2; box-shadow: var(--page-shadow); }
+.page.anim-xfade-in { z-index: 2; }
 .page.is-dimmed::after {
   content: "";
   position: absolute;
@@ -156,18 +157,25 @@ a, button, label, [role="button"], input, select, textarea, summary { touch-acti
 /* tab switch: a short rise, never sideways (iOS does not slide between tabs either) */
 @keyframes tab-in { from { opacity: 0; transform: translate3d(0, 6px, 0); } }
 .anim-fade-in { animation: tab-in 220ms var(--ease-out) both; }
+/* reduced motion (1.23): the new page fades in over the old one, which stays until it is
+   covered, so no empty background flashes between the two (outlet.js 'fade') */
+.anim-xfade-in { animation: fade-in 150ms linear both; }
 .anim-cover-in { animation: cover-in var(--d-sheet-spring) var(--spring-sheet) both; }
 .anim-cover-out { animation: cover-out var(--d-exit) var(--ease-in) both; }
 
-/* View Transitions (1.22, only with ?vt=1 on the iPhone; the outlet above stays the default and
-   the path of the edge swipe). Root snapshots slide like a push; the tab bar stays put. */
+/* View Transitions (1.22; the default on the iPhone since 1.23, ?vt=0 turns them off; the outlet
+   above stays the path of the edge swipe, the Mac and reduced motion). Root snapshots slide like
+   a push, the page underneath dims as in the outlet (same family); tab bar and toast stay put. */
 html[data-vt] .tabbar { view-transition-name: tabbar; }
-::view-transition-group(tabbar) { animation: none; }
+html[data-vt] .toast-host { view-transition-name: toast; }
+::view-transition-group(tabbar), ::view-transition-group(toast) { animation: none; }
 ::view-transition-group(*) { animation-duration: var(--d-smooth); animation-timing-function: var(--spring-smooth); }
-html[data-vt="push"]::view-transition-old(root) { animation: push-out var(--d-smooth) var(--spring-smooth) both; }
+@keyframes push-out-vt { to { transform: translate3d(-30%, 0, 0); filter: brightness(.9); } }
+@keyframes pop-in-vt { from { transform: translate3d(-30%, 0, 0); filter: brightness(.9); } }
+html[data-vt="push"]::view-transition-old(root) { animation: push-out-vt var(--d-smooth) var(--spring-smooth) both; }
 html[data-vt="push"]::view-transition-new(root) { animation: push-in var(--d-smooth) var(--spring-smooth) both; box-shadow: var(--page-shadow); }
 html[data-vt="pop"]::view-transition-old(root) { animation: pop-out var(--d-smooth) var(--spring-smooth) both; z-index: 2; box-shadow: var(--page-shadow); }
-html[data-vt="pop"]::view-transition-new(root) { animation: pop-in var(--d-smooth) var(--spring-smooth) both; }
+html[data-vt="pop"]::view-transition-new(root) { animation: pop-in-vt var(--d-smooth) var(--spring-smooth) both; }
 
 /* ---------- Screen scaffold ---------- */
 .screen { --pad-l: max(var(--gutter), var(--sal)); --pad-r: max(var(--gutter), var(--sar)); }
@@ -303,8 +311,8 @@ html[data-vt="pop"]::view-transition-new(root) { animation: pop-in var(--d-smoot
     scroll-behavior: auto !important;
   }
   /* Only fades remain (1.22): what moves elsewhere cross-fades here instead of jumping. */
-  .anim-push-in, .anim-pop-in, .anim-cover-in, .anim-fade-in { animation: fade-in 150ms linear both !important; }
-  .anim-push-out, .anim-pop-out, .anim-cover-out { animation: none !important; opacity: 0; }
+  .anim-push-in, .anim-pop-in, .anim-cover-in, .anim-fade-in, .anim-xfade-in { animation: fade-in 150ms linear both !important; }
+  .anim-push-out, .anim-pop-out, .anim-cover-out { animation: fade-out 150ms linear both !important; }
   .sheet-layer .sheet, .sheet-scrim { transition-duration: 180ms !important; }
   .toast { animation: fade-in 150ms linear both !important; }
   .toast.is-leaving { animation: fade-out 150ms linear both !important; }
@@ -325,9 +333,13 @@ html[data-vt="pop"]::view-transition-new(root) { animation: pop-in var(--d-smoot
   color: var(--tint-text, var(--tint));
   box-shadow: var(--pop-shadow);
   font: 600 var(--fs-subhead)/1.2 var(--font);
-  transform: translateY(-200%);
+  /* hidden above the screen whatever its height or the status bar's (1.23: with a tall --sat a
+     -200 % shift left it peeking out next to the clock) */
+  transform: translateY(calc(-100% - var(--sat) - 24px));
+  opacity: 0;
+  pointer-events: none;
 }
-.skip-link:focus, .skip-link:focus-visible { transform: none; }
+.skip-link:focus, .skip-link:focus-visible { transform: none; opacity: 1; pointer-events: auto; }
 .main:focus, h1:focus { outline: none; }
 
 /* ---------- Large title follows the finger (1.22, iPhone) ----------
@@ -341,8 +353,11 @@ html[data-vt="pop"]::view-transition-new(root) { animation: pop-in var(--d-smoot
       animation: nav-edge linear both; animation-timeline: scroll(root); animation-range: 0 24px;
     }
     body:not(.is-locked) .page:not(.is-frozen) .screen:has(> .largetitle-row) > .navbar .navbar-title {
-      animation: nav-title linear both; animation-timeline: scroll(root); animation-range: 28px 52px;
+      animation: nav-title linear both; animation-timeline: scroll(root); animation-range: 40px 64px;
     }
+    /* without a back label nothing needs the room: the title fades with the finger from the
+       start instead of popping in once the switch in Screen.js flips (1.23) */
+    .screen:has(> .largetitle-row) > .navbar:not(:has(.backbtn)) .navbar-title.is-hidden { max-width: 52vw; }
     body:not(.is-locked) .page:not(.is-frozen) .screen > .largetitle-row .largetitle {
       animation: large-out linear both; animation-timeline: scroll(root); animation-range: 0 52px;
     }

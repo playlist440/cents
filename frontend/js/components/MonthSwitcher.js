@@ -30,15 +30,27 @@ export function yearLabel(y, today = todayISO()) {
 }
 
 /** The page content follows the month you step to: from the left for an earlier month, from
- *  the right for a later one (1.22). `translate`, so it never fights a transform of its own. */
+ *  the right for a later one (1.22). `translate`, so it never fights a transform of its own.
+ *  1.23: one movement, on the new month's figures — it waits until the content has committed
+ *  (no `.is-stale` left after a change), instead of sliding the old month while it dims. */
 function nudge(from, dir) {
   if (!canAnimate()) return;
   const content = from?.closest('.page')?.querySelector('.screen-content') || from?.closest('.main')?.querySelector('.page:not([hidden]) .screen-content');
-  if (!content || typeof content.animate !== 'function') return;
-  const s = spring('smooth');
-  try {
-    content.animate([{ translate: `${dir * 16}px 0`, opacity: .6 }, { translate: '0 0', opacity: 1 }], { duration: 280, easing: s.easing });
-  } catch { /* individual transforms unsupported */ }
+  if (!content || typeof content.animate !== 'function' || typeof MutationObserver !== 'function') return;
+  let done = false;
+  const go = () => {
+    if (done) return;
+    done = true;
+    mo.disconnect();
+    clearTimeout(t);
+    const s = spring('smooth');
+    try {
+      content.animate([{ translate: `${dir * 16}px 0`, opacity: .6 }, { translate: '0 0', opacity: 1 }], { duration: 280, easing: s.easing });
+    } catch { /* individual transforms unsupported */ }
+  };
+  const mo = new MutationObserver(() => { if (!content.querySelector('.is-stale')) go(); });
+  mo.observe(content, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+  const t = setTimeout(() => { done = true; mo.disconnect(); }, 2500);   // never late on a slow load
 }
 
 export function MonthSwitcher({ value, first, last, onChange: change, years = false }) {

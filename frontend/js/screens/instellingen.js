@@ -5,6 +5,7 @@
 // #/instellingen/regels, #/instellingen/imports, #/instellingen/backup.
 
 import { html, useRef, useState } from '../vendor/preact-htm.js';
+import { listAction } from '../anim.js';
 import { api } from '../api.js';
 import { useStore, useQuery, invalidate, setState, categoryById, tagById } from '../store.js';
 import { navigate, openSheet } from '../router.js';
@@ -260,13 +261,13 @@ export function Regels() {
     ${error && !data && html`<${EmptyState} emoji="🧠" title="Regels laden niet" subtitle=${error.message} action=${{ label: 'Probeer opnieuw', variant: 'tinted', onClick: () => reload() }} />`}
     ${data && !all.length && html`<${EmptyState} emoji="🧠" title="Nog niets geleerd" />`}
     ${all.length > 8 && html`<div class="inst-search"><${SearchField} value=${q} onInput=${setQ} placeholder="Zoek winkel" /></div>`}
-    ${rows.length > 0 && html`<${List} header=${plural(all.length, 'regel', 'regels')}>
+    ${rows.length > 0 && html`<${List} header=${plural(all.length, 'regel', 'regels')} motion>
       ${rows.map((r) => {
         const cat = r.category_id != null ? categoryById(r.category_id) : null;
         const tag = r.tag_id != null ? tagById(r.tag_id) : null;
         const to = [cat?.name, tag && `${tag.emoji ? tag.emoji + ' ' : ''}${tag.name}`].filter(Boolean).join(' · ');
         const below = r.below_cents != null && r.below_category_id != null ? categoryById(r.below_category_id) : null;
-        return html`<${ListRow} key=${r.id}
+        return html`<${ListRow} key=${r.id} flip=${'r' + r.id}
           leading=${html`<${EmojiTile} emoji=${cat?.emoji || tag?.emoji || '🏷️'} color=${cat?.color || tag?.color || 'gray'} size=${32} />`}
           title=${r.merchant_name || r.merchant_key}
           subtitle=${html`<span class="inst-rule-to">${to || 'Onbekend'}</span>${below ? html`<span class="num"> · Onder ${euros(r.below_cents)}: ${below.name}</span>` : ''}${r.count ? html`<span class="num"> · ${plural(r.count, 'betaling', 'betalingen')}</span>` : ''}`}
@@ -365,6 +366,7 @@ export function Imports() {
       action: 'Maak ongedaan',
       destructive: true,
       onConfirm: async () => {
+        listAction();               // the row folds away (1.23)
         await api.deleteImport(imp.id);
         invalidate();
         toast({ text: 'Import ongedaan gemaakt', icon: 'undo' });
@@ -377,8 +379,8 @@ export function Imports() {
     ${!data && !error && html`<${ListSkeleton} two />`}
     ${error && !data && html`<${EmptyState} emoji="📄" title="Importgeschiedenis laadt niet" subtitle=${error.message} action=${{ label: 'Probeer opnieuw', variant: 'tinted', onClick: () => reload() }} />`}
     ${data && !data.length && html`<${EmptyState} emoji="📄" title="Nog niets geïmporteerd" />`}
-    ${data?.length > 0 && html`<${List}>
-      ${data.map((imp) => html`<li class="row-li" key=${imp.id}>
+    ${data?.length > 0 && html`<${List} motion>
+      ${data.map((imp) => html`<li class="row-li" key=${imp.id} data-flip=${'i' + imp.id}>
         <div class="row is-two has-lead inst-imp">
           <span class="row-lead"><span class="row-icon" style=${{ '--c': 'var(--blue)' }}><${Icon} name="doc" size=${18} stroke=${1.9} /></span></span>
           <span class="row-main">

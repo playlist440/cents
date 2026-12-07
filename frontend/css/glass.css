@@ -48,13 +48,15 @@
   transition: transform var(--d-snappy) var(--spring-snappy), opacity 200ms linear;
 }
 .tabbar-inner {
+  position: relative;
   pointer-events: auto;
   height: var(--tabbar-h);
   max-width: none;
-  padding: 4px;
+  padding: 6px;
   border-radius: 999px;
   gap: 0;
 }
+:root[data-standalone="false"] .tabbar-inner { padding: 4px 6px; }
 :root[data-standalone="false"] .tabbar-inner { box-shadow: var(--glass-rim), var(--glass-shadow-soft); }
 .tab {
   justify-content: center;
@@ -63,15 +65,33 @@
   border-radius: 999px;
   color: color-mix(in srgb, var(--label) 62%, transparent);   /* no --gray on thin glass (contrast) */
 }
-.tab.is-active { color: var(--tint-text); background: var(--glass-fill-active); }
+.tab { position: relative; z-index: 1; }
+.tab.is-active { color: var(--tint-text); }
+/* The lens (1.23): one glass pill that glides from tab to tab with the snappy spring and
+   stretches on its way (TabBar.js), inset 3 px inside its column so it never meets the
+   capsule's rim. Placed by transform only. */
+.tab-lens {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 6px;
+  width: calc((100% - 12px) / var(--tab-n) - 6px);
+  margin-left: 3px;
+  border-radius: 999px;
+  background: var(--glass-fill-active);
+  transform: translate3d(calc(var(--tab-i) * (100% + 6px)), 0, 0);
+  transition: transform var(--d-snappy) var(--spring-snappy);
+  pointer-events: none;
+}
+:root[data-standalone="false"] .tab-lens { top: 4px; bottom: 4px; }
 .tab-icon { height: 26px; }
 .tab-icon svg { width: 24px; height: 24px; }
 .tab-label { font: 600 .625rem/1.2 var(--font); }
 :root[data-standalone="false"] .tab-icon { height: 23px; }
 :root[data-standalone="false"] .tab-icon svg { width: 22px; height: 22px; }
 .tab-badge { top: -4px; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .tab { color: color-mix(in srgb, var(--label) 70%, transparent); } }
-:root[data-theme="dark"] .tab { color: color-mix(in srgb, var(--label) 70%, transparent); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .tab { color: color-mix(in srgb, var(--label) 78%, transparent); } }
+:root[data-theme="dark"] .tab { color: color-mix(in srgb, var(--label) 78%, transparent); }
 :root .tab.is-active { color: var(--tint-text); }
 
 /* Safari tab on the iPhone: when Safari folds its bar into the small address pill (scrolling
@@ -81,13 +101,26 @@ html.is-chrome-min .has-tabbar .toast-host { bottom: calc(var(--sab) + 16px); }
 
 /* ---------- Nav bar (iPhone): the scroll-edge effect of iOS 26 ---------- */
 @media (max-width: 999px) {
+  /* the full material stays behind the bar's buttons; only the 16 px under the bar runs out
+     (absolute stops, 1.23: with a tall status bar percentages faded right behind the buttons) */
   .navbar::before {
     inset: 0 0 -16px 0;
-    background: linear-gradient(to bottom, var(--glass-tint-strong) 0%, var(--glass-tint) 60%, transparent 100%);
-    -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent);
-    mask-image: linear-gradient(to bottom, #000 60%, transparent);
+    background: linear-gradient(to bottom, var(--glass-tint-strong) 0, var(--glass-tint) calc(100% - 16px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
     box-shadow: none;
   }
+  /* at rest (top of the page) the edge is invisible and must not blur either: an opacity-0
+     layer with a live backdrop-filter still hazes in WebKit, and it counts against the budget */
+  html:not([data-scrolled]) .navbar:not([data-collapsed])::before {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  /* the bar's capsules line up with the content at 16 pt (iOS 26), not 8 */
+  .navbar-leading { margin-left: 0; }
+  .navbar-trailing { margin-right: 0; }
   /* icon buttons in the bar: clear glass circles, legible over content (no blur of their own) */
   .navbar .navbtn:not(.is-text), .navbar .backbtn {
     background: var(--glass-tint-clear);
@@ -114,6 +147,11 @@ html.is-chrome-min .has-tabbar .toast-host { bottom: calc(var(--sab) + 16px); }
 /* the bulk capsule's buttons are capsules too */
 .has-tabbar .tx-bulk .btn { border-radius: 999px; }
 .navbar .monthswitch { background: var(--glass-specular), var(--glass-tint); }
+/* blur budget (1.23): once the bar's edge blurs, the month pill in it is clear glass */
+html[data-scrolled] .navbar .monthswitch, .navbar[data-collapsed] .monthswitch {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 
 /* ---------- Floating things ---------- */
 /* toasts float 10 px over the capsule (and over the bulk capsule when that shows) */
@@ -121,6 +159,12 @@ html.is-chrome-min .has-tabbar .toast-host { bottom: calc(var(--sab) + 16px); }
 .has-tabbar:has(.tx-bulk) .toast-host { bottom: calc(var(--tabbar-h) + var(--tabbar-bottom) + 72px); }
 .has-tabbar:has(.sheet-layer:not(.is-closing)) .toast-host { bottom: calc(var(--sab) + 12px); }
 .toast { border-radius: 999px; box-shadow: var(--glass-rim), var(--glass-shadow-lift); }
+/* over the bulk capsule the toast is the fourth glass thing: solid instead (budget of 3) */
+.has-tabbar:has(.tx-bulk) .toast {
+  background: var(--glass-specular), var(--bg-elevated);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 .toast-action { background: color-mix(in srgb, var(--tint) 14%, transparent); }
 .menu:not(.is-popover) { border-radius: 22px; box-shadow: var(--glass-rim), var(--glass-shadow-lift); }
 
@@ -159,6 +203,17 @@ html.is-chrome-min .has-tabbar .toast-host { bottom: calc(var(--sab) + 16px); }
   max-height: none;
   border-radius: 32px 32px calc(32px * (1 - var(--sheet-p))) calc(32px * (1 - var(--sheet-p)));
 }
+.sheet-layer:not(.is-desk) .sheet.has-detents.has-morph {
+  background: var(--glass-specular), color-mix(in srgb, var(--sheet-bg) calc(78% + 22% * var(--sheet-p)), transparent);
+  -webkit-backdrop-filter: var(--glass-blur-thick);
+  backdrop-filter: var(--glass-blur-thick);
+}
+/* settled at the large detent: solid, no blur (Sheet.js sets .is-solid after the snap) */
+.sheet-layer:not(.is-desk) .sheet.has-detents.has-morph.is-solid {
+  background: var(--sheet-bg);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 .sheet.is-float .sheet-close { background: var(--glass-tint-clear); box-shadow: var(--glass-rim); }
 /* Mac and tablet: a centred glass card; tint at least .84, there are forms on it */
 .sheet-layer.is-desk .sheet {
@@ -172,16 +227,26 @@ html.is-chrome-min .has-tabbar .toast-host { bottom: calc(var(--sab) + 16px); }
 /* ---------- Blur budget (max 3 on screen) ---------- */
 /* Under an open sheet the bars lie under the scrim: no blur there, a solid backing instead, so
    the content under them does not show through crisp. */
-.shell:has(.sheet-layer:not(.is-closing)) .tabbar-inner,
-.shell:has(.sheet-layer:not(.is-closing)) .navbar .monthswitch {
+.shell:has(.sheet-layer) .tabbar-inner,
+.shell:has(.sheet-layer) .navbar .monthswitch {
   background: var(--bg-elevated);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-.shell:has(.sheet-layer:not(.is-closing)) .navbar::before {
+.shell:has(.sheet-layer) .navbar::before {
   background: var(--bg-grouped);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+}
+/* Transacties (1.23): once the search/filter bar sticks under the nav bar, the two are one
+   solid layer with one hairline (under the filter bar), not glass over a solid strip. */
+.tx-screen:has(.tx-bar.is-stuck) > .navbar::before {
+  background: var(--bg-grouped);
+  -webkit-mask-image: none;
+  mask-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  inset: 0;
 }
 /* The page leaving in a push/pop is frozen: its bar does not blur. */
 .page.is-frozen .navbar::before, .page.is-frozen .navbar .monthswitch {
@@ -201,6 +266,7 @@ html.is-chrome-min .has-tabbar .toast-host { bottom: calc(var(--sab) + 16px); }
   }
   .navbar::before { background: var(--bg-grouped); -webkit-mask-image: none; mask-image: none; box-shadow: 0 var(--hair) 0 var(--sep); inset: 0; }
   .sheet-layer.is-desk .sheet { background: var(--sheet-bg); }
+  .sheet-layer:not(.is-desk) .sheet.has-detents.has-morph { background: var(--sheet-bg); }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root {
@@ -216,4 +282,14 @@ html.is-chrome-min .has-tabbar .toast-host { bottom: calc(var(--sab) + 16px); }
     --glass-specular: linear-gradient(transparent, transparent);
     --glass-rim: inset 0 0 0 1px var(--sep-opaque);
   }
+}
+
+/* ---------- View Transitions (1.23) ----------
+   An element with a view-transition-name is a backdrop root: its backdrop-filter sees nothing
+   during the transition and the capsule would turn clear with the page sliding sharp under it.
+   For those 560 ms the tab bar and a toast are nearly solid instead. */
+html[data-vt] .tabbar-inner, html[data-vt] .toast {
+  background: var(--glass-specular), color-mix(in srgb, var(--bg-elevated) 94%, transparent);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }

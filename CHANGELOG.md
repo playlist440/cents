@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.23.0 — 2026-12-07
+
+Glas en beweging afgebouwd
+- De tabbalk heeft één glazen lens die naar het gekozen tabblad schuift en even meerekt. Hij blijft binnen de capsule, ook bij het eerste en laatste tabblad.
+- De knoppen bovenin staan op dezelfde afstand van de rand als de inhoud. In donker zijn ze helderder.
+- Bovenaan een scherm is de bovenbalk helemaal rustig: geen waas meer rond de knoppen. De groene veeg naast de klok (de verborgen link "Naar de inhoud") is weg.
+- De glazen rand van de bovenbalk dekt achter de knoppen en loopt pas daaronder uit.
+- Schermovergangen gebruiken op de iPhone standaard de nieuwe overgang van de browser (uit met `?vt=0`). De tabbalk en meldingen blijven daarbij rustig staan, de pagina eronder dimt, en na terugvegen in Safari speelt Cents de overgang niet nog een keer af.
+- Een sheet die je van half naar helemaal open sleept, wordt geleidelijk dekkend in plaats van in één keer.
+- Bij een andere maand schuiven de nieuwe cijfers in beeld, in één beweging.
+- De keuzebalk in Transacties, Vaste lasten en Inzichten schuift ook als het scherm wisselt.
+- Verwijderen en herstellen beweegt nu ook in Bakjes, Tags, Vaste lasten, regels, Importgeschiedenis en eerdere waarden.
+- Met "Minder beweging" vervaagt het nieuwe scherm over het oude, zonder lege flits.
+- Herstel na het verwijderen van een tag werkt zolang de melding staat.
+- Mac: knoppen onderin een sheet zijn capsules.
+
 ## 1.22.1 — 2026-12-07
 
 - Herstel na het verwijderen werkt de hele tijd dat de melding staat. Voorheen werd het verwijderen na 5,3 s al opgeslagen, terwijl de melding 6 s bleef staan; Herstel zei dan "Hersteld" terwijl het weg bleef. Komt Herstel toch te laat, dan zegt de melding "Al verwerkt".

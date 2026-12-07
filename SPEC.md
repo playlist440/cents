@@ -995,7 +995,9 @@ at once; it honours reduced transparency, reduced motion and increased contrast.
 the iPhone the tab bar sits right above Safari's own bar and slides away when Safari folds it.
 Motion (1.22): five spring tokens (`linear()` with fixed durations) drive every animation; only
 transform and opacity animate (the sheet's medium↔large morph is the one exception). View
-Transitions only behind `?vt=1`. Reduced motion leaves fades only. See DECISIONS 1.22.
+Transitions are the default for push/pop on the iPhone since 1.23 (off with `?vt=0`, remembered);
+the Mac and reduced motion keep the outlet's own transitions. Reduced motion leaves fades only.
+See DECISIONS 1.22 and 1.23.
 
 ## 13. Adjustable assumptions (added later; additive to §6, §9, §10)
 

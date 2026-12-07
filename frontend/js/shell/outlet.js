@@ -41,6 +41,8 @@ const ANIM = {
   cover: ['anim-cover-in is-top', '', 'in'],
   uncover: ['', 'anim-cover-out is-top', 'out'],
   tab: ['anim-fade-in', null, 'in'],
+  // reduced motion: the new page fades in over the old one, which stays until covered
+  fade: ['anim-xfade-in', '', 'in'],
 };
 
 export function Outlet() {
@@ -56,8 +58,9 @@ export function Outlet() {
 
   // React to route changes.
   useEffect(() => {
-    // View Transitions (1.22, iPhone, only with ?vt=1): the browser snapshots the old page,
-    // we commit without our own classes, and CSS animates the snapshots (base.css).
+    // View Transitions (1.22; default on the iPhone since 1.23, off with ?vt=0): the browser
+    // snapshots the old page, we commit without our own classes, and CSS animates the snapshots
+    // (base.css). Not on the Mac and not with reduced motion: the outlet does those.
     const dir = route.direction;
     if (vtWanted() && (dir === 'push' || dir === 'pop') && !isWide() && !reducedMotion()) {
       const root = document.documentElement;
@@ -82,15 +85,19 @@ export function Outlet() {
     const page = existing ? { ...existing, ...toPage(route) } : toPage(route);
     pages.push(page);
     if (key === s.active) return { ...s, pages: s.pages.map((p) => (p.path === key ? page : p)) };
-    let type = route.direction || 'none';
+    // `dir` is what happened (push, pop, …) and decides eviction and scroll restore; `type` is
+    // only how it looks. They differ under View Transitions, on the Mac and with reduced motion
+    // (1.23: a VT pop kept the popped page, and a later push restored its old scroll and state).
+    const dir = route.direction || 'none';
+    let type = dir;
     if (force === 'vt') type = 'none';
-    if (reducedMotion() && type !== 'none') type = 'tab';
+    if (reducedMotion() && type !== 'none') type = 'fade';
     // Mac: no sliding pages; pushed screens cross-fade like the sidebar destinations.
     if (isWide() && (type === 'push' || type === 'pop')) type = 'tab';
     if (type === 'tab' && !ANIM.tab) type = 'none';
     // Drop a page that was popped while we are leaving it.
-    const popped = type === 'pop' || type === 'uncover' || (type === 'none' && isPopLike(s.active, key));
-    pending.current = { type, from: s.active, to: key, existed: !!existing, popped };
+    const popped = dir === 'pop' || dir === 'uncover' || (dir === 'none' && isPopLike(s.active, key));
+    pending.current = { type, dir, from: s.active, to: key, existed: !!existing, popped };
     while (pages.length > MAX_PAGES) {
       const i = pages.findIndex((p) => p.path !== key && p.path !== s.active);
       if (i < 0) break;
@@ -107,7 +114,7 @@ export function Outlet() {
     const vt = vtDone.current;
     vtDone.current = null;
     const fromScroll = scrollMemory.get(t.from) || 0;
-    const restore = t.type !== 'push' && t.type !== 'cover' && t.existed;
+    const restore = t.dir !== 'push' && t.dir !== 'cover' && t.existed;
     const toScroll = restore ? scrollMemory.get(t.to) || 0 : 0;
     setScrollY(toScroll);
     const fromEl = els.get(t.from);
@@ -150,14 +157,15 @@ export function Outlet() {
   </div>`;
 }
 
-/** View Transitions only on request (?vt=1, remembered), and only where the browser has them. */
+/** View Transitions wherever the browser has them (1.23), unless turned off with ?vt=0
+ *  (remembered; ?vt=1 turns them back on). */
 function vtWanted() {
   if (typeof document.startViewTransition !== 'function') return false;
   try {
     const q = new URLSearchParams(location.search).get('vt');
-    if (q != null) localStorage.setItem('cents.vt', q === '1' ? '1' : '0');
-    return localStorage.getItem('cents.vt') === '1';
-  } catch { return false; }
+    if (q != null) localStorage.setItem('cents.vt', q === '0' ? '0' : '1');
+    return localStorage.getItem('cents.vt') !== '0';
+  } catch { return true; }
 }
 
 function toPage(route) {

@@ -38,7 +38,7 @@ import { BarChart } from '../charts/BarChart.js';
 import { openTransaction, openImport } from '../shell/actions.js';
 import { colorVar } from '../colors.js';
 import { commitLater, usePending } from './_kit.js';
-import { useDrawIn } from '../anim.js';
+import { useDrawIn, useListMotion } from '../anim.js';
 import { useLayout, useMedia } from '../hooks.js';
 import { Icon } from '../icons.js';
 import { openSubscription } from './_subs.js';
@@ -108,7 +108,7 @@ export function VasteLasten({ query = {} }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [sel, side]);
 
-  const seg = html`<${Segmented} value=${view === 'kalender' ? null : view} onChange=${setView} label="Weergave" options=${VIEWS} size=${desk ? 'small' : 'medium'} />`;
+  const seg = html`<${Segmented} value=${view === 'kalender' ? null : view} onChange=${setView} label="Weergave" memory="vl" options=${VIEWS} size=${desk ? 'small' : 'medium'} />`;
   const switcher = view === 'kalender' && cur && html`<${MonthSwitcher} value=${period} first=${boot.periods.first} last=${shiftPeriod(cur, 12)} onChange=${setPeriod} />`;
   const titleView = desk ? html`<div class="vl2-tbview">${seg}${switcher}</div>` : switcher || null;
   const calOn = view === 'kalender';
@@ -206,6 +206,8 @@ export const VL_COLS = [
 function VLTable({ items, selKey, onSelect }) {
   const t = useTable('vaste-lasten', VL_COLS, { key: 'month', dir: -1 });
   const ref = useRef(null);
+  const box = useRef(null);
+  useListMotion(box);          // rows make room on "geen vaste last" and undo (1.23)
   // live items first (stable sort keeps the chosen order within them)
   const sorted = (list) => t.rows(list).sort((a, b) => live(b) - live(a));
   const sections = SECTIONS.map((s) => ({ ...s, rows: sorted(items.filter((i) => sectionOf(i) === s.id)) })).filter((s) => s.rows.length);
@@ -220,7 +222,7 @@ function VLTable({ items, selKey, onSelect }) {
     onSelect(n);
     requestAnimationFrame(() => ref.current?.querySelector(`[data-key="${CSS.escape(n.key)}"]`)?.focus());
   };
-  return html`<div class="dk-card vl2-table">
+  return html`<div class="dk-card vl2-table" ref=${box}>
     <${TableTools} t=${t} placeholder="Filter vaste lasten" />
     <div class="dt vl2-dt" role="grid" aria-label="Vaste lasten" onKeyDown=${onKey} ref=${ref}>
       <div class="dt-head" role="row">
@@ -250,7 +252,7 @@ function TableRow({ it, selected, onSelect }) {
   const ended = !live(it);
   const inc = it.direction === 'in';
   const freq = it.frequency && it.frequency !== 'monthly' ? freqLabel(it.frequency) : '';
-  return html`<button role="row" data-key=${it.key} class=${'dt-row' + (selected ? ' is-selected' : '') + (ended ? ' is-ended' : '')}
+  return html`<button role="row" data-key=${it.key} data-flip=${'v' + it.key} class=${'dt-row' + (selected ? ' is-selected' : '') + (ended ? ' is-ended' : '')}
       aria-selected=${selected ? 'true' : 'false'} onClick=${() => onSelect(it)}>
     <span class="dt-cell vl2-name" role="gridcell">
       <span class="vl2-title">${it.name}</span>
@@ -269,7 +271,9 @@ function TableRow({ it, selected, onSelect }) {
 
 function Sections({ items, onPick }) {
   const t = useTable('vaste-lasten', VL_COLS, { key: 'month', dir: -1 });
-  return html`<${TableTools} t=${t} menu placeholder="Filter vaste lasten" />${SECTIONS.map((s) => {
+  const box = useRef(null);
+  useListMotion(box);          // a row that becomes "geen vaste last" folds away, undo brings it back (1.23)
+  return html`<${TableTools} t=${t} menu placeholder="Filter vaste lasten" /><div ref=${box}>${SECTIONS.map((s) => {
     const rows = t.rows(items.filter((i) => sectionOf(i) === s.id)).sort((a, b) => live(b) - live(a));
     if (!rows.length) return null;
     const act = rows.filter(live);
@@ -281,7 +285,7 @@ function Sections({ items, onPick }) {
       </h2>
       <ul class="inset">${rows.map((it) => html`<${ItemRow} key=${it.key} it=${it} onClick=${() => onPick(it)} />`)}</ul>
     </section>`;
-  })}`;
+  })}</div>`;
 }
 
 function badges(it) {
@@ -302,7 +306,7 @@ function ItemRow({ it, onClick }) {
   const cat = categoryById(it.category_id) || { emoji: '📦', color: 'gray' };
   const amount = Math.abs(it.per_month_cents ?? it.amount_cents);
   const freq = it.frequency && it.frequency !== 'monthly' ? freqLabel(it.frequency) : null;
-  return html`<li class="row-li"><button class=${'row is-two is-button has-lead vl-row' + (ended ? ' is-ended' : '')} onClick=${onClick}>
+  return html`<li class="row-li" data-flip=${'v' + it.key}><button class=${'row is-two is-button has-lead vl-row' + (ended ? ' is-ended' : '')} onClick=${onClick}>
     <span class="row-lead"><${EmojiTile} emoji=${cat.emoji} color=${cat.color} size=${32} /></span>
     <span class="row-main">
       <span class="vl-row-top">

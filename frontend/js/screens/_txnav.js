@@ -27,10 +27,10 @@ export function TxViews({ current }) {
   if (desk) return null;
   const go = (v) => {
     const to = TX_VIEWS.find(([id]) => id === v)?.[2];
-    if (to && v !== current) navigate(to, { replace: true, direction: 'none' });
+    if (to && v !== current) navigate(to, { replace: true, direction: 'tab' });   // a short fade, the thumb glides (1.23)
   };
   return html`<div class="txv">
-    <${Segmented} value=${current} onChange=${go} label="Weergave" options=${TX_VIEWS.map(([v, l]) => [v, l])} />
+    <${Segmented} value=${current} onChange=${go} label="Weergave" memory="tx" options=${TX_VIEWS.map(([v, l]) => [v, l])} />
     ${n > 0 && current === 'lijst' && html`<button type="button" class="txv-review card" onClick=${() => navigate('/transacties/beoordelen')}>
       <span class="txv-dot num" aria-hidden="true">${n}</span>
       <span class="txv-text">${n} te beoordelen</span>

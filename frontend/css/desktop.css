@@ -90,13 +90,15 @@
     padding: var(--sat) 0 0;
   }
   /* at rest see-through; once content runs under it, the scroll-edge glass of macOS 26 (1.21) */
-  .navbar.toolbar::before { opacity: 0; background: transparent; box-shadow: none; }
+  .navbar.toolbar::before { opacity: 0; background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .navbar.toolbar[data-collapsed]::before {
     opacity: 1;
     inset: 0 0 -10px 0;
-    background: linear-gradient(to bottom, var(--glass-tint-strong) 0%, var(--glass-tint) 70%, transparent 100%);
-    -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent);
-    mask-image: linear-gradient(to bottom, #000 70%, transparent);
+    background: linear-gradient(to bottom, var(--glass-tint-strong) 0, var(--glass-tint) calc(100% - 10px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 10px), transparent);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 10px), transparent);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
     box-shadow: none;
   }
   .menu:not(.is-popover) { border-radius: 12px; }
@@ -400,7 +402,7 @@
   .sheet-close { width: 24px; height: 24px; }
   /* Mac modality: the sheet's Annuleer / primary pair sits bottom-right */
   .sheet-foot { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px 16px; box-shadow: inset 0 var(--hair) 0 var(--sep); }
-  .sheet-foot .sheet-btn { height: 30px; padding: 0 16px; border-radius: 8px; background: var(--fill-3); color: var(--label); font-weight: 500; }
+  .sheet-foot .sheet-btn { height: 32px; padding: 0 18px; border-radius: 999px; background: var(--fill-3); color: var(--label); font-weight: 500; }
   .sheet-foot .sheet-btn.is-bold { background: var(--tint); color: var(--on-tint); font-weight: 600; }
   .sheet-foot .sheet-btn:disabled { opacity: .45; }
   .sheet.has-foot .sheet-header { min-height: 44px; }

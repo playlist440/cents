@@ -214,8 +214,8 @@
     --mat-bar: rgba(22, 22, 24, .78); --mat-sidebar: rgba(28, 28, 30, .80);
     --mat-pop: rgba(44, 44, 46, .82); --mat-toast: rgba(44, 44, 46, .86);
     --glass-tint: rgba(30, 30, 32, .58); --glass-tint-strong: rgba(36, 36, 38, .76);
-    --glass-tint-clear: rgba(255, 255, 255, .08); --glass-fill-active: rgba(255, 255, 255, .12);
-    --glass-rim: inset 0 1px 0 rgba(255, 255, 255, .16), inset 0 -1px 0 rgba(255, 255, 255, .04), inset 0 0 0 .5px rgba(255, 255, 255, .10);
+    --glass-tint-clear: rgba(255, 255, 255, .15); --glass-fill-active: rgba(255, 255, 255, .14);
+    --glass-rim: inset 0 1px 0 rgba(255, 255, 255, .22), inset 0 -1px 0 rgba(255, 255, 255, .05), inset 0 0 0 .5px rgba(255, 255, 255, .12);
     --glass-specular: linear-gradient(180deg, rgba(255, 255, 255, .10) 0%, rgba(255, 255, 255, 0) 40%);
     --glass-shadow: 0 8px 28px rgba(0, 0, 0, .45); --glass-shadow-soft: 0 4px 16px rgba(0, 0, 0, .35);
     --glass-shadow-lift: 0 18px 56px rgba(0, 0, 0, .6);
@@ -251,8 +251,8 @@
   --mat-bar: rgba(22, 22, 24, .78); --mat-sidebar: rgba(28, 28, 30, .80);
   --mat-pop: rgba(44, 44, 46, .82); --mat-toast: rgba(44, 44, 46, .86);
   --glass-tint: rgba(30, 30, 32, .58); --glass-tint-strong: rgba(36, 36, 38, .76);
-  --glass-tint-clear: rgba(255, 255, 255, .08); --glass-fill-active: rgba(255, 255, 255, .12);
-  --glass-rim: inset 0 1px 0 rgba(255, 255, 255, .16), inset 0 -1px 0 rgba(255, 255, 255, .04), inset 0 0 0 .5px rgba(255, 255, 255, .10);
+  --glass-tint-clear: rgba(255, 255, 255, .15); --glass-fill-active: rgba(255, 255, 255, .14);
+  --glass-rim: inset 0 1px 0 rgba(255, 255, 255, .22), inset 0 -1px 0 rgba(255, 255, 255, .05), inset 0 0 0 .5px rgba(255, 255, 255, .12);
   --glass-specular: linear-gradient(180deg, rgba(255, 255, 255, .10) 0%, rgba(255, 255, 255, 0) 40%);
   --glass-shadow: 0 8px 28px rgba(0, 0, 0, .45); --glass-shadow-soft: 0 4px 16px rgba(0, 0, 0, .35);
   --glass-shadow-lift: 0 18px 56px rgba(0, 0, 0, .6);

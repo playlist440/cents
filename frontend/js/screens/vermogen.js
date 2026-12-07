@@ -523,8 +523,8 @@ function InvestmentValues({ account }) {
       <${DateField} label="Datum" value=${date} onChange=${setDate} max=${todayISO()} />
       <li class="field-row vm-add-row"><${Button} variant="tinted" size="medium" block onClick=${add} disabled=${!(cents > 0)} loading=${busy}>Bewaar waarde</${Button}></li>
     </${List}>
-    ${values.length > 0 && html`<${List} header="Eerdere waarden">
-      ${values.map((v) => html`<${ListRow} key=${v.id} title=${longDate(v.date)} value=${html`<span class="num">${money(v.value_cents)}</span>`}
+    ${values.length > 0 && html`<${List} header="Eerdere waarden" motion>
+      ${values.map((v) => html`<${ListRow} key=${v.id} flip=${'w' + v.id} title=${longDate(v.date)} value=${html`<span class="num">${money(v.value_cents)}</span>`}
         onClick=${(e) => remove(e, v)} label=${`${longDate(v.date)}, ${money(v.value_cents)}. Opties`} />`)}
     </${List}>`}`;
 }

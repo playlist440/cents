@@ -58,7 +58,7 @@ export function Jaaroverzicht({ query = {} }) {
   const setMode = (m) => replaceQuery({ mode: m === '12' ? '12' : undefined });
   const setPeriod = (p) => replaceQuery({ period: p === periods.current ? undefined : p });
   const bar = html`<div class="iz-bar">
-    <${Segmented} value=${mode} onChange=${setMode} label="Periode" options=${MODES} size="small" />
+    <${Segmented} value=${mode} onChange=${setMode} label="Periode" memory="iz" options=${MODES} size="small" />
     ${mode === 'maand' && periods.first && html`<${MonthSwitcher} value=${period} first=${periods.first} last=${periods.last} onChange=${setPeriod} />`}
     ${mode === '12' && html`<span class="iz-range">Laatste 12 maanden</span>`}
   </div>`;

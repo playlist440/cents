@@ -695,7 +695,6 @@ button.emoji-current { padding: 0; border: 0; background: none; cursor: pointer;
   background: var(--sheet-bg);
   box-shadow: var(--sheet-shadow);
   transform: translate3d(0, 110%, 0);
-  will-change: transform;
   outline: none;
   overflow: hidden;
 }

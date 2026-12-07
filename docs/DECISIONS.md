@@ -1011,3 +1011,28 @@ Bouwplan: designer (glas en beweging), deel animatie.
 - **Indrukken** schaalt naar .97 zonder dimmen; loslaten met de vlotte veer.
 - **Grote titel:** scroll-gestuurd (`animation-timeline: scroll()`) waar dat kan, anders de bestaande IntersectionObserver.
 - **Verminderde beweging:** alle veren lineair en kort, sheets, meldingen, menu's en overgangen alleen vervagen, indrukken zonder schaal.
+
+## Glas en beweging afgebouwd (1.23.0, 2026-12-07)
+
+Toets: designer op 1.21.0–1.22.1 plus een screenshot van de gebruiker (iPhone als app, donker).
+- **Skip-link** verborgen op `translateY(calc(-100% - var(--sat) - 24px))` met opacity 0. Met een hoge statusbalk (`--sat` 59) stak hij bij -200 % naast de klok uit: de groene veeg linksboven.
+- **Navbar-capsules op 16 pt** (marge 0 in plaats van -8 px): met een zichtbare glazen cirkel stond de (i) op 8 pt van de rand. Gelijk met de inhoud, zoals iOS 26.
+- **Blur van de bovenbalk pas na scrollen** (`html[data-scrolled]`, `shell/chrome.js`). Een laag met backdrop-filter en opacity 0 waast in WebKit toch, en telt mee in het budget. In donker is het heldere glas sterker (vulling .15, rand .22): de (i) oogde dof.
+- **Eén tablens** (`.tab-lens`) die met de vlotte veer schuift en rekt, 6 px binnen de capsule en 3 px ingezet per kolom (een losse achtergrond per tab raakte bij de eindtabs de rand). Inactieve labels in donker 78 % (contrast op glas).
+- **Randen van de bovenbalk in px** (vol materiaal tot 16 px onder de balk, op de Mac 10 px). Met procenten begon de fade bij een hoge statusbalk achter de knoppen. De rand gebruikt nu hetzelfde glasrecept (`--glass-blur`) als de rest.
+- **View Transitions standaard op de iPhone** (`?vt=0` zet ze uit, onthouden), onder deze voorwaarden:
+  - tabbalk en melding hebben een eigen `view-transition-name` en zijn tijdens de overgang bijna dekkend (een element met een naam is een backdrop root; zijn blur ziet dan niets);
+  - de outlet scheidt richting (`dir`: wegdoen en scroll herstellen) en uiterlijk (`type`); een VT-pop hield de verlaten pagina vast en een latere push kreeg zijn oude scroll terug;
+  - in een Safari-tab animeert Cents niet nog eens na Safari's eigen terugveeg (`hasUAVisualTransition`; waar de browser het niet zegt: een terug die niet uit `back()` komt in een Safari-tab op de iPhone);
+  - de onderliggende pagina dimt (`brightness(.9)`) zoals in de eigen overgang;
+  - Mac en verminderde beweging houden de eigen overgang.
+- **Verminderde beweging:** een echte overvloeier (`fade`): de nieuwe pagina vervaagt over de oude, die blijft staan tot hij bedekt is. Eerder was de oude in één frame weg en flitste de achtergrond.
+- **Sheet-materiaal loopt mee met `--sheet-p`:** de dekking groeit van .78 naar 1; pas als hij stilstaat op large gaat de blur uit (`.is-solid`). `will-change` alleen tijdens beweging.
+- **Blurbudget:** de maandpil is helder glas zodra de bovenbalk blurt; een melding boven de selectiebalk is effen. Op Transacties zijn bovenbalk en vastgezette zoekbalk samen één effen laag met één haarlijn. Balken blijven effen tot een sheet helemaal weg is (geen tintwissel onder de sluitende scrim). Gemeten in de demo: hooguit 2 lagen in de gewone standen.
+- **Kleine titel** zonder terug-knop vloeit mee met scrollen (geen `max-width`-poort); met terug-knop later bereik (40–64 px).
+- **Maandwissel:** één beweging, op de nieuwe cijfers (de MutationObserver wacht tot er geen `.is-stale` meer is); dimmen pas na 250 ms.
+- **Keuzebalk op schermen die opnieuw opbouwen** (Transacties-segmenten, Vaste lasten, Inzichten): `memory` onthoudt de vorige stand, de duim schuift van daar. De Transacties-segmenten wisselen met een korte fade.
+- **Lijstbeweging overal waar je verwijdert of herstelt:** `<List motion>` met `flip` op de rij (Bakjes, Tags, Vaste lasten in alle drie de weergaven, Eigen regels, Geleerde regels, Importgeschiedenis, eerdere waarden, potje-geschiedenis) en in de Mac-lijst van Instellingen/Tags (`SettingsSplit`).
+- **Tags verwijderen:** het verwijderen wacht 6,5 s (de melding staat 6 s) en een te late Herstel zegt "Al verwerkt", zoals 1.22.1 voor de rest.
+- **Mac:** sheetknoppen zijn capsules van 32 pt; de werkbalk blurt niet in rust.
+

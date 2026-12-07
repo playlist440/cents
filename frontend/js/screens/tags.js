@@ -2,6 +2,7 @@
 // Also exports the tag edit sheet and delete-with-undo used by the tag detail (tag.js).
 
 import { html, useEffect, useState } from '../vendor/preact-htm.js';
+import { listAction } from '../anim.js';
 import { api } from '../api.js';
 import { useQuery, useStore, invalidate } from '../store.js';
 import { navigate } from '../router.js';
@@ -57,12 +58,17 @@ export function deleteTagWithUndo(tag) {
     notify();
     invalidate();
   };
-  pending.set(tag.id, setTimeout(commit, 5400));
+  // outlasts the 6 s undo toast (1.23: at 5.4 s an undo near the end said "Hersteld" in vain)
+  listAction();
+  pending.set(tag.id, setTimeout(commit, 6500));
   notify();
   toast({
     emoji: tag.emoji || '🏷️',
     text: `${tag.name} verwijderd`,
-    action: { label: 'Herstel', onClick: () => { clearTimeout(pending.get(tag.id)); pending.delete(tag.id); notify(); } },
+    action: { label: 'Herstel', onClick: () => {
+      if (!pending.has(tag.id)) return false;      // already deleted: the toast says so
+      clearTimeout(pending.get(tag.id)); pending.delete(tag.id); listAction(); notify(); return true;
+    } },
   });
 }
 // Leaving the page: commit what is pending (best effort).
@@ -97,7 +103,7 @@ export function Tags() {
     if (desk && page.active && active.length) navigate(`/tags/${active[0].id}`, { replace: true, direction: 'none' });
   }, [desk, page.active, active.length]);
 
-  const row = (t) => html`<${ListRow} key=${t.id} emoji=${t.emoji || '🏷️'} color=${t.color} title=${t.name}
+  const row = (t) => html`<${ListRow} key=${t.id} flip=${'t' + t.id} emoji=${t.emoji || '🏷️'} color=${t.color} title=${t.name}
     subtitle=${t.count ? `${plural(t.count, 'betaling', 'betalingen')}${t.last_date ? ' · ' + shortDate(t.last_date) : ''}` : 'Nog niets'}
     value=${t.out_cents ? html`<span class="num tg-total">${money(t.out_cents)}</span>` : null}
     chevron onClick=${() => navigate(`/tags/${t.id}`)} />`;
@@ -108,8 +114,8 @@ export function Tags() {
       : !tags.length
         ? html`<${EmptyState} emoji="🏷️" title="Nog geen tags" action=${{ label: 'Nieuwe tag', onClick: add }} />`
         : html`
-          <${List}>${active.map(row)}</${List}>
-          ${archived.length > 0 && html`<${List} header="Gearchiveerd">${archived.map(row)}</${List}>`}`}
+          <${List} motion>${active.map(row)}</${List}>
+          ${archived.length > 0 && html`<${List} header="Gearchiveerd" motion>${archived.map(row)}</${List}>`}`}
   </${Screen}>`;
 }
 

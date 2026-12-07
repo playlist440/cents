@@ -7,6 +7,7 @@
 //   wrongly: a one-off payment in a fixed bakje, a steady payment in a daily bakje.
 
 import { html } from '../vendor/preact-htm.js';
+import { listAction } from '../anim.js';
 import { api } from '../api.js';
 import { useQuery, categoryById, invalidate } from '../store.js';
 import { navigate } from '../router.js';
@@ -45,7 +46,7 @@ function AboRow({ it, onPick }) {
     long ? `≈ ${euros(Math.abs(it.per_month_cents))}/mnd` : '',
   ].filter(Boolean);
   const value = perValue(it);
-  return html`<${ListRow} emoji=${c.emoji} color=${c.color} chevron onClick=${() => onPick(it)}
+  return html`<${ListRow} flip=${'a' + it.key} emoji=${c.emoji} color=${c.color} chevron onClick=${() => onPick(it)}
     title=${html`<span class="abo-name">${it.name}</span>${PAID[it.paid] ? html` <span class="mini-chip tone-info">${PAID[it.paid]}</span>` : ''}${ended ? html` <span class="mini-chip tone-info">Gestopt?</span>` : ''}${it.status === 'new' ? html` <span class="mini-chip tone-good">Nieuw</span>` : ''} <${ChangeChip} step=${recentChange(it.price_history)} />`}
     subtitle=${bits.join(' · ')} value=${value} />`;
 }
@@ -62,9 +63,9 @@ export function AboView({ onPick }) {
       <div class="vl-hero-sub num">${[plural(data.count, 'abonnement', 'abonnementen'), `${euros(data.per_year_cents - priv * 12)} per jaar`, priv > 0 ? `+ ${euros(priv)} privé` : ''].filter(Boolean).join(' · ')}</div>
     </section>
     ${data.items.length
-      ? html`<${List}>${data.items.map((it) => html`<${AboRow} key=${it.key} it=${it} onPick=${onPick} />`)}</${List}>`
+      ? html`<${List} motion>${data.items.map((it) => html`<${AboRow} key=${it.key} it=${it} onPick=${onPick} />`)}</${List}>`
       : html`<${EmptyState} emoji="🔁" title="Nog geen abonnementen" />`}
-    ${data.stopped.length > 0 && html`<${List} header="Gestopt?">
+    ${data.stopped.length > 0 && html`<${List} header="Gestopt?" motion>
       ${data.stopped.map((it) => html`<${AboRow} key=${it.key} it=${it} onPick=${onPick} />`)}
     </${List}>`}
     <${List}><${ListRow} icon="plus" title="Vaste last toevoegen" tint onClick=${() => openSubscription()} /></${List}>
@@ -79,7 +80,7 @@ export function AboView({ onPick }) {
 function CheckRow({ e, onPick, reload }) {
   const setAbsent = async (absent, again = true) => {
     try {
-      await api.checklistAbsent(e.key, absent); invalidate(); reload();
+      await api.checklistAbsent(e.key, absent); listAction(); invalidate(); reload();
       if (again) toast({ text: absent ? `${e.name}: hebben we niet` : `${e.name}: weer op de lijst`, icon: 'check', action: { label: 'Herstel', onClick: () => setAbsent(!absent, false) } });
     } catch (err) { toast({ text: err.message, icon: 'warning' }); }
   };
@@ -98,7 +99,7 @@ function CheckRow({ e, onPick, reload }) {
     : e.status === 'absent' ? html`<span class="chk-label">Hebben we niet</span>`
     : html`<span class=${'chk-label' + (e.basic ? ' is-warn' : '')}>Niet gevonden</span>`;
   const sub = e.item ? e.item.name : e.payment ? `${e.payment.name} · ${money(Math.abs(e.payment.amount_cents))}` : null;
-  return html`<${ListRow} class=${'chk-row is-' + e.status} chevron onClick=${open} title=${e.name} subtitle=${sub} value=${value} />`;
+  return html`<${ListRow} flip=${'k' + e.key} class=${'chk-row is-' + e.status} chevron onClick=${open} title=${e.name} subtitle=${sub} value=${value} />`;
 }
 
 export function ChecklistView({ onPick }) {
@@ -125,7 +126,7 @@ export function ChecklistView({ onPick }) {
           value=${perValue(x)} chevron onClick=${() => onPick(x)} />`;
       })}
     </${List}>`}
-    ${data.sections.map((s) => html`<${List} key=${s.name} header=${s.name}>
+    ${data.sections.map((s) => html`<${List} key=${s.name} header=${s.name} motion>
       ${s.items.map((e) => html`<${CheckRow} key=${e.key} e=${e} onPick=${onPick} reload=${reload} />`)}
     </${List}>`)}
   </div>`;

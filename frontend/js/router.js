@@ -21,6 +21,7 @@ const sheetListeners = new Set();
 let sheetSeq = 0;
 let pending = null;       // navigation waiting for sheet entries to be popped
 let silentPop = false;    // interactive edge swipe already animated the pop
+let ownPop = false;       // the popstate comes from our own back() (not the browser's)
 let awaitingPops = 0;     // history.back() calls made by closeSheet that popstate has not reported yet
 export const scrollMemory = new Map(); // page key -> scrollY
 
@@ -116,9 +117,17 @@ function onPop(e) {
     history.back();
     return;
   }
+  const mine = ownPop;
+  ownPop = false;
   if (st.path !== cur.full || st.idx !== cur.idx) {
     if (st.path !== cur.full) {
-      const dir = silentPop ? 'none' : st.idx < cur.idx ? 'pop' : 'push';
+      // The browser animated it already (Safari's own back swipe in a tab): no second animation.
+      // Where the browser does not say so, a back in a Safari tab on the iPhone that did not
+      // come from our own back() is taken as Safari's (1.23: it animated twice).
+      const uaAnimated = 'hasUAVisualTransition' in e ? e.hasUAVisualTransition
+        : (!mine && st.idx < cur.idx && document.documentElement.dataset.ios === 'true'
+           && document.documentElement.dataset.standalone === 'false');
+      const dir = silentPop || uaAnimated ? 'none' : st.idx < cur.idx ? 'pop' : 'push';
       silentPop = false;
       setCurrent(st.path, st.idx, inferDirection(resolve(st.path), dir));
     } else {
@@ -214,6 +223,7 @@ export function back(parent, { silent = false } = {}) {
   const prevPath = prev ? parse(prev).path : null;
   if (cur.idx > 0 && prev && (!parent || prevPath === parse(parent).path)) {
     silentPop = silent;
+    ownPop = true;
     history.back();
     return;
   }

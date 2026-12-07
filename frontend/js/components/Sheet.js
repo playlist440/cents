@@ -97,8 +97,19 @@ export function Sheet({ title, leading, trailing, detents = 'fit', children, cla
     // edge-to-edge one: inset, corners and height follow --sheet-p (0 = medium, 1 = large)
     if (!desktop && detentList.includes('large') && detentList.includes('medium')) {
       const m = geo.current.medium ?? (geo.current.medium = offsetFor('medium'));
-      el.style.setProperty('--sheet-p', String(m > 0 ? Math.min(1, Math.max(0, 1 - offset / m)) : 1));
+      const p = m > 0 ? Math.min(1, Math.max(0, 1 - offset / m)) : 1;
+      el.style.setProperty('--sheet-p', String(p));
+      // the material follows the shape (1.23): glass that fills up with --sheet-p, and only once
+      // it has settled at the large detent solid without blur (glass.css .is-solid)
+      clearTimeout(geo.current.solidT);
+      if (p < 1) el.classList.remove('is-solid');
+      else if (!animate) el.classList.add('is-solid');
+      else geo.current.solidT = setTimeout(() => { if (geo.current.offset === offset) el.classList.add('is-solid'); }, ms);
     }
+    // a compositor layer only while it moves
+    el.style.willChange = 'transform';
+    clearTimeout(geo.current.wcT);
+    geo.current.wcT = setTimeout(() => { el.style.willChange = ''; }, (animate ? ms : 0) + 400);
     if (scrim.current) {
       const H = geo.current.H || 1;
       const base = offsetFor(detent);

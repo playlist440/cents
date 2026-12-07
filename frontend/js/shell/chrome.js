@@ -13,6 +13,7 @@ const TOP = 40;    // near the top the bar always shows
 
 export function installChrome() {
   const root = document.documentElement;
+  trackScrolled(root);
   if (root.dataset.standalone !== 'false' || root.dataset.ios !== 'true') return;
   let last = window.scrollY;
   let ticking = false;
@@ -35,4 +36,18 @@ export function installChrome() {
 /** A new screen starts with the bar in view (TabBar calls this on every route). */
 export function showChrome() {
   document.documentElement.classList.remove('is-chrome-min');
+}
+
+/** html[data-scrolled] while the page is scrolled away from its top (1.23): the bar's edge only
+ *  blurs then. At rest it stays a plain, clear area (glass.css; a live backdrop-filter at
+ *  opacity 0 still hazes in WebKit, and counts against the blur budget). */
+function trackScrolled(root) {
+  let raf = 0;
+  const set = () => {
+    raf = 0;
+    const on = window.scrollY > 0;
+    if (on !== root.hasAttribute('data-scrolled')) root.toggleAttribute('data-scrolled', on);
+  };
+  window.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(set); }, { passive: true });
+  set();
 }

@@ -6,6 +6,7 @@
 // betaling) or openOwnRule({ rule }) to change an existing rule.
 
 import { html, useEffect, useState } from '../vendor/preact-htm.js';
+import { listAction } from '../anim.js';
 import { api } from '../api.js';
 import { invalidate, categoryById, tagById } from '../store.js';
 import { money, euros, plural, shortDate } from '../format.js';
@@ -187,6 +188,7 @@ function Preview({ prev, effect, all, setAll, retro }) {
 export async function forgetOwnRule(r) {
   try {
     await api.deleteOwnRule(r.id);
+    listAction();
     invalidate();
     toast({
       text: 'Regel verwijderd', icon: 'trash',
@@ -194,6 +196,7 @@ export async function forgetOwnRule(r) {
         try {
           await api.createOwnRule({ match_kind: r.match_kind, pattern: r.pattern, category_id: r.category_id, below_cents: r.below_cents,
             below_category_id: r.below_category_id, tag_id: r.tag_id, retro: !r.since_date });
+          listAction();
           invalidate();
         } catch (err) { fail(err); }
       } },

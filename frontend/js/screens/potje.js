@@ -148,8 +148,8 @@ function History({ g, desk = false }) {
     { label: 'Verwijder', icon: 'trash', destructive: true, onSelect: () => removeEntry(g, entry) },
   ]);
   return html`<${Section} title="Geschiedenis">
-    <${List}>
-      ${shown.map((e) => html`<${ListRow} key=${e.id}
+    <${List} motion>
+      ${shown.map((e) => html`<${ListRow} key=${e.id} flip=${'e' + e.id}
         leading=${html`<span class=${'pjd-kind kind-' + e.kind} aria-hidden="true"><${Icon} name=${e.kind === 'auto' ? 'arrow' : e.kind === 'adjust' ? 'pencil' : 'plus'} size=${16} stroke=${2.2} /></span>`}
         title=${e.note || KIND[e.kind] || 'Boeking'} subtitle=${shortDate(e.date)}
         value=${html`<span class=${'num pjd-entry' + (e.amount_cents > 0 ? ' is-income' : '')}>${money(e.amount_cents, { signed: true, negative: true })}</span>`}

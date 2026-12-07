@@ -38,8 +38,8 @@ export function Bakjes() {
   const body = GROUPS.map((g) => {
       const list = visible.filter((c) => c.grp === g.grp).sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.id - b.id);
       if (!list.length) return null;
-      return html`<${List} key=${g.grp} header=${g.title}>
-        ${list.map((c) => html`<${ListRow} key=${c.id}
+      return html`<${List} key=${g.grp} header=${g.title} motion>
+        ${list.map((c) => html`<${ListRow} key=${c.id} flip=${'c' + c.id}
           leading=${html`<span class=${c.hidden ? 'bk-dim' : ''}><${EmojiTile} emoji=${c.emoji} color=${c.color} size=${32} /></span>`}
           title=${html`<span class=${c.hidden ? 'bk-dim' : ''}>${c.name}</span>`}
           value=${c.hidden ? 'Verborgen' : !c.builtin ? 'Eigen' : null}

@@ -4,7 +4,7 @@
 //   html`<${TabBar} />`
 
 import { html, useEffect, useLayoutEffect, useRef } from '../vendor/preact-htm.js';
-import { canAnimate, spring } from '../anim.js';
+import { canAnimate, spring, stretch } from '../anim.js';
 import { Icon } from '../icons.js';
 import { useRoute } from '../router.js';
 import { tabs } from '../routes.js';
@@ -15,6 +15,7 @@ import { showChrome } from '../shell/chrome.js';
 export function TabBar() {
   const route = useRoute();
   const active = activeTab(route);
+  const activeIdx = tabs.findIndex((t) => t.id === active);
   // the one tab badge: open questions in Beoordelen (DECISIONS 1.16, an exception to "no badges")
   const review = useStore((s) => s.boot?.review_count || 0);
   useEffect(showChrome, [route]);   // a new screen starts with the bar in view
@@ -24,6 +25,8 @@ export function TabBar() {
   useLayoutEffect(() => {
     if (prev.current === active) return;
     prev.current = active;
+    // the lens glides there by CSS (transform) and stretches like liquid on its way (1.23)
+    stretch(bar.current?.querySelector('.tab-lens'), 1);
     const icon = bar.current?.querySelector('.tab.is-active .tab-icon');
     if (!icon || !canAnimate() || typeof icon.animate !== 'function') return;
     const s = spring('bouncy-ios');
@@ -31,6 +34,7 @@ export function TabBar() {
   }, [active]);
   return html`<nav class="tabbar" aria-label="Hoofdmenu" ref=${bar}>
     <div class="tabbar-inner">
+      ${activeIdx >= 0 && html`<span class="tab-lens" aria-hidden="true" style=${{ '--tab-i': activeIdx, '--tab-n': tabs.length }}></span>`}
       ${tabs.map((t) => {
         const on = t.id === active;
         const n = t.badge === 'review' ? review : 0;

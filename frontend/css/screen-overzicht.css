@@ -1,6 +1,7 @@
 /* Overzicht and bakje detail */
 .ov-body { transition: opacity 200ms linear; }
-.ov-body.is-stale { opacity: .55; }
+/* a quick month change shows no dim at all, only the one movement (MonthSwitcher, 1.23) */
+.ov-body.is-stale { opacity: .55; transition-delay: 250ms; }
 .ov-empty { display: grid; place-items: center; min-height: calc(100dvh - 260px); padding: 8px 0 24px; }
 .ov-empty .dropzone { max-width: 520px; }
 

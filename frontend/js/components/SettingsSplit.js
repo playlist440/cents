@@ -7,7 +7,8 @@
 //     { id: 'tag-3', label: 'Vakantie', emoji: '🏖️', color: 'cyan', value: '€ 1.240', onClick },
 //   ]}>…section…</${SettingsSplit}>`
 
-import { html } from '../vendor/preact-htm.js';
+import { html, useRef } from '../vendor/preact-htm.js';
+import { useListMotion } from '../anim.js';
 import { Icon } from '../icons.js';
 import { EmojiTile } from './EmojiTile.js';
 import { colorVar } from '../colors.js';
@@ -23,12 +24,14 @@ export function SettingsSplit({ items, active, label, header, footer, children }
     n?.focus();
     n?.click();
   };
+  const nav = useRef(null);
+  useListMotion(nav);          // a deleted bakje, tag or rule folds away, undo brings it back (1.23)
   return html`<div class="ss">
-    <nav class="ss-nav" aria-label=${label} onKeyDown=${onKey}>
+    <nav class="ss-nav" aria-label=${label} onKeyDown=${onKey} ref=${nav}>
       ${header}
       <ul class="ss-list">${items.map((it) => it === '-'
         ? html`<li class="ss-sep" role="separator"></li>`
-        : html`<li key=${it.id}><button class=${'ss-item' + (it.id === active ? ' is-active' : '') + (it.dim ? ' is-dim' : '')}
+        : html`<li key=${it.id} data-flip=${'ss-' + it.id}><button class=${'ss-item' + (it.id === active ? ' is-active' : '') + (it.dim ? ' is-dim' : '')}
             aria-current=${it.id === active ? 'page' : null} onClick=${it.onClick}>
           ${it.emoji != null
             ? html`<${EmojiTile} emoji=${it.emoji} color=${it.color} size=${22} />`

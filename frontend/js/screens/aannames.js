@@ -7,6 +7,7 @@
 // iPhone: a pushed screen; Mac: a section of the Instellingen split.
 
 import { html, useState } from '../vendor/preact-htm.js';
+import { listAction } from '../anim.js';
 import { api } from '../api.js';
 import { useQuery, useStore, invalidate, categoryById, tagById } from '../store.js';
 import { navigate } from '../router.js';
@@ -108,8 +109,9 @@ function Content({ a, settings }) {
   const unignore = async (it) => {
     try {
       await api.unignoreRecurring(it.key);
+      listAction();
       invalidate();
-      toast({ text: `${it.name} is weer een vaste last`, icon: 'check', action: { label: 'Herstel', onClick: async () => { try { await api.ignoreRecurring(it.key); invalidate(); } catch (err) { fail(err); } } } });
+      toast({ text: `${it.name} is weer een vaste last`, icon: 'check', action: { label: 'Herstel', onClick: async () => { try { await api.ignoreRecurring(it.key); listAction(); invalidate(); } catch (err) { fail(err); } } } });
     } catch (err) { fail(err); }
   };
 
@@ -158,9 +160,9 @@ function Content({ a, settings }) {
         </span></li>
     </${List}>
 
-    <${List} header="Vaste lasten">
+    <${List} header="Vaste lasten" motion>
       <${ListRow} icon="vaste-lasten" iconColor="indigo" title="Herkend" value=${String(a.recurring_count ?? 0)} chevron onClick=${() => navigate('/transacties/vaste-lasten')} />
-      ${(a.recurring_ignored || []).map((it) => html`<${ListRow} key=${it.key} class="sa-indent" title=${it.name} subtitle="Geen vaste last"
+      ${(a.recurring_ignored || []).map((it) => html`<${ListRow} key=${it.key} flip=${'ri' + it.key} class="sa-indent" title=${it.name} subtitle="Geen vaste last"
         accessory=${html`<${Button} size="small" variant="gray" onClick=${() => unignore(it)}>Zet terug</${Button}>`} />`)}
     </${List}>
 
@@ -224,14 +226,14 @@ function OwnRulesPart() {
   const rules = q.data || [];
   return html`<div class="sa-part-head"><h2 class="sa-part">Eigen regels</h2>
       ${rules.length > 0 && html`<button class="navbtn sa-add" aria-label="Nieuwe regel" data-tip="Nieuwe regel" onClick=${() => openOwnRule()}><${Icon} name="plus" size=${18} stroke=${2.4} /></button>`}</div>
-    <${List}>
+    <${List} motion>
       ${rules.map((r) => {
         const cat = categoryById(r.category_id);
         const bcat = r.below_cents != null ? categoryById(r.below_category_id) : null;
         const tag = r.tag_id != null ? tagById(r.tag_id) : null;
         const sub = [cat?.name, bcat && `onder ${euros(r.below_cents)}: ${bcat.name}`, tag && `${tag.emoji ? tag.emoji + ' ' : ''}${tag.name}`,
           r.since_date ? `vanaf ${shortDate(r.since_date)}` : null, r.count ? plural(r.count, 'betaling', 'betalingen') : null].filter(Boolean).join(' · ');
-        return html`<${ListRow} key=${r.id} leading=${html`<${EmojiTile} emoji=${cat?.emoji} color=${cat?.color} size=${32} />`}
+        return html`<${ListRow} key=${r.id} flip=${'o' + r.id} leading=${html`<${EmojiTile} emoji=${cat?.emoji} color=${cat?.color} size=${32} />`}
           title=${ruleCondition(r)} subtitle=${sub} chevron onClick=${() => openOwnRule({ rule: r })} />`;
       })}
       ${q.data && !rules.length && html`<${ListRow} icon="plus" title="Nieuwe regel" tint onClick=${() => openOwnRule()} />`}

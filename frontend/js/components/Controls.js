@@ -31,7 +31,11 @@ export function Chip({ selected = false, onClick, color, emoji, children, tone, 
     : html`<span class=${c} style=${style} ...${rest}>${inner}</span>`;
 }
 
-export function Segmented({ value, onChange, options: raw, label, size = 'medium' }) {
+// Segmented controls that live on screens rebuilt at every switch (Transacties, Vaste lasten)
+// remember their last index by `memory` key, so a fresh mount still glides from there (1.23).
+const lastIndex = new Map();
+
+export function Segmented({ value, onChange, options: raw, label, size = 'medium', memory }) {
   // [value, label] pairs; {value, label} objects are accepted too (a wrong shape must never
   // take the whole sheet down)
   const options = raw.map((o) => (Array.isArray(o) ? o : [o.value, o.label]));
@@ -42,6 +46,20 @@ export function Segmented({ value, onChange, options: raw, label, size = 'medium
   const idx = Math.max(0, found);          // nothing chosen yet (value matches none): no thumb
   // the thumb glides with a spring (CSS) and stretches like a liquid lens on its way (1.22)
   const prevIdx = useRef(idx);
+  // remounted on a new value (memory): paint the old spot first, glide to the new one next frame
+  const [from, setFrom] = useState(() => {
+    const was = memory != null ? lastIndex.get(memory) : undefined;
+    return was != null && was !== idx && was < options.length && found >= 0 ? was : null;
+  });
+  useLayoutEffect(() => { if (memory != null && found >= 0) lastIndex.set(memory, idx); }, [idx]);
+  useLayoutEffect(() => {
+    if (from == null) return undefined;
+    const raf = requestAnimationFrame(() => {
+      setFrom(null);
+      stretch(ref.current?.firstElementChild, 1);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, []);
   useLayoutEffect(() => {
     if (prevIdx.current !== idx && found >= 0) stretch(ref.current?.firstElementChild, 1);
     prevIdx.current = idx;
@@ -53,7 +71,7 @@ export function Segmented({ value, onChange, options: raw, label, size = 'medium
     ref.current.children[n + 1]?.focus();
   };
   return html`<div class=${'segmented seg-' + size + (found < 0 ? ' is-empty' : '')} role="tablist" aria-label=${label} ref=${ref} onKeyDown=${onKey}
-      style=${{ '--seg-n': options.length, '--seg-i': idx }}>
+      style=${{ '--seg-n': options.length, '--seg-i': from ?? idx }}>
     <span class="seg-thumb" aria-hidden="true"></span>
     ${options.map(([v, text], i) => html`<button role="tab" aria-selected=${i === found ? 'true' : 'false'} tabindex=${i === idx ? 0 : -1}
       class=${'seg-item' + (i === found ? ' is-active' : '')} onClick=${() => onChange(v)}>${text}</button>`)}
