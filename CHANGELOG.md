@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.24.0 — 2026-12-07
+
+Spaarrekening alleen via rekeningnummer
+- Een overboeking hoort alleen nog bij een spaarrekening als het rekeningnummer klopt. Trefwoorden gelden niet meer voor spaarrekeningen, ook niet voor een kinderrekening; die pakt dus geen overboekingen meer af. Creditcard, betaal- en beleggingsrekening houden hun trefwoorden.
+- Zonder rekeningnummer koppelt Cents niets aan een spaarrekening; het rekeningblad zegt dat.
+- Overboekingen die hun koppeling kwijtraakten, en Sparen-rijen zonder koppeling, staan samen op één kaart in Beoordelen, met Bekijk.
+
+Erbij in Potjes
+- Erbij is hoeveel het saldo van je spaarrekening veranderde: de gekoppelde overboekingen, met rente. Geen schatting meer via bakje Sparen.
+- Per maand over de laatste drie afgesloten maanden, volgens je eerste dag van de maand. De kaart toont de periode, elke maand, de rente en "Bekijk overboekingen".
+- Met geïmporteerde saldi van de spaarrekening staat ook "Saldo volgens de bank" erbij.
+- Transacties heeft een filter "Overboekingen met {rekening}".
+
 ## 1.23.0 — 2026-12-07
 
 Glas en beweging afgebouwd

@@ -102,6 +102,14 @@ def like_escape(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+# Not (or no longer) linked to a savings account (1.24, Beoordelen): what lost its link when
+# savings accounts went to account-number-only, and checking rows in bakje Sparen without a link.
+# They do not count for Potjes "erbij". Columns of `t` (transactions) and `a` (its account).
+UNLINKED_WHERE = ("""(t.transfer_account_id IS NULL AND (
+    t.id IN (SELECT transaction_id FROM unlinked_transfers)
+    OR (a.type = 'checking' AND t.category_id = (SELECT id FROM categories WHERE key = 'sparen'))))""")
+
+
 def build_filter(f: dict) -> tuple[str, list[Any]]:
     """WHERE clause for GET /transactions filters (keys as in the query string)."""
     where, params = ["1 = 1"], []
@@ -111,7 +119,7 @@ def build_filter(f: dict) -> tuple[str, list[Any]]:
     if f.get("to"):
         where.append("COALESCE(t.book_date, t.date) <= ?")
         params.append(f["to"])
-    for key in ("account_id", "category_id", "merchant_key", "method", "kind"):
+    for key in ("account_id", "category_id", "merchant_key", "method", "kind", "transfer_account_id"):
         if f.get(key) not in (None, ""):
             where.append(f"t.{key} = ?")
             params.append(f[key])
@@ -121,6 +129,8 @@ def build_filter(f: dict) -> tuple[str, list[Any]]:
         params.append(f["tag_id"])
     if f.get("unsorted"):
         where.append("c.key = 'unsorted'")
+    if f.get("unlinked"):
+        where.append(UNLINKED_WHERE)
     if f.get("sign") == "out":
         where.append("t.amount_cents < 0")
     elif f.get("sign") == "in":

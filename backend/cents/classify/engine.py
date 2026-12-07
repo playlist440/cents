@@ -184,7 +184,8 @@ def classify(tx: dict, ctx: Context) -> Result:
     # whatever a rule for the name says: your pocket-money account and DEGIRO can share one name
     # ("p:<jullie naam>"), only the account number tells them apart.
     if transfer_category and tx.get("counterparty_iban") and transfer_account_id and any(
-            a["id"] == transfer_account_id and a["iban"] == tx["counterparty_iban"] for a in ctx.accounts):
+            a["id"] == transfer_account_id and norm_iban(a["iban"]) == norm_iban(tx["counterparty_iban"])
+            for a in ctx.accounts):
         result = done(transfer_category, "heuristic", "transfer")
         if result:
             return result

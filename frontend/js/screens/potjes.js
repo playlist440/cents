@@ -8,7 +8,7 @@ import { useListMotion, listAction } from '../anim.js';
 import { api } from '../api.js';
 import { useQuery, invalidate, categoryById, categoryByKey } from '../store.js';
 import { navigate, openSheet } from '../router.js';
-import { euros, money, monthLabel, todayISO, addDays } from '../format.js';
+import { euros, money, monthLabel, todayISO, addDays, shortDate } from '../format.js';
 import { Screen, NavButton } from '../components/Screen.js';
 import { Amount } from '../components/Amount.js';
 import { Card } from '../components/Card.js';
@@ -218,9 +218,15 @@ function MonthCard({ room, plural = false }) {
   const from = [
     flow.from_checking_cents > 0 && `van betaalrekening +${euros(flow.from_checking_cents)}`,
     flow.from_elsewhere_cents > 0 && `van elders +${euros(flow.from_elsewhere_cents)}`,
+    flow.interest_cents > 0 && `rente +${euros(flow.interest_cents)}`,
     flow.to_checking_cents > 0 && `naar betaalrekening −${euros(flow.to_checking_cents)}`,
     flow.to_elsewhere_cents > 0 && `naar elders −${euros(flow.to_elsewhere_cents)}`,
   ].filter(Boolean);
+  // "erbij" is the balance change of the potjes account(s), over the app's one month (1.24)
+  const win = room.window;
+  const span = win && `${shortDate(win.from, { today: win.to })} – ${shortDate(win.to, { today: '0000-01-01' })}`;
+  const accounts = room.source === 'accounts' ? room.accounts || [] : [];
+  const noIban = accounts.filter((a) => !a.iban);
   return html`<div class="pj-month card">
     <button type="button" class=${'pj-month-verdict ' + (verdict.ok ? 'is-ok' : 'is-warn')} aria-expanded=${open} onClick=${() => setOpen(!open)}>
       <${Icon} name=${verdict.ok ? 'check' : 'warning'} size=${16} stroke=${2.4} />
@@ -232,7 +238,14 @@ function MonthCard({ room, plural = false }) {
         <${Stat} label="Erbij" value=${saved} sub=${`per maand · gem. ${room.months} mnd`} />
         <${Stat} label="Advies" value=${advice} sub="jaarpotjes, doelen en buffer" />
       </div>
+      ${span && html`<p class="pj-advice-note num">${span}</p>`}
+      ${room.per_month?.length > 0 && html`<ul class="pj-months num">${room.per_month.map((m) => html`<li key=${m.period}>
+        <span>${monthLabel(m.period)}</span><span>${money(m.cents, { signed: true, negative: true, whole: true })}</span></li>`)}</ul>`}
       ${from.length > 0 && html`<p class="pj-advice-note num">${from.join(' · ')}</p>`}
+      ${room.balance_check_cents != null && html`<p class="pj-advice-note num">Saldo volgens de bank: ${money(room.balance_check_cents, { signed: true, negative: true, whole: true })} per maand</p>`}
+      ${noIban.map((a) => html`<p class="pj-advice-note c-warn" key=${'n' + a.id}>${a.name} heeft geen rekeningnummer: er is niets aan gekoppeld.</p>`)}
+      ${accounts.filter((a) => a.iban).map((a) => html`<button type="button" class="section-link pj-month-link" key=${a.id}
+        onClick=${() => navigate('/transacties', { query: { transfer_account_id: a.id } })}>${accounts.length > 1 ? `Bekijk overboekingen ${a.name}` : 'Bekijk overboekingen'}</button>`)}
       ${room.pass_cents > 0 && html`<p class="pj-advice-note num">Maandpotjes (${euros(room.pass_cents)} per maand) gaan binnen de maand heen en weer en tellen niet mee.</p>`}
     </div>`}
     ${wrong.length > 0 && html`<button type="button" class="pj-misfiled" onClick=${() => openSheet(MisfiledSheet, { ids: wrong })}>

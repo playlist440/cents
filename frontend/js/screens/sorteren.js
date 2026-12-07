@@ -273,7 +273,7 @@ export function Sorteren() {
 const TAIL = ['recurring', 'price'];               // after the merchants
 const isMerchant = (x) => !!x && (!x.kind || x.kind === 'merchant');
 const asMerchant = (x) => ({ ...x, kind: 'merchant' });
-const KIND_LABEL = { own: 'Eigen geld', recurring: 'Nieuwe vaste last', price: 'Nieuwe prijs', pots: 'Twee potjes', card: 'Niet afgerekend' };
+const KIND_LABEL = { own: 'Eigen geld', recurring: 'Nieuwe vaste last', price: 'Nieuwe prijs', pots: 'Twee potjes', card: 'Niet afgerekend', unlinked: 'Niet gekoppeld' };
 
 /** The answers of a question card: [{ label, emoji, done (toast), run, undo }], the first is primary. */
 function answers(it) {
@@ -302,6 +302,13 @@ function answers(it) {
     return [
       { label: 'Klopt', done: `${it.name}: klopt`, run: () => api.reviewDone(it.key), undo: () => api.reviewUndo(it.key) },
       { label: 'Bekijk', done: it.name, run: () => { navigate('/transacties', { query: { account_id: it.account_id } }); return Promise.resolve(); } },
+    ];
+  }
+  if (it.kind === 'unlinked') {
+    // not linked to a savings account by its account number: no part of Potjes "erbij" (1.24)
+    return [
+      { label: 'Bekijk', done: 'Niet gekoppeld', run: () => { navigate('/transacties', { query: { unlinked: 1 } }); return Promise.resolve(); } },
+      { label: 'Klopt', done: 'Niet gekoppeld: klopt', run: () => api.reviewDone(it.key), undo: () => api.reviewUndo(it.key) },
     ];
   }
   if (it.kind === 'recurring') {
@@ -335,6 +342,10 @@ function questionLines(it) {
   if (it.kind === 'card') {
     return [`${money(it.open_cents)} · ${shortDate(it.since)}${it.until !== it.since ? ` – ${shortDate(it.until)}` : ''}`,
       'Oude kaartaankopen · tellen niet meer als open'];
+  }
+  if (it.kind === 'unlinked') {
+    return [`${money(it.total_cents, { signed: true })} · ${shortDate(it.since)}${it.until !== it.since ? ` – ${shortDate(it.until)}` : ''}`,
+      'Geen rekeningnummer van je spaarrekening · telt niet bij Potjes'];
   }
   if (it.kind === 'recurring') {
     return [`${money(Math.abs(it.amount_cents))} ${freqLabel(it.frequency) || ''} · sinds ${shortDate(it.first_date)}`.replace(/\s+·/, ' ·'),
@@ -399,6 +410,7 @@ function Card({ item, cardRef, primary, yes, onAccept, onSkip }) {
       <span class="so-kind">${item.kind === 'own' ? html`<${Icon} name="warning" size=${13} stroke=${2.4} />` : null}${KIND_LABEL[item.kind]}</span>
       <span class="so-avatar" aria-hidden="true">${item.kind === 'own' ? html`<${EmojiTile} emoji="🐷" color="pink" size=${56} />`
         : item.kind === 'card' ? html`<${EmojiTile} emoji="💳" color="blue" size=${56} />`
+        : item.kind === 'unlinked' ? html`<${EmojiTile} emoji="🔗" color="orange" size=${56} />`
         : qCat ? html`<${EmojiTile} emoji=${qCat.emoji} color=${qCat.color} size=${56} />` : html`<${EmojiTile} dashed size=${56} />`}</span>
       <h2 class="so-name">${item.kind === 'own' && item.account_name ? `${item.amount_cents < 0 ? 'Naar' : 'Van'} ${item.account_name}` : item.name}</h2>
       <p class="so-facts num">${qFacts}</p>

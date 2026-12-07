@@ -65,14 +65,15 @@ def test_money_for_someone_else_is_not_own_money(client, book, today):
     before = client.get("/api/goals").json()
     # as an ordinary savings account the child's account is own savings
     assert before["savings_balance_cents"] == 1000000 + 250000
-    assert before["room"]["saved_cents"] == 25000
+    # "erbij" is the balance change (1.24): the interest on both accounts (1000 + 700) counts
+    assert before["room"]["saved_cents"] == 25000 + round(1700 / 3)
     nw = client.get("/api/networth").json()["total_cents"]
 
     a = client.patch(f"/api/accounts/{kid}", json={"role": "other"}).json()
     assert a["in_networth"] is False
     data = client.get("/api/goals").json()
     assert data["savings_balance_cents"] == 1000000
-    assert data["room"]["saved_cents"] == 20000                  # not Gespaard on Potjes
+    assert data["room"]["saved_cents"] == 20000 + round(1000 / 3)  # not Gespaard on Potjes
     assert data["room"]["misfiled_ids"] == []                    # spending is right for it
     assert data["free_savings"]["balance_cents"] == 1000000
     ov = client.get("/api/overview?period=2026-09").json()

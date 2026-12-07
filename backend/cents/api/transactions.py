@@ -87,6 +87,8 @@ def list_transactions(
     method: str | None = None,
     kind: str | None = None,
     unsorted: bool = False,
+    transfer_account_id: int | None = None,
+    unlinked: bool = False,
     min_cents: int | None = Query(default=None, ge=-MONEY_LIMIT, le=MONEY_LIMIT),
     max_cents: int | None = Query(default=None, ge=-MONEY_LIMIT, le=MONEY_LIMIT),
     sign: str | None = Query(default=None, pattern="^(in|out)$"),
@@ -98,6 +100,7 @@ def list_transactions(
     filters = {"from": iso_date(from_), "to": iso_date(to), "account_id": account_id,
                "category_id": category_id, "tag_id": tag_id, "merchant_key": merchant_key,
                "q": q, "method": method, "kind": kind, "unsorted": unsorted,
+               "transfer_account_id": transfer_account_id, "unlinked": unlinked,
                "min_cents": min_cents, "max_cents": max_cents, "sign": sign}
     if period:
         try:

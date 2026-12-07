@@ -18,7 +18,7 @@ from __future__ import annotations
 import calendar
 import math
 import sqlite3
-from datetime import date
+from datetime import date, timedelta
 
 from .. import db
 from ..classify.library import get_library, norm_text
@@ -684,11 +684,14 @@ def misfiled_transfers(conn: sqlite3.Connection, since: str) -> list[int]:
 
 
 def room_for(conn: sqlite3.Connection, lg: ledger_mod.Ledger, pots: list[dict]) -> dict | None:
-    """Sparen we genoeg (1.15.1)? Potjes are the savings account(s): what came onto them, net
-    (services/saving.py, without interest; without a savings account bakje Sparen), against the
-    advice of everything that is saved there: Jaarpotjes, Spaardoelen and the buffer, a month on
-    average over the last complete months. Maandpotjes are budget (in and out within the month):
-    only `pass_cents`. Nothing of the checking account ("over")."""
+    """Sparen we genoeg? Potjes are the savings account(s) (1.15.1). "Erbij" is how much their
+    balance changed (1.24): the transfers linked to them by account number (services/saving.py),
+    plus what their own imported rows show (interest included); moves between two potjes
+    accounts cancel out, to or from a deposito or someone else's account is to or from elsewhere.
+    A month on average over the last complete months (the app's one month, `month_start_day`),
+    against the advice of everything that is saved there: Jaarpotjes, Spaardoelen and the buffer.
+    Maandpotjes are budget (in and out within the month): only `pass_cents`. Nothing of the
+    checking account ("over"), no row in bakje Sparen without the link."""
     from . import outlook                  # local import: outlook reads the goals
     recent = lg.complete_before(lg.current(), outlook.TEMPO_MONTHS)
     if len(recent) < 2:
@@ -697,19 +700,44 @@ def room_for(conn: sqlite3.Connection, lg: ledger_mod.Ledger, pots: list[dict]) 
     advice = sum(g["advice_cents"] for g in pots if g["kind"] != "pass")
     sparen = lg.cat_ids.get("sparen")
     # the potjes accounts only: a fixed (deposito) account holds no potjes (advisor 2026-12)
-    acc = saving.accounts_by_period(conn, lg.start_day, sparen, potjes_only=True)
+    acc = saving.accounts_by_period(conn, lg.start_day, potjes_only=True)
     source = "accounts" if acc is not None else "bakjes"
-    zero = dict.fromkeys(saving.KEYS, 0)
+    keys = (*saving.KEYS, "interest")
+    zero = dict.fromkeys(keys, 0)
     rows = [acc[0].get(p.id, zero) if acc is not None else zero for p in recent]
-    per = [r["from_checking"] + r["from_elsewhere"] - r["to_checking"] - r["to_elsewhere"] if acc is not None
-           else lg.flows_for(p).saved_by_cat.get(sparen, 0) for r, p in zip(rows, recent)]
+    per = [r["from_checking"] + r["from_elsewhere"] + r["interest"] - r["to_checking"] - r["to_elsewhere"]
+           if acc is not None else lg.flows_for(p).saved_by_cat.get(sparen, 0) for r, p in zip(rows, recent)]
     saved = int(round(sum(per) / n))
-    flow = {k + "_cents": int(round(sum(r[k] for r in rows) / n)) for k in saving.KEYS}
+    flow = {k + "_cents": int(round(sum(r[k] for r in rows) / n)) for k in keys}
+    chrono = sorted(zip(recent, per), key=lambda x: x[0].start)
+    months = [{"period": p.id, "from": p.start.isoformat(), "to": (p.end - timedelta(days=1)).isoformat(),
+               "cents": c} for p, c in chrono]          # a period's end is the next one's start
+    accounts = networth.pots_accounts(conn)
     since = min(p.start for p in recent).isoformat()
     return {"saved_cents": saved, "advice_cents": advice,
             "pass_cents": sum(g["advice_cents"] for g in pots if g["kind"] == "pass"),
             "savings_flow": flow, "source": source, "misfiled_ids": misfiled_transfers(conn, since),
-            "difference_cents": saved - advice, "months": n}
+            "difference_cents": saved - advice, "months": n,
+            "window": {"from": months[0]["from"], "to": months[-1]["to"]}, "per_month": months,
+            "accounts": [{"id": a["id"], "name": a["name"], "iban": a.get("iban")} for a in accounts],
+            "balance_check_cents": _balance_check(conn, accounts, months)}
+
+
+def _balance_check(conn: sqlite3.Connection, accounts: list[dict], months: list[dict]) -> int | None:
+    """A month on average by the bank's own balances (balance after each row of an imported
+    savings file), as a check on "erbij"; None unless every potjes account has them around the
+    window."""
+    if not accounts:
+        return None
+    start = (date.fromisoformat(months[0]["from"]) - timedelta(days=1)).isoformat()
+    total = 0
+    for a in accounts:
+        points = networth.balance_points(conn, a["id"])
+        if not points or points[0][0] > start:
+            return None
+        line = networth.Timeline(points)
+        total += line.value_at(months[-1]["to"]) - line.value_at(start)
+    return int(round(total / len(months)))
 
 
 def overview(conn: sqlite3.Connection, roll: bool = True) -> dict:

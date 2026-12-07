@@ -26,6 +26,10 @@ class Book:
     def account(self, name: str, type_: str = "checking", iban: str | None = None,
                 match: list[str] | None = None, manual_balance: int | None = None,
                 manual_date: str | None = None) -> int:
+        if iban is None and type_ == "savings":
+            # a savings account is linked by its account number only (1.24): give it one
+            n = next(_seq)
+            iban = f"NL{n % 90 + 10:02d}AUTO{n:010d}"
         return db.insert(self.conn, "accounts", {
             "iban": iban, "name": name, "type": type_, "match": json.dumps(match or []),
             "manual_balance_cents": manual_balance, "manual_balance_date": manual_date,
@@ -34,16 +38,19 @@ class Book:
     def tx(self, account: int, day: str, amount: int, cat: str = "unsorted",
            merchant: str | None = None, *, kind: str = "normal", method: str = "transfer",
            to: int | None = None, manual: int = 0, description: str | None = None,
-           balance: int | None = None, source: str = "rule") -> int:
+           balance: int | None = None, source: str = "rule", iban: str | None = None) -> int:
         merchant = merchant or cat
         now = db.now_iso()
+        if iban is None and to is not None:      # a transfer carries the other account's number
+            iban = db.value(self.conn, "SELECT iban FROM accounts WHERE id = ?", (to,))
         return db.insert(self.conn, "transactions", {
             "account_id": account, "dedupe_key": f"test:{next(_seq)}", "date": day,
             "amount_cents": amount, "balance_after_cents": balance, "seq": next(_seq),
             "description": description or merchant, "raw_description": description or merchant,
             "method": method, "merchant_key": merchant.lower(), "merchant_name": merchant,
             "category_id": self.cats[cat], "category_source": source, "kind": kind,
-            "transfer_account_id": to, "manual": manual, "created_at": now, "updated_at": now})
+            "transfer_account_id": to, "counterparty_iban": iban, "manual": manual,
+            "created_at": now, "updated_at": now})
 
     def monthly(self, account: int, first: str, n: int, amount: int, cat: str, merchant: str,
                 **kw) -> list[int]:

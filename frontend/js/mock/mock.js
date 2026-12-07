@@ -10,7 +10,7 @@ import { generate } from './data.js';
 import { mortgagePlan, annuity, isDeductible } from './mortgage-plan.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.23.0-mock';
+const VERSION = '1.24.0-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -577,6 +577,31 @@ function flows(pid) {
 // rows (checking-side transfers fill in a missing mirror) plus the rest of the saving bakjes:
 // how much the savings grew (no adding back of withdrawals, 1.15.1)
 const SAVING_KEYS = ['from_checking', 'from_elsewhere', 'to_checking', 'to_elsewhere'];
+const day0 = (t) => t.book_date ?? t.date;
+// txquery.UNLINKED_WHERE (1.24): not (or no longer) linked to a savings account by its number
+function isUnlinked(t) {
+  if (t.transfer_account_id != null) return false;
+  if ((db.unlinked || []).includes(t.id)) return true;
+  return accById(t.account_id)?.type === 'checking' && t.category_id === catByKey('sparen')?.id;
+}
+// transfers.find_transfer_account (1.24): a checking row is linked to a savings account by the
+// account number only; a link that does not match it is dropped (engine.classify_all)
+function relinkSavings() {
+  const norm = (x) => (x || '').replace(/\s+/g, '').toUpperCase();
+  const savings = db.accounts.filter((a) => a.type === 'savings');
+  for (const t of db.transactions) {
+    if (accById(t.account_id)?.type !== 'checking' || t.manual) continue;
+    const hit = savings.find((a) => a.iban && norm(a.iban) === norm(t.counterparty_iban));
+    const cur = accById(t.transfer_account_id);
+    if (hit && t.transfer_account_id !== hit.id) {
+      t.transfer_account_id = hit.id; t.kind = 'transfer';
+      if (t.category_source !== 'user') t.category_id = catByKey(roleOf(hit) === 'other' ? (t.amount_cents < 0 ? 'kinderen' : 'inkomen-overig') : 'sparen').id;
+    } else if (!hit && cur?.type === 'savings') {
+      t.transfer_account_id = null; t.kind = 'normal';
+    }
+  }
+}
+
 function savingAccounts(potjesOnly = false) {
   return cached('saving:accounts:' + potjesOnly, () => {
     // never money for someone else; potjesOnly: without fixed accounts either; a move to or from
@@ -587,22 +612,22 @@ function savingAccounts(potjesOnly = false) {
       return !a ? null : a.type === 'savings' && !roles.includes(roleOf(a)) ? 'elsewhere' : a.type;
     };
     if (!db.accounts.some((a) => a.type === 'savings' && !a.hidden && roles.includes(roleOf(a)))) return null;
-    const sparen = catByKey('sparen')?.id;
+    // only rows linked to the account (by its account number, 1.24): no Sparen row without the link
     const day = (t) => t.book_date ?? t.date;
     const byDate = (a, b) => (day(a) < day(b) ? -1 : day(a) > day(b) ? 1 : a.id - b.id);
     const side = db.transactions.filter((t) => accType(t.account_id) === 'savings').sort(byDate);
-    const checking = db.transactions.filter((t) => accType(t.account_id) === 'checking'
-      && (accType(t.transfer_account_id) === 'savings' || (t.transfer_account_id == null && t.category_id === sparen))).sort(byDate);
+    const checking = db.transactions.filter((t) => accType(t.account_id) === 'checking' && accType(t.transfer_account_id) === 'savings').sort(byDate);
     const out = new Map();
     const add = (d, key, cents) => {
       const pid = periodOf(d);
-      const e = out.get(pid) || Object.fromEntries(SAVING_KEYS.map((k) => [k, 0]));
+      const e = out.get(pid) || Object.fromEntries([...SAVING_KEYS, 'interest'].map((k) => [k, 0]));
       e[key] += cents; out.set(pid, e);
     };
     const mirrors = [];
     for (const t of side) {
       const other = accType(t.transfer_account_id);
-      if (other === 'savings' || (t.method === 'interest' && t.amount_cents > 0)) continue;
+      if (other === 'savings') continue;
+      if (t.method === 'interest' && t.amount_cents > 0) { add(day(t), 'interest', t.amount_cents); continue; }
       const as = (t.amount_cents > 0 ? 'from_' : 'to_') + (other === 'checking' ? 'checking' : 'elsewhere');
       add(day(t), as, Math.abs(t.amount_cents));
       mirrors.push({ t, as });
@@ -612,7 +637,7 @@ function savingAccounts(potjesOnly = false) {
       counted.add(c.id);
       const key = c.amount_cents < 0 ? 'from_checking' : 'to_checking';
       const i = mirrors.findIndex((m) => m.t.amount_cents === -c.amount_cents
-        && (c.transfer_account_id == null || m.t.account_id === c.transfer_account_id)
+        && m.t.account_id === c.transfer_account_id
         && Math.abs(daysBetween(day(m.t), day(c))) <= 3);
       if (i < 0) { add(day(c), key, Math.abs(c.amount_cents)); continue; }
       const m = mirrors.splice(i, 1)[0];
@@ -628,10 +653,25 @@ function applySaving(pid, res, rows) {
     if (acc && acc.counted.has(t.id)) continue;
     if (-t.amount_cents >= 0) restIn += -t.amount_cents; else restOut += t.amount_cents;
   }
-  const s = { ...Object.fromEntries(SAVING_KEYS.map((k) => [k, 0])), ...(acc?.out.get(pid) || {}) };
+  const got = acc?.out.get(pid) || {};
+  const s = Object.fromEntries(SAVING_KEYS.map((k) => [k, got[k] || 0]));
   const net = s.from_checking + s.from_elsewhere - s.to_checking - s.to_elsewhere;
   res.saved = net + restIn - restOut;
   res.saving = { ...s, net, other: restIn - restOut, source: acc ? 'accounts' : 'bakjes' };
+}
+
+// goals.py _balance_check: the bank's own balances of an imported savings file, as a check on "erbij"
+function balanceCheck(accounts, months) {
+  if (!accounts.length) return null;
+  const start = addDays(months[0].from, -1);
+  let total = 0;
+  for (const a of accounts) {
+    const pts = db.transactions.filter((t) => t.account_id === a.id && t.balance_after_cents != null).sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : x.id - y.id));
+    if (!pts.length || pts[0].date > start) return null;
+    const at = (d) => { let v = null; for (const t of pts) { if (t.date > d) break; v = t.balance_after_cents; } return v; };
+    total += at(months.at(-1).to) - at(start);
+  }
+  return Math.round(total / months.length);
 }
 
 function cumulativeDaily(pid, upToIndex = null) {
@@ -1832,8 +1872,14 @@ function reviewQueue() {
       since: st.stale.reduce((m, x) => (x.date < m ? x.date : m), st.stale[0].date), until: st.stale.reduce((m, x) => (x.date > m ? x.date : m), st.stale[0].date),
       tx_ids: st.stale.map((x) => x.id) } : null;
   }).filter(Boolean);
-  const counts = { own: own.length, pots: pots.length, card: card.length, merchants: sortQueue().length, recurring: rec.length, price: price.length };
-  return { items: [...own, ...pots, ...card, ...rec, ...price], counts, total: counts.own + counts.pots + counts.card + counts.merchants + counts.recurring + counts.price };
+  // transfers not linked to a savings account by its account number (review._unlinked, 1.24)
+  const loose = db.transactions.filter(isUnlinked);
+  const looseTotal = loose.reduce((s2, t) => s2 + t.amount_cents, 0);
+  const looseKey = `unlinked:${loose.length}|${looseTotal}`;
+  const unlinked = loose.length && !done[looseKey] ? [{ kind: 'unlinked', key: looseKey, name: loose.length === 1 ? '1 overboeking' : `${loose.length} overboekingen`, count: loose.length, total_cents: looseTotal,
+    since: loose.reduce((m, t) => (day0(t) < m ? day0(t) : m), day0(loose[0])), until: loose.reduce((m, t) => (day0(t) > m ? day0(t) : m), day0(loose[0])) }] : [];
+  const counts = { own: own.length, pots: pots.length, card: card.length, unlinked: unlinked.length, merchants: sortQueue().length, recurring: rec.length, price: price.length };
+  return { items: [...own, ...pots, ...card, ...unlinked, ...rec, ...price], counts, total: counts.own + counts.pots + counts.card + counts.unlinked + counts.merchants + counts.recurring + counts.price };
 }
 
 /* ======================================================================================
@@ -2334,14 +2380,22 @@ function goalsData() {
       // the potjes accounts only: a fixed (deposito) account holds no potjes
       const potAcc = savingAccounts(true);
       const source = potAcc ? 'accounts' : 'bakjes';
+      // "erbij" (1.24): how much the balance of the potjes account(s) changed, interest included
       const sparen = catByKey('sparen')?.id;
-      const rowOf = (x) => ({ from_checking: 0, from_elsewhere: 0, to_checking: 0, to_elsewhere: 0, ...(potAcc?.out.get(x) || {}) });
-      const saved = Math.round(recent.reduce((s, x) => { const r = rowOf(x); return s + (potAcc ? r.from_checking + r.from_elsewhere - r.to_checking - r.to_elsewhere : flows(x).savedCats.get(sparen) || 0); }, 0) / n);
-      const flow = Object.fromEntries(SAVING_KEYS.map((k) => [k + '_cents', Math.round(recent.reduce((s, x) => s + rowOf(x)[k], 0) / n)]));
+      const keys = [...SAVING_KEYS, 'interest'];
+      const rowOf = (x) => ({ from_checking: 0, from_elsewhere: 0, to_checking: 0, to_elsewhere: 0, interest: 0, ...(potAcc?.out.get(x) || {}) });
+      const perOf = (x) => { const r = rowOf(x); return potAcc ? r.from_checking + r.from_elsewhere + r.interest - r.to_checking - r.to_elsewhere : flows(x).savedCats.get(sparen) || 0; };
+      const saved = Math.round(recent.reduce((s, x) => s + perOf(x), 0) / n);
+      const flow = Object.fromEntries(keys.map((k) => [k + '_cents', Math.round(recent.reduce((s, x) => s + rowOf(x)[k], 0) / n)]));
+      const per_month = [...recent].reverse().map((x) => { const b = periodBounds(x); return { period: x, from: b.from, to: b.to, cents: perOf(x) }; });
       // transfers to or from savings sorted in a spending or income bakje (goals.py misfiled_transfers)
       const misfiled = misfiledTransfers(periodBounds(recent[n - 1]).from);
+      const potAccounts = db.accounts.filter((a) => a.type === 'savings' && !a.hidden && roleOf(a) === 'pots');
       room = { saved_cents: saved, advice_cents: advice, pass_cents: sumKind((g) => g.kind === 'pass'),
-        savings_flow: flow, source, misfiled_ids: misfiled, difference_cents: saved - advice, months: n };
+        savings_flow: flow, source, misfiled_ids: misfiled, difference_cents: saved - advice, months: n,
+        window: { from: per_month[0].from, to: per_month[n - 1].to }, per_month,
+        accounts: potAccounts.map((a) => ({ id: a.id, name: a.name, iban: a.iban || null })),
+        balance_check_cents: balanceCheck(potAccounts, per_month) };
     }
     const suggestions = [];
     if (previousComplete(cur, 6).length && virtual && virtual.target_cents > 0 && virtual.allocated_cents < virtual.target_cents) {
@@ -3026,6 +3080,8 @@ function filterTransactions(q) {
     if (q.method && t.method !== q.method) return false;
     if (q.kind && t.kind !== q.kind) return false;
     if (q.unsorted && q.unsorted !== '0' && catById(t.category_id)?.key !== 'unsorted') return false;
+    if (num(q.transfer_account_id) != null && t.transfer_account_id !== num(q.transfer_account_id)) return false;
+    if (q.unlinked && q.unlinked !== '0' && !isUnlinked(t)) return false;
     // Like the backend: min/max compare absolute amounts.
     if (q.sign === 'out' && t.amount_cents >= 0) return false;
     if (q.sign === 'in' && t.amount_cents <= 0) return false;
@@ -3821,14 +3877,17 @@ const ROUTES = [
   }],
   ['POST', /^\/accounts$/, ({ body }) => {
     if (!body.name || !['checking', 'savings', 'credit', 'investment'].includes(body.type)) fail(400, 'invalid', 'Geef een naam en soort.');
-    const a = { id: ++db.seq.account, iban: body.iban || null, name: body.name, type: body.type, match: body.match || [], manual_balance_cents: null, manual_balance_date: null, hidden: 0, sort: db.seq.account, created_at: db.today };
+    const a = { id: ++db.seq.account, iban: body.iban || null, name: body.name, type: body.type, match: body.type === 'savings' ? [] : body.match || [], manual_balance_cents: null, manual_balance_date: null, hidden: 0, sort: db.seq.account, created_at: db.today };
     db.accounts.push(a);
+    relinkSavings();
     if (body.iban) db.suggestions = (db.suggestions || []).filter((s) => s.iban !== body.iban);
     return ok(a, 201);
   }],
   ['PATCH', /^\/accounts\/(\d+)$/, ({ params: [id], body }) => {
     const a = need(accById(id));
     for (const k of ['name', 'type', 'match', 'manual_balance_cents', 'manual_balance_date', 'hidden', 'beleggen_link', 'sort', 'iban', 'in_networth']) if (body[k] !== undefined) a[k] = body[k];
+    if (a.type === 'savings') a.match = [];          // its account number only (1.24)
+    if (body.iban !== undefined || body.type !== undefined) relinkSavings();
     if (body.beleggen_link) for (const o of db.accounts) if (o.id !== a.id) o.beleggen_link = false;
     const role = body.role || (body.locked !== undefined ? (body.locked ? 'fixed' : 'pots') : null);
     if (role) {

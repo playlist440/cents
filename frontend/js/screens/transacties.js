@@ -32,7 +32,7 @@ import { useListMotion, listAction } from '../anim.js';
 import { TxTableRow, openRowMenu, openBakjePopover, openTagPopover, setTxBakje, bulkSetBakje, bulkAddTag, BulkTools, MultiInspector } from './_txdesk.js';
 
 const PAGE = 150;
-const FILTER_KEYS = ['q', 'category_id', 'tag_id', 'account_id', 'period', 'merchant_key', 'unsorted', 'flow', 'sort', 'sign', 'min'];
+const FILTER_KEYS = ['q', 'category_id', 'tag_id', 'account_id', 'period', 'merchant_key', 'unsorted', 'flow', 'sort', 'sign', 'min', 'transfer_account_id', 'unlinked'];
 
 /** Sort orders (GET /transactions `sort`); '' = newest first. */
 export const TX_SORTS = [
@@ -57,8 +57,9 @@ const listCache = new Map(); // key -> state snapshot
 
 function apiParams(f) {
   const p = {};
-  for (const k of ['q', 'category_id', 'tag_id', 'account_id', 'period', 'merchant_key']) if (f[k]) p[k] = f[k];
+  for (const k of ['q', 'category_id', 'tag_id', 'account_id', 'period', 'merchant_key', 'transfer_account_id']) if (f[k]) p[k] = f[k];
   if (f.unsorted) p.unsorted = 1;
+  if (f.unlinked) p.unlinked = 1;
   if (f.flow && !p.period) p.period = getState().boot.periods.current;
   if (f.sort && TX_SORTS.some((s) => s.v === f.sort)) p.sort = f.sort;
   if (f.sign === 'in' || f.sign === 'out') p.sign = f.sign;
@@ -440,7 +441,10 @@ function FilterChips({ filters: f, desk = false }) {
   </span>`;
 
   const merchantName = f.merchant_key ? (listMerchantName(f.merchant_key) || 'Winkel') : null;
+  const linked = f.transfer_account_id ? accountById(Number(f.transfer_account_id)) : null;
   return html`<div class="tx-chips" role="toolbar" aria-label="Filters">
+    ${f.transfer_account_id && chip('Overboekingen', `Overboekingen met ${linked?.name || 'rekening'}`, () => {}, () => set({ transfer_account_id: undefined }))}
+    ${f.unlinked && chip('Koppeling', 'Niet gekoppeld', () => {}, () => set({ unlinked: undefined }))}
     ${f.flow && chip('Soort', f.flow === 'in' ? 'Inkomsten' : 'Uitgaven', () => set({ flow: f.flow === 'in' ? 'out' : 'in' }), () => set({ flow: undefined }))}
     ${f.merchant_key && chip('Winkel', merchantName, () => {}, () => set({ merchant_key: undefined }))}
     ${f.unsorted && chip('Bakje', 'Zonder bakje', () => set({ unsorted: undefined }), () => set({ unsorted: undefined }), { emoji: '❔' })}

@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
@@ -513,10 +514,29 @@ INSERT INTO manual_sub_prices (sub_id, from_date, amount_cents)
     SELECT id, start_date, amount_cents FROM manual_subscriptions;
 """
 
+# v25 (1.24): a savings account is linked by its account number only (the user's decision of
+# 2026-12-07). Rows linked to a savings account another way (keywords) are remembered in
+# `unlinked_transfers` before everything is classified again (_relink_savings), so Beoordelen can
+# show what is no longer linked; the keywords of savings accounts are cleared.
+SCHEMA_V25 = """
+CREATE TABLE unlinked_transfers (
+    transaction_id INTEGER PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE,
+    account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL
+);
+INSERT INTO unlinked_transfers (transaction_id, account_id, created_at)
+    SELECT t.id, t.transfer_account_id, datetime('now') FROM transactions t
+    JOIN accounts a ON a.id = t.transfer_account_id
+    WHERE a.type = 'savings'
+      AND (a.iban IS NULL OR t.counterparty_iban IS NULL
+           OR UPPER(REPLACE(t.counterparty_iban, ' ', '')) != UPPER(REPLACE(a.iban, ' ', '')));
+UPDATE accounts SET match = '[]' WHERE type = 'savings';
+"""
+
 MIGRATIONS: list[str] = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8,
                          SCHEMA_V9, SCHEMA_V10, SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14,
                          SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18, SCHEMA_V19,
-                         SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24]
+                         SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24, SCHEMA_V25]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 DEFAULT_SETTINGS: dict[str, Any] = {"month_start_day": 1, "household_name": ""}
@@ -555,6 +575,21 @@ def migrate(conn: sqlite3.Connection) -> None:
         conn.executescript("BEGIN;" + MIGRATIONS[number] + f";PRAGMA user_version = {number + 1};COMMIT;")
         if number + 1 == 24:
             _rekey_recurring(conn)
+        if number + 1 == 25:
+            _relink_savings(conn)
+
+
+def _relink_savings(conn: sqlite3.Connection) -> None:
+    """Classify everything again with the account-number-only rule for savings accounts (a
+    choice per payment stays), then keep only the remembered rows that really lost their link."""
+    if conn.execute("SELECT 1 FROM transactions LIMIT 1").fetchone() is None:
+        return
+    from .classify import engine           # local import: the engine imports this module
+    engine.classify_all(conn)
+    conn.execute("""DELETE FROM unlinked_transfers WHERE transaction_id IN
+                    (SELECT id FROM transactions WHERE transfer_account_id IS NOT NULL)""")
+    set_setting(conn, "_state", uuid.uuid4().hex)      # derived data computed before is stale
+    conn.commit()
 
 
 OLD_RECURRING_KEY = re.compile(r"(\|(?:out|in)\|(?:weekly|2-weekly|4-weekly|monthly|quarterly|half-year|yearly))\|\d+")

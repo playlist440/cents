@@ -93,7 +93,7 @@ def test_migration_defaults(tmp_path):
     kinds = {r["name"]: r["kind"] for r in conn.execute("SELECT name, kind FROM goals")}
     assert kinds == {"Vakantie": "goal", "Kerst": "goal", "Buffer": "buffer", "Noodbuffer": "buffer",
                      "Verjaardagen": "season", "Fiets": "goal"}
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 24
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 25
     assert all(goals.default_kind(n, d, r) == kinds[n] for n, d, r in old)
     conn.close()
 
@@ -348,7 +348,7 @@ def test_gespaard_is_how_much_the_savings_grew(client, book, today):
                                     "target_cents": 240000})
     assert client.get("/api/overview?period=2026-09").json()["saved_cents"] == 20000 - 60000
     room = client.get("/api/goals").json()["room"]
-    assert room["saved_cents"] == round((3 * 20000 - 60000) / 3)
+    assert room["saved_cents"] == round((3 * 20000 - 60000 + 1000) / 3)      # + the interest (1.24)
 
 
 def test_gespaard_reads_the_savings_account_and_finds_misfiled_transfers(client, book, today):
@@ -372,7 +372,7 @@ def test_gespaard_reads_the_savings_account_and_finds_misfiled_transfers(client,
     room = client.get("/api/goals").json()["room"]
     flow = room["savings_flow"]
     assert (flow["from_checking_cents"], flow["from_elsewhere_cents"], flow["to_checking_cents"]) == (101667, 30000, 6667)
-    assert room["saved_cents"] == round((305000 + 90000 - 20000) / 3)
+    assert room["saved_cents"] == round((305000 + 90000 - 20000 + 1000) / 3)  # + the interest (1.24)
     wrong = room["misfiled_ids"]
     assert len(wrong) == 4 and unseen in wrong and back not in wrong
     over = client.get("/api/overview").json()["tempo"]["avg_net_cents"]
@@ -382,7 +382,7 @@ def test_gespaard_reads_the_savings_account_and_finds_misfiled_transfers(client,
     room = client.get("/api/goals").json()["room"]
     assert room["misfiled_ids"] == []
     assert abs(client.get("/api/overview").json()["tempo"]["avg_net_cents"] - (over + 305000 / 3)) <= 1
-    assert room["saved_cents"] == round((305000 + 90000 - 20000) / 3)   # Gespaard did not depend on the bakje
+    assert room["saved_cents"] == round((305000 + 90000 - 20000 + 1000) / 3)  # + the interest (1.24)   # Gespaard did not depend on the bakje
 
 
 def test_a_fixed_deposit_holds_no_potjes(client, book, today):
@@ -398,5 +398,5 @@ def test_a_fixed_deposit_holds_no_potjes(client, book, today):
     book.commit()
     today("2026-11-20")
     client.patch(f"/api/accounts/{dep}", json={"locked": True})
-    assert client.get("/api/goals").json()["room"]["saved_cents"] == 20000
+    assert client.get("/api/goals").json()["room"]["saved_cents"] == 20000 + round(1000 / 3)
     assert client.get("/api/overview?period=2026-09").json()["saved_cents"] == 20000 + 3000000

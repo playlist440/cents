@@ -1036,3 +1036,13 @@ Toets: designer op 1.21.0–1.22.1 plus een screenshot van de gebruiker (iPhone 
 - **Tags verwijderen:** het verwijderen wacht 6,5 s (de melding staat 6 s) en een te late Herstel zegt "Al verwerkt", zoals 1.22.1 voor de rest.
 - **Mac:** sheetknoppen zijn capsules van 32 pt; de werkbalk blurt niet in rust.
 
+
+## Spaarrekeningen hard gekoppeld (1.24.0, 2026-12-07)
+
+Besluit van de gebruiker op 2026-12-07: een spaarrekening wordt "enkel en alleen hard gekoppeld via rekeningnummer".
+- **Alleen het rekeningnummer.** Een rij hoort bij een spaarrekening (elke rol, ook een kinderrekening) als `counterparty_iban` gelijk is aan het IBAN van die rekening, zonder spaties en hoofdletters. Spaarrekeningen hebben geen trefwoorden meer; de API zet `match` op `[]`. Trefwoorden blijven voor creditcard (ICS), betaal- en beleggingsrekening. Reden: een kinderrekening met trefwoord "spaar" trok overboekingen naar zich toe.
+- **Migratie v25 onthoudt wat zijn koppeling verloor** (`unlinked_transfers`), in plaats van achteraf te raden uit oude trefwoorden. Daarna `classify_all`; keuzes per betaling blijven. Die rijen en Sparen-rijen zonder koppeling zijn één Beoordelen-kaart "Niet gekoppeld".
+- **Erbij in Potjes = saldoverandering van de potjesrekening(en):** gekoppelde overboekingen plus de eigen geïmporteerde rijen van de spaarrekening, met rente (spiegelrijen één keer). Geen terugval op bakje Sparen meer: zonder koppeling telt een rij niet voor Potjes. Overboekingen tussen potjesrekeningen vallen weg; kinderrekening en deposito zijn "elders".
+- **Venster:** de laatste drie afgesloten maanden volgens `month_start_day`, gemiddeld per maand; de kaart toont de data, per maand en "Bekijk overboekingen" (filter `transfer_account_id`).
+- **Controle op saldo alleen met eigen banksaldi** van de spaarrekening (`balance_after`) van vóór het venster. Handmatige saldi volgen de overboekingen en zeggen dus niets extra; zonder banksaldi geen regel.
+- **Gespaard (Overzicht) blijft hetzelfde getal:** een Sparen-rij zonder koppeling telt nu via de bakjes-rest in plaats van via de rekening. Gespaard is wat het huishouden opzij zette (zonder rente); erbij is hoe het saldo van de potjesrekening veranderde (met rente).

@@ -318,8 +318,17 @@ changes (source `user`). Tags work the same way with `tag_always=true`.
 
 ## 7. Own accounts, savings, investments, credit card
 
-- **Transfer** = counterparty IBAN equals an own account's IBAN, or the text matches an own
-  account's `match` keywords. `kind=transfer`, `transfer_account_id` set.
+- **Transfer** = counterparty IBAN equals an own account's IBAN (compared without spaces and
+  case), or the text matches the `match` keywords of an own checking, investment or credit-card
+  account. `kind=transfer`, `transfer_account_id` set.
+- **Savings accounts link by account number only (1.24).** A row is linked to a savings account
+  (any role) only when its `counterparty_iban` is that account's IBAN; a savings account has no
+  keywords (`match` is always `[]`, also via the API). Without an IBAN nothing links to it. The
+  v25 migration emptied the keywords, reclassified everything (choices per payment stay) and
+  remembered the rows that lost their link in `unlinked_transfers`. Those rows, plus checking
+  rows in bakje Sparen without a link, are one Beoordelen card `{kind: "unlinked", key:
+  "unlinked:<n>|<cents>", name, count, total_cents, since, until}`: Bekijk
+  (`/transacties?unlinked=1`) / Klopt.
 - Cash-flow figures are computed from **checking accounts and manual credit-card purchases
   only**. Transactions on a savings account are never counted twice: its transfers are internal;
   only interest counts (as income).
@@ -746,10 +755,15 @@ Tone: `good`, `warn`, `info`. Never moralise.
   90 % of the advice), `behind` (also without any deposit when the saldo is short of the advice
   by more than 10 %), `no_date`. A `yearly` goal rolls its date forward one year
   after it passes and keeps the saldo above zero that remains.
-- `room` (1.15.1): Potjes are the savings account(s). `saved_cents` = what came onto them, net
-  (without interest; without a savings account bakje Sparen), a month on average over the last
-  three complete periods, against `advice_cents` = the advice of all potjes but Maandpotjes
-  (budget, in and out within the month: `pass_cents`). `difference_cents` = saved − advice.
+- `room` (1.15.1, 1.24): Potjes are the savings account(s). `saved_cents` ("erbij") = how much
+  their balance changed: the transfers linked to them by account number plus their own imported
+  rows, with interest (mirror rows counted once; no fallback via bakje Sparen; moves between
+  potjes accounts cancel out, a child's account or deposito is elsewhere), a month on average
+  over the last three complete periods by `month_start_day` (`window: {from, to}`, `per_month:
+  [{period, from, to, cents}]`, `accounts: [{id, name, iban}]`, `balance_check_cents` = the
+  imported savings balances over the same window, or null). Gespaard (Overzicht) differs: it is
+  the household's saving, without interest, and also counts saving bakjes without a link.
+  Compared against `advice_cents` = the advice of all potjes but Maandpotjes (budget, in and out within the month: `pass_cents`). `difference_cents` = saved − advice.
   Nothing of the checking account. Also `savings_flow` (from checking / elsewhere, to checking /
   elsewhere), `source` and `misfiled_ids` (checking rows to or from a savings account sorted in
   a spending or income bakje, same months). Only the `pots` accounts, all together.
@@ -805,9 +819,10 @@ totals:{new, duplicates, enriched}, unsorted_merchants}` · `GET /imports` ·
 `DELETE /imports/{id}` (removes that import's transactions; undo).
 
 Transactions: `GET /transactions?period&from&to&account_id&category_id&tag_id&merchant_key&q&
-method&kind&unsorted&min_cents&max_cents&limit=100&cursor` → `{items: Tx[], next_cursor,
+method&kind&unsorted&transfer_account_id&unlinked&min_cents&max_cents&limit=100&cursor` → `{items: Tx[], next_cursor,
 count, sum_in_cents, sum_out_cents}` (newest first; `q` searches merchant, description, note,
-tag names, and amounts typed as "12,50") · `GET /transactions/{id}` → `Tx & {raw_description,
+tag names, and amounts typed as "12,50"); `transfer_account_id`: the rows linked to that own account (chip "Overboekingen met
+{rekening}"), `unlinked=1`: the rows of the Beoordelen card "Niet gekoppeld" (1.24) · `GET /transactions/{id}` → `Tx & {raw_description,
 counterparty_name, pay_type, bank_code, mcc, mcc_label, wallet, bank_category, mandate_id,
 merchant:{count, total_12m_cents, typical_cents, recurring: RecurringItem|null}}` ·
 `PATCH /transactions/{id} {category_id?, apply_to_merchant?, tag_ids?, tag_always?, note?,

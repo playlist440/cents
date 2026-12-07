@@ -2,6 +2,11 @@
 
 A transaction is a transfer when its counterparty IBAN is another own account, or its text
 matches that account's `match` keywords. To a credit-card account it is a `settlement`.
+
+A savings account (any role: potjes, deposito, someone else's) is linked by its account number
+only, never by keywords (the user's decision of 2026-12-07: "enkel en alleen hard gekoppeld via
+rekeningnummer"): a keyword can pull a transfer onto the wrong account (the child's account
+"stealing" a transfer to the own savings) and Potjes must be exactly that account.
 """
 
 from __future__ import annotations
@@ -30,18 +35,26 @@ def load_accounts(conn: sqlite3.Connection) -> list[dict]:
     return out
 
 
+def norm_iban(text: str | None) -> str:
+    return "".join((text or "").split()).upper()
+
+
+KEYWORD_TYPES = ("checking", "investment", "credit")     # savings: account number only
+
+
 def find_transfer_account(tx: dict, accounts: list[dict]) -> dict | None:
     """The own account on the other side of `tx`, or None."""
     own_id = tx.get("account_id")
-    cp_iban = tx.get("counterparty_iban")
+    cp_iban = norm_iban(tx.get("counterparty_iban"))
     if cp_iban:
         for a in accounts:
-            if a["iban"] and a["iban"] == cp_iban and a["id"] != own_id:
+            if a["iban"] and norm_iban(a["iban"]) == cp_iban and a["id"] != own_id:
                 return a
     text = f" {norm_text((tx.get('counterparty_name') or '') + ' ' + (tx.get('raw_description') or tx.get('description') or ''))} "
     if text.strip() == "":
         return None
-    candidates = [(norm_text(k), a) for a in accounts if a["id"] != own_id for k in a["match"]]
+    candidates = [(norm_text(k), a) for a in accounts
+                  if a["id"] != own_id and a["type"] in KEYWORD_TYPES for k in a["match"]]
     for keyword, account in sorted(candidates, key=lambda ka: -len(ka[0])):
         if keyword and f" {keyword} " in text:
             return account

@@ -86,6 +86,14 @@ def _investment(conn: sqlite3.Connection, account: dict) -> dict:
     return {"invested": invested, "values": values, "value_at": value_at}
 
 
+Timeline = _Timeline
+
+
+def balance_points(conn: sqlite3.Connection, account_id: int) -> list[tuple[str, int]]:
+    """(day, balance after the last row of that day) from the account's own imported rows."""
+    return _balance_points(conn, account_id)
+
+
 def _anchored_points(conn: sqlite3.Connection, account_id: int, anchor_cents: int,
                      anchor_day: str) -> list[tuple[str, int]]:
     """An account without its own imports but with a manual balance (often a savings account

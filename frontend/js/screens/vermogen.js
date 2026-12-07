@@ -434,7 +434,7 @@ export function AccountSheet({ close, account = null }) {
         <div class="vm-sheet-sub">${account.type === 'credit' ? 'open' : account.as_of ? `op ${longDate(account.as_of)}` : ''}</div>
         ${account.iban && html`<div class="vm-sheet-sub"><${Iban} iban=${account.iban} open /></div>`}
       </div>`}
-      ${canIban && html`<${List}>
+      ${canIban && html`<${List} footer=${type === 'savings' && !cleanIban(iban) ? 'Zonder rekeningnummer koppelt Cents geen overboekingen aan deze rekening.' : null}>
         <${TextField} label="Rekeningnummer" value=${iban} onInput=${setIban} placeholder="NL00 BANK 0000 0000 00" maxLength=${40} />
       </${List}>`}
 

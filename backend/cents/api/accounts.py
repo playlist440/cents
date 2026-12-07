@@ -63,6 +63,8 @@ def list_accounts(conn: sqlite3.Connection = Depends(get_conn)) -> list[dict]:
 def create_account(body: AccountCreate, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
     iban = _check_iban(conn, body.iban)
     match = _clean_match(body.match) if body.match is not None else None
+    if body.type == "savings":
+        match = []                     # a savings account: its account number only (1.24)
     account_id = import_service.create_account(conn, body.name.strip(), body.type, iban, match,
                                                source="user")
     engine.classify_all(conn)
@@ -110,6 +112,9 @@ def patch_account(account_id: int, body: AccountPatch, conn: sqlite3.Connection 
         updates["manual_balance_cents"] = body.manual_balance_cents
     if "manual_balance_date" in sent:
         updates["manual_balance_date"] = iso_date(body.manual_balance_date)
+    kind = updates.get("type") or db.value(conn, "SELECT type FROM accounts WHERE id = ?", (account_id,))
+    if kind == "savings" and {"type", "match"} & updates.keys():
+        updates["match"] = "[]"        # a savings account: its account number only (1.24)
     db.update(conn, "accounts", account_id, updates)
     if {"type", "iban", "match", "role"} & updates.keys():
         engine.classify_all(conn)

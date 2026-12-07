@@ -7,6 +7,9 @@
    only one): its spending would be reserved twice. Pick one; the others let go of the bakje.
    `card` (1.20.1): credit-card purchases still open after two settlements (ledger.STALE_CYCLES)
    no longer count as open on the card: one question per card with the total. Klopt / Bekijk.
+   `unlinked` (1.24): transfers not linked to a savings account by its account number (they lost
+   a keyword link, or sit in bakje Sparen without one): they do not count for Potjes "erbij".
+   One question with the number and the total. Bekijk / Klopt; asked again when the set changes.
 3. `recurring`: a newly recognised fixed cost (live, money out, not to an own account, not
    marked by hand) that was not confirmed yet: Ja (confirmed) / Geen vaste last (ignored).
    What was recognised before this queue existed starts confirmed (the baseline, taken once):
@@ -26,11 +29,12 @@ from datetime import timedelta
 from .. import db
 from . import goals, ledger as ledger_mod, recurring
 from .imports import unsorted_merchant_count
+from .txquery import UNLINKED_WHERE
 
 BASELINE = "_review_baseline"
 OWN_DAYS = 365
 PRICE_DAYS = 92             # a price rise older than about three months is not asked
-KINDS = ("own", "pots", "card", "recurring", "price")
+KINDS = ("own", "pots", "card", "unlinked", "recurring", "price")
 
 
 def done_keys(conn: sqlite3.Connection) -> set[str]:
@@ -115,6 +119,20 @@ def _cards(conn: sqlite3.Connection, lg: ledger_mod.Ledger, done: set[str]) -> l
     return out
 
 
+def _unlinked(conn: sqlite3.Connection, done: set[str]) -> list[dict]:
+    r = db.row(conn, f"""SELECT COUNT(*) AS n, COALESCE(SUM(t.amount_cents), 0) AS total,
+                                MIN(COALESCE(t.book_date, t.date)) AS since, MAX(COALESCE(t.book_date, t.date)) AS until
+                         FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE {UNLINKED_WHERE}""")
+    if not r or not r["n"]:
+        return []
+    key = f"unlinked:{r['n']}|{r['total']}"
+    if key in done:
+        return []
+    name = "1 overboeking" if r["n"] == 1 else f"{r['n']} overboekingen"
+    return [{"kind": "unlinked", "key": key, "name": name, "count": r["n"], "total_cents": r["total"],
+             "since": r["since"], "until": r["until"]}]
+
+
 def _recurring(cands: list[dict], done: set[str]) -> list[dict]:
     out = [{"kind": "recurring", "key": i["key"], "name": i["name"], "merchant_key": i["merchant_key"],
             "amount_cents": i["amount_cents"], "frequency": i["frequency"], "variable": i["variable"],
@@ -153,7 +171,7 @@ def _prices(lg: ledger_mod.Ledger, full: list[dict], done: set[str]) -> list[dic
 
 
 def queue(conn: sqlite3.Connection) -> dict:
-    """{items: own + pots + card + recurring + price (merchants come from /sort/queue), counts, total}."""
+    """{items: own + pots + card + unlinked + recurring + price (merchants come from /sort/queue), counts, total}."""
     lg = ledger_mod.get(conn)
     full = recurring.full_items(conn)
     cands = _candidates(lg, full)
@@ -162,11 +180,13 @@ def queue(conn: sqlite3.Connection) -> dict:
     own = _own(conn, lg, done)
     pots = _pots(conn)
     cards = _cards(conn, lg, done)
+    unlinked = _unlinked(conn, done)
     rec = _recurring(cands, done)
     price = _prices(lg, full, done)
-    counts = {"own": len(own), "pots": len(pots), "card": len(cards), "merchants": unsorted_merchant_count(conn),
+    counts = {"own": len(own), "pots": len(pots), "card": len(cards), "unlinked": len(unlinked),
+              "merchants": unsorted_merchant_count(conn),
               "recurring": len(rec), "price": len(price)}
-    return {"items": own + pots + cards + rec + price, "counts": counts, "total": sum(counts.values())}
+    return {"items": own + pots + cards + unlinked + rec + price, "counts": counts, "total": sum(counts.values())}
 
 
 def count(conn: sqlite3.Connection) -> int:

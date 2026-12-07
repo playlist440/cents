@@ -326,6 +326,8 @@ export function generate({ today = todayISO(), empty = false } = {}) {
     if (month === 7) add({ date: dateIn(period, 1), amount: 80000, name: 'Spaarrekening', key: 'spaarrekening', cat: 'sparen', method: 'internal', kind: 'transfer', transfer: ACC.savings, iban: IBAN.savings, description: 'Vakantie 48213 terug', counterparty: 'Spaarrekening' });
     // one transfer to savings sorted in a spending bakje by hand: a question in Beoordelen (1.16.2)
     if (off === -1) add({ date: dateIn(period, 19), amount: -20000, name: 'Spaarrekening', key: 'spaarrekening', cat: 'vakantie', method: 'internal', kind: 'transfer', transfer: ACC.savings, iban: IBAN.savings, description: 'Vakantie extra', counterparty: 'Spaarrekening', source: 'user' });
+    // a transfer in Sparen without an account number: not linked to the savings account (1.24), a question in Beoordelen
+    if (off === -2) add({ date: dateIn(period, 9), amount: -10000, name: 'Overboeking', key: 'overboeking', cat: 'sparen', method: 'transfer', iban: '', description: 'Spaargeld', counterparty: 'Overboeking' });
     if (off >= -5 && off % 2 === 0) add({ date: dateIn(period, 12), amount: -5000, name: 'Spaarrekening', key: 'spaarrekening', cat: 'sparen', method: 'internal', kind: 'transfer', transfer: ACC.savings, iban: IBAN.savings, description: 'Fiets', counterparty: 'Spaarrekening' });
 
     // the child's account: € 25 a month, not own money (bakje Kinderen, 1.18)
