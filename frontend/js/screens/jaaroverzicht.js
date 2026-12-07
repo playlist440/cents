@@ -12,7 +12,7 @@ import { html, useState, useRef } from '../vendor/preact-htm.js';
 import { api } from '../api.js';
 import { useQuery, useStore, categoryById } from '../store.js';
 import { navigate, replaceQuery } from '../router.js';
-import { euros, monthLabel, monthSmart, shiftPeriod, plural, capitalize, number, percent } from '../format.js';
+import { euros, monthLabel, monthSmart, shiftPeriod, plural, capitalize, percent } from '../format.js';
 import { Screen } from '../components/Screen.js';
 import { Card } from '../components/Card.js';
 import { Section, List, ListRow } from '../components/List.js';
@@ -25,6 +25,7 @@ import { useMedia, useLayout } from '../hooks.js';
 import { EmojiTile } from '../components/EmojiTile.js';
 import { BarChart } from '../charts/BarChart.js';
 import { Sparkline } from '../charts/Sparkline.js';
+import { MerchantRows } from './_merchants.js';
 import { colorVar } from '../colors.js';
 import { drawIn, useFirstRender } from '../anim.js';
 import { useTable, SortHead, TableTools } from '../components/SortableTable.js';
@@ -134,13 +135,7 @@ function MonthView({ period, trends, desk }) {
     <ul class="inset">${r.largest.map((tx) => html`<${TxRow} key=${tx.id} tx=${tx} date onClick=${() => openTransaction(tx)} />`)}</ul>
   </${desk ? DeskCard : Section}>`;
   const top = r?.merchants?.length > 0 && html`<${desk ? DeskCard : Section} title="Top winkels">
-    <${List}>
-      ${r.merchants.slice(0, 6).map((m, i) => html`<${ListRow} key=${m.merchant_key}
-        leading=${html`<span class="jo-rank num" aria-hidden="true">${i + 1}</span>`}
-        title=${m.merchant_name} subtitle=${[categoryById(m.category_id)?.name, `${number(m.count)}×`].filter(Boolean).join(' · ')}
-        value=${html`<span class="num jo-total">${euros(m.cents)}</span>`}
-        chevron onClick=${() => navigate('/transacties', { query: { merchant_key: m.merchant_key, period } })} />`)}
-    </${List}>
+    <${MerchantRows} items=${r.merchants} limit=${6} period=${period} />
   </${desk ? DeskCard : Section}>`;
   if (desk) {
     return html`${core}
@@ -389,16 +384,7 @@ function TopMerchants({ items, months, desk = false }) {
   const Wrap = desk ? DeskCard : Section;
   const n = months || 12;
   return html`<${Wrap} title=${`Top winkels · ${n} mnd`}>
-    <${List}>
-      ${items.slice(0, 8).map((m, i) => {
-        const cat = categoryById(m.category_id);
-        return html`<${ListRow} key=${m.merchant_key}
-          leading=${html`<span class="jo-rank num" aria-hidden="true">${i + 1}</span>`}
-          title=${m.merchant_name} subtitle=${[cat?.name, `${number(m.count)}×`].filter(Boolean).join(' · ')}
-          value=${html`<span class="num jo-total">${euros(m.cents)}</span>`}
-          chevron onClick=${() => navigate('/transacties', { query: { merchant_key: m.merchant_key } })} />`;
-      })}
-    </${List}>
+    <${MerchantRows} items=${items} limit=${8} />
   </${Wrap}>`;
 }
 

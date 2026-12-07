@@ -24,6 +24,8 @@ def _kind(key: str) -> str:
         return "own"
     if key.startswith(("price:", "pinprice:")):
         return "price"
+    if key.startswith("card:"):
+        return "card"
     return "recurring"
 
 

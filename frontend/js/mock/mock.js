@@ -10,7 +10,7 @@ import { generate } from './data.js';
 import { mortgagePlan, annuity, isDeductible } from './mortgage-plan.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.20.0-mock';
+const VERSION = '1.20.1-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -353,7 +353,8 @@ function earlyIncome() {
 
 function settlementUnexplained() {
   return cached('settle', () => {
-    // per credit card: a settlement is explained by that card's manual purchases before it
+    // per credit card: a settlement explains that card's oldest open manual purchases first; one
+    // still open after two settlements no longer counts as open (services/ledger.py STALE_CYCLES)
     const map = new Map();
     const byAccount = new Map();
     const isSettle = (t) => t.kind === 'settlement';
@@ -362,17 +363,36 @@ function settlementUnexplained() {
       .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (isSettle(a) - isSettle(b)) || a.id - b.id));
     for (const t of list) {
       const acc = isSettle(t) ? t.transfer_account_id : t.account_id;
-      const st = byAccount.get(acc) || { outstanding: 0, unexplained: 0, last: null };
+      const st = byAccount.get(acc) || { outstanding: 0, unexplained: 0, last: null, open: [], spare: 0, stale: [] };
+      const take = (cents) => {
+        let used = 0;
+        while (st.open.length && used < cents) {
+          const x = st.open[0];
+          const part = Math.min(x.left, cents - used);
+          x.left -= part; used += part;
+          if (x.left <= 0) st.open.shift();
+        }
+        return used;
+      };
       if (isSettle(t)) {
         const pay = -t.amount_cents;
-        const explained = pay > 0 ? Math.min(pay, Math.max(0, st.outstanding)) : 0;
-        st.outstanding -= explained;
+        const explained = pay > 0 ? take(pay) : 0;
         st.unexplained += pay - explained;
         st.last = pay - explained;
         map.set(t.id, pay - explained);
+        for (const x of st.open) x.seen += 1;
+        for (const x of st.open.filter((y) => y.seen >= 2)) {
+          st.open.splice(st.open.indexOf(x), 1);
+          st.stale.push({ id: x.tx.id, date: x.tx.date, open_cents: x.left });
+        }
+      } else if (t.amount_cents < 0) {
+        const use = Math.min(st.spare, -t.amount_cents);
+        st.spare -= use;
+        if (-t.amount_cents > use) st.open.push({ tx: t, left: -t.amount_cents - use, seen: 0 });
       } else {
-        st.outstanding += -t.amount_cents;
+        st.spare += t.amount_cents - take(t.amount_cents);
       }
+      st.outstanding = st.open.reduce((s2, x) => s2 + x.left, 0) - st.spare;
       byAccount.set(acc, st);
     }
     return { map, byAccount };
@@ -673,9 +693,14 @@ function recurringItems() {
         price_suggestion: newer.length ? { to_cents: newer[newer.length - 1].amount_cents, date: newer[newer.length - 1].date, transaction_id: newer[newer.length - 1].id } : null,
         tx_ids: txs.map((t) => t.id) });
     }
+    // purchases typed over from a credit-card statement count too (recurring.candidate_rows), but
+    // not the ones Cents made for a card subscription, nor real ones that took a due date's place:
+    // those belong to the subscription's own item (H3, 1.19.1)
+    const replaced = new Set([...cached('subplan', subPlan).values()].flatMap((x) => x.hits));
+    const typedOnCard = (t) => t.manual && accById(t.account_id)?.type === 'credit' && !t.manual_sub_id && !replaced.has(t.id);
     for (const t of db.transactions) {
       if (pinned.has(t.id)) continue;
-      if (!isCashflow(t) || t.manual || t.method === 'card' || t.method === 'atm' || t.kind === 'settlement') continue;
+      if (!isCashflow(t) || (t.manual && !typedOnCard(t)) || (t.method === 'card' && !typedOnCard(t)) || t.method === 'atm' || t.kind === 'settlement') continue;
       const c = catById(t.category_id);
       if (!c || c.grp === 'internal') continue;
       const dir = t.amount_cents < 0 ? 'out' : 'in';
@@ -869,7 +894,9 @@ function checklistData() {
   const once = pays.filter((t) => catById(t.category_id)?.grp === 'fixed' && !inItem.has(t.id) && !t.manual_sub_id && t.merchant_key && perName.get(t.merchant_key) === 1 && !maybeYearly(t))
     .sort((a, b) => a.amount_cents - b.amount_cents).slice(0, 20)
     .map((t) => ({ id: t.id, date: t.date, name: t.merchant_name, amount_cents: t.amount_cents, category_id: t.category_id }));
-  const looks = rec.filter((i) => i.direction === 'out' && i.status !== 'ended' && !i.own_account && !i.manual && !i.variable
+  // bank fees: Cents itself puts them in Overig (classify/engine.py); the checklist finds them
+  const fee = new Set(db.transactions.filter((t) => t.method === 'fee').map((t) => t.id));
+  const looks = rec.filter((i) => !((i.tx_ids || []).length && i.tx_ids.every((id) => fee.has(id))) && i.direction === 'out' && i.status !== 'ended' && !i.own_account && !i.manual && !i.variable
       && ['monthly', 'quarterly', 'half-year', 'yearly'].includes(i.frequency) && catById(i.category_id)?.grp === 'daily'
       && !['unsorted'].includes(catById(i.category_id)?.key))
     .sort((a, b) => a.per_month_cents - b.per_month_cents).slice(0, 20).map((i) => ({ ...clBrief(i), tx_ids: i.tx_ids || [] }));
@@ -1797,8 +1824,16 @@ function reviewQueue() {
   }
   const pots = [...byCat].filter(([, gs]) => gs.length > 1).map(([cid, gs]) => ({ kind: 'pots', key: `pots:${cid}`, name: catById(cid)?.name, category_id: cid,
     goals: gs.map((g) => ({ id: g.id, name: g.name, emoji: g.emoji })) }));
-  const counts = { own: own.length, pots: pots.length, merchants: sortQueue().length, recurring: rec.length, price: price.length };
-  return { items: [...own, ...pots, ...rec, ...price], counts, total: counts.own + counts.pots + counts.merchants + counts.recurring + counts.price };
+  // credit-card purchases still open after two settlements: one question per card (review._cards, 1.20.1)
+  const card = [...settlementUnexplained().byAccount].map(([acc, st]) => {
+    const total = st.stale.reduce((s2, x) => s2 + x.open_cents, 0);
+    const key = `card:${acc}|${total}`;
+    return total && !done[key] ? { kind: 'card', key, account_id: acc, name: accById(acc)?.name || 'Creditcard', open_cents: total, count: st.stale.length,
+      since: st.stale.reduce((m, x) => (x.date < m ? x.date : m), st.stale[0].date), until: st.stale.reduce((m, x) => (x.date > m ? x.date : m), st.stale[0].date),
+      tx_ids: st.stale.map((x) => x.id) } : null;
+  }).filter(Boolean);
+  const counts = { own: own.length, pots: pots.length, card: card.length, merchants: sortQueue().length, recurring: rec.length, price: price.length };
+  return { items: [...own, ...pots, ...card, ...rec, ...price], counts, total: counts.own + counts.pots + counts.card + counts.merchants + counts.recurring + counts.price };
 }
 
 /* ======================================================================================

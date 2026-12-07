@@ -103,8 +103,11 @@ def signals(conn: sqlite3.Connection, lg: ledger_mod.Ledger) -> dict:
     once = [r for r in rows if r["grp"] == "fixed" and r["id"] not in by_tx and not r.get("manual_sub_id")
             and r["merchant_key"] and per_name.get(r["merchant_key"]) == 1 and not maybe_yearly(r)]
     once.sort(key=lambda r: r["amount_cents"])
+    # bank fees: Cents itself puts them in Overig (classify/engine.py); the checklist finds them
+    fees = {r["id"] for r in lg.rows if r["method"] == "fee"}
     looks = [i for i in recurring.items(conn)
-             if i["direction"] == "out" and i["status"] != "ended" and not i.get("own_account")
+             if not (i.get("tx_ids") and set(i["tx_ids"]) <= fees)
+             and i["direction"] == "out" and i["status"] != "ended" and not i.get("own_account")
              and not i.get("manual") and not i.get("variable") and i["frequency"] in STEADY
              and recurring.group_of(lg, i) == "daily"
              and lg.categories.get(i["category_id"] or -1, {}).get("key") not in (None, "unsorted")]

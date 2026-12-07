@@ -1,7 +1,7 @@
 /* Shared components. Screen-specific styles live in css/screen-<name>.css. */
 
 /* ---------- Pressed / hover states (no sticky hover on touch) ---------- */
-.btn, .card.is-pressable, .chip, .navbtn, .tab, .ms-arrow, .ms-label, .sheet-btn, .side-item, .emoji-opt, .color-opt, .seg-item, .toast-action {
+.btn, .card.is-pressable, .chip, .navbtn, .tab, .ms-arrow, .ms-label, .sheet-btn, .emoji-opt, .color-opt, .seg-item, .toast-action {
   transition: transform 260ms var(--spring-lin), opacity 200ms linear, background-color 200ms linear, filter 200ms linear;
 }
 .row.is-button, .menu-item, .mg-month, .show-all { transition: background-color 250ms linear; }
@@ -89,6 +89,7 @@
   color: var(--label);
 }
 .side-item svg { color: var(--tint); flex: none; }
+/* selection moves at once, like a Finder sidebar: a fading background would light two items */
 /* the views of Transacties, indented under it without icons (Mail, Muziek) */
 .side-item.side-sub { height: 32px; padding-left: 40px; font-weight: 400; }
 .side-item.side-sub.is-active { font-weight: 600; }

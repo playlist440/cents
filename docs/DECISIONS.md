@@ -977,3 +977,11 @@ Na de toets van de designer, met de keuzes van de gebruiker:
 - **Beoordelen:** de rij "te beoordelen" staat alleen bij Lijst; het tabje heeft het getal. Teller overal oranje: werk dat wacht, geen fout. De kaart Eigen geld toont 🐷, de rekening en het eind van het IBAN.
 - **Instellingen:** Kleine bedragen, Koersen en Meldingen zijn voorkeuren, geen aannames, en staan nu in Instellingen › Algemeen.
 - **Taal:** één term voor een betaling zonder bakje: "Nog te sorteren" (actie: "Kies bakje…"). Bewerkbladen bewaren met "Bewaar".
+
+## Kleine punten (1.20.1, 2026-12-07)
+
+- **Oude kaartaankopen:** een afrekening dekt de oudste open kaartaankopen eerst. Wat na twee afrekeningen nog open staat, telt niet meer als openstaand bij Nog te besteden en Vermogen. Zo groeit "openstaand" niet eindeloos als een aankoop dubbel is ingetypt of nooit wordt afgerekend. De uitgave blijft in zijn bakje staan. Welke aankoop de afrekening oversloeg, is niet te zeggen (het geld is hetzelfde): Beoordelen vraagt daarom één keer per kaart met het totaal ("Niet afgerekend": Klopt / Bekijk), niet per aankoop. Een nieuw totaal vraagt opnieuw. Wordt zo'n aankoop later alsnog afgerekend, dan telt die afrekening als Creditcard-uitgave; dat risico is klein en zichtbaar.
+- **Bankkosten:** Cents zet bankkosten zelf in Overig. De checklist vindt ze via de post Bankkosten, dus "Lijkt een vaste last" noemt ze niet meer (backend en demo). Liever dan de demo-bankkosten in een vast bakje te zetten, wat bij echte gebruikers het signaal had laten staan.
+- **Zijbalk:** de selectie verspringt meteen, zonder vervaging van de achtergrond: met een overgang van 200 ms lichtten even twee items tegelijk op.
+- **Top winkels:** één weergave (`screens/_merchants.js`) in Inzichten en het bakjedetail: rangnummer, aantal, totaal, en een tik toont de betalingen.
+- **Demo:** kaartaankopen op de creditcard tellen mee in de herkenning van vaste lasten, zoals in de backend (behalve aankopen van een kaart-abonnement). Een eenmalige MediaMarkt-aankoop in een vast bakje laat "Eenmalig in een vast bakje" zien.

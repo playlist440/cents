@@ -5,6 +5,8 @@
 2. merchants still to sort (learning.sort_queue; only counted here, the client loads them).
    `pots` (1.19.1): a bakje linked to two or more active potjes (from before a bakje could hold
    only one): its spending would be reserved twice. Pick one; the others let go of the bakje.
+   `card` (1.20.1): credit-card purchases still open after two settlements (ledger.STALE_CYCLES)
+   no longer count as open on the card: one question per card with the total. Klopt / Bekijk.
 3. `recurring`: a newly recognised fixed cost (live, money out, not to an own account, not
    marked by hand) that was not confirmed yet: Ja (confirmed) / Geen vaste last (ignored).
    What was recognised before this queue existed starts confirmed (the baseline, taken once):
@@ -28,7 +30,7 @@ from .imports import unsorted_merchant_count
 BASELINE = "_review_baseline"
 OWN_DAYS = 365
 PRICE_DAYS = 92             # a price rise older than about three months is not asked
-KINDS = ("own", "pots", "recurring", "price")
+KINDS = ("own", "pots", "card", "recurring", "price")
 
 
 def done_keys(conn: sqlite3.Connection) -> set[str]:
@@ -96,6 +98,23 @@ def _pots(conn: sqlite3.Connection) -> list[dict]:
             for cid, gs in by_cat.items() if len(gs) > 1]
 
 
+def _cards(conn: sqlite3.Connection, lg: ledger_mod.Ledger, done: set[str]) -> list[dict]:
+    """One question per card: which purchase the settlements left out cannot be told (the money
+    is the same), so the card and the total that stopped counting as open are asked."""
+    names = {r["id"]: r["name"] for r in db.rows(conn, "SELECT id, name FROM accounts")}
+    out = []
+    for acc, st in lg.credit.items():
+        stale = st.get("stale") or []
+        total = sum(x["open_cents"] for x in stale)
+        key = f"card:{acc}|{total}"
+        if not total or key in done:
+            continue
+        out.append({"kind": "card", "key": key, "account_id": acc, "name": names.get(acc) or "Creditcard",
+                    "open_cents": total, "count": len(stale), "since": min(x["date"] for x in stale),
+                    "until": max(x["date"] for x in stale), "tx_ids": [x["id"] for x in stale]})
+    return out
+
+
 def _recurring(cands: list[dict], done: set[str]) -> list[dict]:
     out = [{"kind": "recurring", "key": i["key"], "name": i["name"], "merchant_key": i["merchant_key"],
             "amount_cents": i["amount_cents"], "frequency": i["frequency"], "variable": i["variable"],
@@ -134,7 +153,7 @@ def _prices(lg: ledger_mod.Ledger, full: list[dict], done: set[str]) -> list[dic
 
 
 def queue(conn: sqlite3.Connection) -> dict:
-    """{items: own + pots + recurring + price (merchants come from /sort/queue), counts, total}."""
+    """{items: own + pots + card + recurring + price (merchants come from /sort/queue), counts, total}."""
     lg = ledger_mod.get(conn)
     full = recurring.full_items(conn)
     cands = _candidates(lg, full)
@@ -142,11 +161,12 @@ def queue(conn: sqlite3.Connection) -> dict:
     done = done_keys(conn)
     own = _own(conn, lg, done)
     pots = _pots(conn)
+    cards = _cards(conn, lg, done)
     rec = _recurring(cands, done)
     price = _prices(lg, full, done)
-    counts = {"own": len(own), "pots": len(pots), "merchants": unsorted_merchant_count(conn),
+    counts = {"own": len(own), "pots": len(pots), "card": len(cards), "merchants": unsorted_merchant_count(conn),
               "recurring": len(rec), "price": len(price)}
-    return {"items": own + pots + rec + price, "counts": counts, "total": sum(counts.values())}
+    return {"items": own + pots + cards + rec + price, "counts": counts, "total": sum(counts.values())}
 
 
 def count(conn: sqlite3.Connection) -> int:

@@ -6,13 +6,14 @@
 import { html, useState } from '../vendor/preact-htm.js';
 import { api } from '../api.js';
 import { useStore, useQuery, categoryById, invalidate } from '../store.js';
-import { euros, money, monthLabel, monthSmart, plural } from '../format.js';
+import { euros, monthLabel, monthSmart } from '../format.js';
 import { Screen, NavButton } from '../components/Screen.js';
 import { EmojiTile } from '../components/EmojiTile.js';
 import { Card } from '../components/Card.js';
-import { Section, List, ListRow } from '../components/List.js';
+import { Section, List } from '../components/List.js';
 import { TxRow } from '../components/TxRow.js';
 import { PartRow } from './_costs.js';
+import { MerchantRows } from './_merchants.js';
 import { Skeleton } from '../components/Feedback.js';
 import { Sheet, SheetButton } from '../components/Sheet.js';
 import { TextField } from '../components/Fields.js';
@@ -72,10 +73,7 @@ export function Bakje({ params, query }) {
     </${Card}>
 
     ${data?.merchants?.length > 0 && html`<${Section} title=${income ? 'Van wie' : 'Top winkels'}>
-      <${List}>
-        ${data.merchants.slice(0, 5).map((m) => html`<${ListRow} key=${m.merchant_key} title=${m.merchant_name}
-          subtitle=${plural(m.count, 'betaling', 'betalingen')} value=${html`<span class="num">${money(m.cents)}</span>`} />`)}
-      </${List}>
+      <${MerchantRows} items=${data.merchants} limit=${5} period=${period} showCategory=${false} />
     </${Section}>`}
 
     ${data && html`<${Section} title=${isCurrent ? 'Deze maand' : monthSmart(period)[0].toUpperCase() + monthSmart(period).slice(1)}>

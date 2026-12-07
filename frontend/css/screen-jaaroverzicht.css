@@ -37,8 +37,8 @@
 /* Inzichten (1.16.1): Maand | 12 mnd and the month switcher; the month view's bakje rows */
 .iz-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 4px 0 12px; }
 .iz-bar .segmented { flex: none; width: 180px; }
-.iz-sub { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.iz-sub .spark { flex: none; }
+.iz-sub { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.iz-sub .spark { flex: none; overflow: hidden; }
 .iz-sub > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .iz-val { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 1px; }
 .iz-val small, .iz-parts { font: 400 var(--fs-caption1)/1.2 var(--font); }

@@ -8,7 +8,8 @@ Rules (SPEC 4.1 and 7):
 - `income` group: income. `fixed`/`daily`: spending, a positive amount is a refund.
   `unsorted`: money out is daily spending, money in is income. `saving`: money out of checking
   is saved, money back in is withdrawn. `internal` never counts.
-- Credit card: a settlement is explained by the manual purchases outstanding before it; only
+- Credit card: a settlement is explained by the manual purchases outstanding before it (oldest
+  first; one still open after two settlements stops counting as open, 1.20.1); only
   the unexplained rest counts as daily spending in bakje `creditcard`. Payments to the card
   company without a credit-card account are fully unexplained.
 - Mortgage (services/mortgage.py): the full linked payment of the lender is a fixed cost, as it
@@ -94,7 +95,7 @@ class Ledger:
     cat_ids: dict[str, int]
     rows: list[dict]
     flows: dict[str, Flows]
-    credit: dict[int, dict]          # credit account id -> {outstanding, events, last_unexplained}
+    credit: dict[int, dict]          # credit account id -> {outstanding, events, last_unexplained, stale}
     unsorted_cat: int
     last_imported: date | None = None     # latest imported transaction date (not in the future)
     last_import_at: date | None = None    # day of the latest import
@@ -171,8 +172,14 @@ _SELECT = """
 """
 
 
+STALE_CYCLES = 2     # a card purchase still open after two settlements no longer counts as open
+
+
 def _credit_card(rows: list[dict], credit_ids: set[int]) -> tuple[dict[int, int], dict[int, dict]]:
-    """Unexplained part per settlement transaction id, and the state per credit account."""
+    """Unexplained part per settlement transaction id, and the state per credit account.
+    A settlement explains the oldest open purchases first. A purchase still (partly) open after
+    STALE_CYCLES settlements no longer counts as open (1.20.1): it is listed in `stale` and asked
+    in Beoordelen. Its spending stays in its bakje."""
     events: dict[int, list[tuple[str, int, dict]]] = {a: [] for a in credit_ids}
     for r in rows:
         if r["account_type"] == "credit":
@@ -182,19 +189,44 @@ def _credit_card(rows: list[dict], credit_ids: set[int]) -> tuple[dict[int, int]
     unexplained: dict[int, int] = {}
     state: dict[int, dict] = {}
     for account_id, evs in events.items():
-        outstanding, history, last_unexplained = 0, [], None
+        open_: list[list] = []                 # [row, remaining cents, settlements seen]
+        history, last_unexplained, stale = [], None, []
+        spare = 0                              # a refund before anything was open: lowers what comes
+
+        def take(cents: int) -> int:
+            used = 0
+            while open_ and used < cents:
+                x = open_[0]
+                part = min(x[1], cents - used)
+                x[1] -= part
+                used += part
+                if x[1] <= 0:
+                    open_.pop(0)
+            return used
+
         for day, is_settlement, r in sorted(evs, key=lambda e: (e[0], e[1], e[2]["id"])):
             if not is_settlement:
-                outstanding += -r["amount_cents"]
+                if r["amount_cents"] < 0:
+                    cents = -r["amount_cents"]
+                    use = min(spare, cents)
+                    spare -= use
+                    if cents > use:
+                        open_.append([r, cents - use, 0])
+                else:                          # a refund on the card lowers what is open
+                    spare += r["amount_cents"] - take(r["amount_cents"])
             else:
                 pay = -r["amount_cents"]
-                explained = min(pay, max(0, outstanding)) if pay > 0 else 0
-                outstanding -= explained
+                explained = take(pay) if pay > 0 else 0
                 unexplained[r["id"]] = pay - explained
                 last_unexplained = pay - explained
-            history.append((day, outstanding))
-        state[account_id] = {"outstanding": outstanding, "events": history,
-                             "last_unexplained": last_unexplained}
+                for x in open_:
+                    x[2] += 1
+                for x in [x for x in open_ if x[2] >= STALE_CYCLES]:
+                    open_.remove(x)
+                    stale.append({"id": x[0]["id"], "date": x[0]["date"], "open_cents": x[1]})
+            history.append((day, sum(x[1] for x in open_) - spare))
+        state[account_id] = {"outstanding": sum(x[1] for x in open_) - spare, "events": history,
+                             "last_unexplained": last_unexplained, "stale": stale}
     return unexplained, state
 
 

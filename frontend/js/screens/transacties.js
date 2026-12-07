@@ -204,7 +204,7 @@ export function Transacties({ query }) {
   qRef.current = qText;
   useEffect(() => { if ((query.q || '') !== qRef.current.trim()) setQText(query.q || ''); }, [query.q]);
   // a new search or filter starts at the top of the list
-  useEffect(() => { document.querySelectorAll('.screen-content, .td-list, .tx-table-wrap').forEach((el) => { if (el.scrollTop) el.scrollTop = 0; }); if (window.scrollY) window.scrollTo(0, 0); }, [query.q, query.cat, query.account, query.tag]);
+  useEffect(() => { document.querySelectorAll('.screen-content, .td-list, .tx-table-wrap').forEach((el) => { if (el.scrollTop) el.scrollTop = 0; }); if (window.scrollY) window.scrollTo(0, 0); }, [query.q, query.category_id, query.account_id, query.tag_id, query.merchant_key, query.period]);
   useEffect(() => {
     if ((qText.trim() || '') === (filters.q || '')) return;
     const t = setTimeout(() => { if (page.active) replaceQuery({ q: qText.trim() || undefined }); }, 260);

@@ -303,6 +303,8 @@ export function generate({ today = todayISO(), empty = false } = {}) {
       }
     }
     if (month === 3) add({ date: dateIn(period, 11), amount: -48600, name: 'Booking.com', key: 'booking com', cat: 'vakantie', method: 'ideal' });
+    // a phone bought once and put in a fixed bakje: Checklist › "Eenmalig in een vast bakje"
+    if (off === -2) add({ date: dateIn(period, 9), amount: -34900, name: 'MediaMarkt', key: 'mediamarkt', cat: 'telecom', method: 'card', mcc: '5732' });
     if (month === 12) {
       add({ date: dateIn(period, 3), amount: -cents(60, 140), name: 'Intertoys', key: 'intertoys', cat: 'cadeaus', method: 'card', tags: [4], mcc: '5945' });
       add({ date: dateIn(period, 18), amount: -cents(80, 160), name: 'Bol', key: 'bol', cat: 'cadeaus', method: 'ideal' });

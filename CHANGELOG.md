@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.20.1 — 2026-12-07
+
+Creditcard
+- Een kaartaankoop die na twee afrekeningen nog openstaat, telt niet meer als openstaand bij Nog te besteden en Vermogen. Beoordelen vraagt er één keer per kaart naar: Klopt of Bekijk.
+
+Transacties
+- Top winkels ziet er in Inzichten en bij een bakje hetzelfde uit, en een tik toont de betalingen.
+- Op de iPhone staat het lijntje in Inzichten los van de tekst ernaast.
+- Een filter op rekening, bakje, winkel of maand begint de lijst weer bovenaan.
+- Checklist: bankkosten staan niet meer bij "Lijkt een vaste last".
+
+Mac
+- In de zijbalk verspringt de selectie meteen, zonder dat twee items even tegelijk oplichten.
+
 ## 1.20.0 — 2026-12-07
 
 Potjes

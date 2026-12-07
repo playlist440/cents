@@ -359,9 +359,13 @@ changes (source `user`). Tags work the same way with `tag_always=true`.
 - **Credit card** (manual): the user adds purchases by hand (they count as spending in their
   bakje on the purchase date). The card company's monthly direct debit (matched via the account's
   `match` keywords, default `["international card services", "ics"]`) is `kind=settlement`,
-  category `creditcard`. For each settlement: `explained = min(amount, outstanding before)`;
-  the unexplained rest counts as spending in bakje `creditcard`'s stand-in "Creditcard" line of
-  that month, so totals are right even if nobody enters purchases.
+  category `creditcard`. For each settlement: `explained = min(amount, outstanding before)`,
+  taken from the oldest open purchases first; the unexplained rest counts as spending in bakje
+  `creditcard`'s stand-in "Creditcard" line of that month, so totals are right even if nobody
+  enters purchases. A purchase still (partly) open after two settlements no longer counts as
+  outstanding (Nog te besteden, Vermogen; its spending stays in its bakje) and the card becomes
+  one Beoordelen card `{kind: "card", key: "card:<account_id>|<cents>", account_id, name,
+  open_cents, count, since, until, tx_ids}`: Klopt / Bekijk (1.20.1).
 - **Balances.** Checking/savings: `balance_after_cents` of the latest transaction, else the
   manual balance. Net-worth history uses month-end balances carried forward.
 
