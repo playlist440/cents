@@ -106,7 +106,7 @@ function Numbers({ g, archived }) {
     g.shortfall_cents > 0 && ['Gedekt', html`${euros(g.allocated_cents)} <span class="c-warn">−${euros(g.shortfall_cents)}</span>`],
     g.real_cents != null && [`Staat · ${shortDate(g.real_date)}`, euros(g.real_cents)],
     g.used_cents > 0 && ['Uitgegeven deze maand', euros(g.used_cents)],
-    g.monthly_cents > 0 && ['Per maand', euros(g.monthly_cents)],
+    g.monthly_cents > 0 && ['Ingesteld per maand', euros(g.monthly_cents)],
     g.kind === 'goal' && g.needed_per_month_cents > 0 && ['Nodig per maand', html`<span class=${g.status === 'behind' ? 'c-warn' : ''}>${euros(g.needed_per_month_cents)}</span>`],
     cat && ['Bakje', `${cat.emoji} ${cat.name}`],
   ].filter(Boolean);

@@ -43,13 +43,14 @@ def test_split_ratio_and_ledger(client, book, today):
     assert m["payment"]["merchant_key"] == LENDER.lower() and m["payment"]["auto"] is True
     o = client.get("/api/overview?period=2026-10").json()
     assert o["repaid_cents"] == 40000
-    assert o["fixed_cents"] == before["fixed_cents"] - 40000
-    assert o["saved_cents"] == before["saved_cents"] + 40000
-    assert o["result_cents"] == before["result_cents"] + 40000
-    assert o["net_cents"] == before["net_cents"]               # cash out is the same
+    # 1.15: the full payment stays a fixed cost ("over" is what is really left); the repaid
+    # part is only noted, as "waarvan aflossing"
+    assert o["fixed_cents"] == before["fixed_cents"]
+    assert o["saved_cents"] == before["saved_cents"]
+    assert o["result_cents"] == before["result_cents"]
     wonen = next(c for c in client.get("/api/categories").json() if c["key"] == "wonen")["id"]
     cat = next(c for c in o["categories"] if c["category_id"] == wonen)
-    assert cat["spent_cents"] == PAY - 40000                   # interest stays in Wonen
+    assert cat["spent_cents"] == PAY                           # the full payment in Wonen
 
 
 def test_free_unchanged_by_split(client, book, today):
@@ -201,24 +202,21 @@ def test_networth_home_shows_repaid_progress(client, book, today):
 
 
 def test_room_and_health_count_the_full_payment(client, book, today):
-    """The repayment improves the result (it is saving), but it is money that leaves: the potjes
-    advice and the woonlasten use the full payment (expert review 2026-11)."""
+    """The repayment is money that leaves: "over", the potjes advice and the woonlasten use the
+    full payment (1.15)."""
     today("2026-11-15")
     _household(book)
     _setup(client)
     room = client.get("/api/goals").json()["room"]
     # the potjes room uses the one "over per maand" of the Overzicht (audit A5)
-    assert room["avg_over_cents"] == client.get("/api/overview").json()["tempo"]["avg_net_cents"]
-    # ... but the repaid part is not cash: it does not fit in a potje (audit 2026-12 K1)
-    assert room["repaid_cents"] == 40000
-    assert room["available_cents"] == room["avg_over_cents"] - 40000 - room["investing_cents"]
+    assert room["over_cents"] == client.get("/api/overview").json()["tempo"]["avg_net_cents"]
     h = client.get("/api/overview").json()["health"]
     assert h["months"] == 12 and h["income_cents"] == 400000
     assert h["housing"] == {"cents": PAY, "share": round(PAY / 400000, 3)}
     assert h["fixed"]["cents"] == PAY
     # the one "vaste lasten": the % is of the same amount, the repayment included (A4)
     assert h["fixed"]["share"] == round(PAY / 400000, 3) >= h["housing"]["share"]
-    assert h["saving"]["cents"] == 0 and h["saving"]["repaid_cents"] == 40000
+    assert h["saving"]["cents"] == 0                           # aflossing is no saving (1.15)
     assert h["debts"]["known"] is True
     assert h["debts"]["items"][0]["kind"] == "mortgage" and h["debts"]["items"][0]["cents"] > 0
 
@@ -230,7 +228,7 @@ def test_repayment_is_shown_next_to_wonen(client, book, today):
     o = client.get("/api/overview?period=2026-10").json()
     wonen = next(c for c in client.get("/api/categories").json() if c["key"] == "wonen")["id"]
     cat = next(c for c in o["categories"] if c["category_id"] == wonen)
-    assert (cat["spent_cents"], cat["repaid_cents"]) == (PAY - 40000, 40000)
+    assert (cat["spent_cents"], cat["repaid_cents"]) == (PAY, 40000)
     s = client.get(f"/api/categories/{wonen}/summary?period=2026-10").json()
     assert s["repaid_cents"] == 40000
     item = next(i for i in client.get("/api/recurring").json()["items"] if i["name"] == LENDER)

@@ -58,7 +58,7 @@ export function Bakje({ params, query }) {
             aria-label=${room >= 0 ? `Nog ${euros(room)} tot een normale maand` : `${euros(-room)} meer dan een normale maand`}>
             <span style=${{ width: `${Math.min(100, ((data.avg_cents - room) / Math.max(data.avg_cents, data.avg_cents - room)) * 100)}%` }}></span>
             <i style=${{ left: `${(data.avg_cents / Math.max(data.avg_cents, data.avg_cents - room)) * 100}%` }}></i></span>`}
-          ${!scrub && data?.repaid_cents > 0 && html`<div class="bc-label bc-repaid num">aflossing ${euros(data.repaid_cents)}</div>`}
+          ${!scrub && data?.repaid_cents > 0 && html`<div class="bc-label bc-repaid num">waarvan aflossing ${euros(data.repaid_cents)}</div>`}
         </div>
       </div>
       ${data

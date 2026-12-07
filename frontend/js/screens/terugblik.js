@@ -1,6 +1,7 @@
 // Terugblik (SPEC §14 "Recap"): a calm one-page story per period or year.
 //
-//   #/terugblik                 index: a card per year and per complete period, newest first;
+//   #/terugblik                 index: the last 12 months (#/jaaroverzicht), a card per year and
+//                               per complete period, newest first;
 //                               the teaser (first highlight) is fetched when the card scrolls in.
 //   #/terugblik/:period         e.g. #/terugblik/2026-10
 //   #/terugblik/jaar/:year      e.g. #/terugblik/jaar/2025
@@ -59,6 +60,7 @@ export function Terugblik() {
     ${years.length > 0 && html`<section class="rb-ix-sec" aria-labelledby="rb-years">
       <h2 class="rb-ix-h" id="rb-years">Jaren</h2>
       <div class="rb-ix-grid is-years">
+        <${TwelveCard} />
         ${years.map((y) => html`<${IndexCard} key=${'y' + y} q=${{ year: y }} label=${String(y)} current=${cur && String(y) === cur.slice(0, 4)} big />`)}
       </div>
     </section>`}
@@ -87,6 +89,19 @@ function useSeen() {
     return () => io.disconnect();
   }, [seen]);
   return [ref, seen];
+}
+
+/** The rolling twelve months (#/jaaroverzicht): the year view that does not stop at 1 January. */
+function TwelveCard() {
+  return html`<div class="rb-ix-cell">
+    <${Card} class="rb-ix-card is-big" onClick=${() => navigate('/jaaroverzicht')} label="Laatste 12 maanden">
+      <span class="rb-ix-top">
+        <span class="rb-ix-label">Laatste 12 maanden</span>
+        <span class="rb-ix-chev" aria-hidden="true"><${Icon} name="chevron-right" size=${12} stroke=${2.6} /></span>
+      </span>
+      <span class="rb-ix-teaser"><span class="rb-ix-emoji" aria-hidden="true">📊</span><span>Per maand, per bakje en vorig jaar</span></span>
+    </${Card}>
+  </div>`;
 }
 
 function IndexCard({ q, label, current = false, big = false }) {
@@ -200,7 +215,7 @@ function Story({ r, q, desk }) {
       </div>
       <h1 class="rb-title">${capitalize(r.label)}</h1>
       <div class=${'rb-net rounded num' + (over ? '' : ' is-short')}>${euros(Math.abs(t.result_cents))} <span>${over ? 'over' : 'tekort'}</span></div>
-      <p class="rb-sub num">${euros(t.income_cents)} inkomen · ${euros(spent)} uitgegeven${t.saved_cents - (t.repaid_cents || 0) > 0 ? ` · ${euros(t.saved_cents - (t.repaid_cents || 0))} naar sparen` : ''}${t.repaid_cents > 0 ? ` · ${euros(t.repaid_cents)} afgelost` : ''}</p>
+      <p class="rb-sub num">${euros(t.income_cents)} inkomen · ${euros(spent)} uitgegeven${t.saved_cents > 0 ? ` · ${euros(t.saved_cents)} gespaard` : ''}${t.repaid_cents > 0 ? ` · ${euros(t.repaid_cents)} afgelost` : ''}</p>
       ${c.payments > 0 && html`<p class="rb-sub is-quiet num">${plural(c.payments, 'betaling', 'betalingen')} bij ${plural(c.merchants, 'winkel', 'winkels')}${c.days_without_spending > 0 ? ` · ${plural(c.days_without_spending, 'dag', 'dagen')} zonder uitgaven` : ''} · ${longDate(r.from)} – ${longDate(r.to)}</p>`}
     </header>
 
@@ -385,7 +400,7 @@ function Savings({ s, income }) {
     <div class="rb-sec-hrow"><h2 class="rb-sec-h" id="rb-sav">Sparen en potjes</h2><span class="rb-sec-val num">${euros(s.saved_cents)}</span></div>
     ${income > 0 && html`<div class="rb-rate">
       <span class="rb-rate-track" aria-hidden="true"><span style=${{ width: `${Math.max(0, Math.min(1, s.rate)) * 100}%` }}></span></span>
-      <span class="rb-rate-label num">${Math.round(s.rate * 100)}% van je inkomen${s.repaid_cents > 0 ? ', aflossing meegeteld' : ''}</span>
+      <span class="rb-rate-label num">${Math.round(s.rate * 100)}% van je inkomen</span>
     </div>`}
     ${goals.length > 0 && html`<ul class="rb-goals">
       ${goals.map((g) => {

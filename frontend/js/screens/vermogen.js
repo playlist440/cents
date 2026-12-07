@@ -103,10 +103,9 @@ export function Vermogen() {
 function pillarSplit(data, accounts) {
   const sum = (types) => accounts.filter((a) => types.includes(a.type)).reduce((t, a) => t + (a.balance_cents || 0), 0);
   const bank = sum(['checking', 'savings', 'credit']);
-  const locked = accounts.filter((a) => a.locked).reduce((t, a) => t + (a.balance_cents || 0), 0);
   const invest = sum(['investment']);
   const home = data.home?.equity_cents ?? null;
-  return { bank, free: bank - locked, locked, invest, home, hasInvest: accounts.some((a) => a.type === 'investment') };
+  return { bank, invest, home, hasInvest: accounts.some((a) => a.type === 'investment') };
 }
 
 const PILLAR_COLORS = { bank: 'blue', invest: 'indigo', home: 'green' };
@@ -123,8 +122,7 @@ function Pillars({ data, accounts }) {
   </div>`;
 }
 
-/** Verdeling: how the whole net worth is spread over the pillars (its own block: the hero is
- *  Geld op de bank, this is about the total). */
+/** Verdeling: how the whole net worth is spread over the pillars. */
 function Mix({ data, accounts }) {
   const { bank, invest, home, hasInvest } = pillarSplit(data, accounts);
   const segs = [['bank', 'Bank', bank], hasInvest && ['invest', 'Beleggingen', invest],
@@ -161,8 +159,8 @@ const Fact = ({ label, value, tone }) => html`<div class="vm-p-fact"><span>${lab
 function PillarRows({ list }) {
   return html`<div class="vm-p-rows">${list.map((a) => {
     const t = typeInfo(a.type);
-    // a credit card shows what is open, not as a negative number (DECISIONS 2026-11-14)
-    const main = a.type === 'credit' ? money(a.outstanding_cents || 0)
+    // a credit card: what is open, with a minus sign because it comes off (simplification 2026-12)
+    const main = a.type === 'credit' ? money(-(a.outstanding_cents || 0), { negative: true })
       : a.balance_cents == null ? '—' : money(a.balance_cents, { negative: true });
     return html`<button class="vm-p-row" key=${a.id} onClick=${() => navigate(accountPath(a))} aria-label=${`${a.name}, ${main}. Open`}>
       <span class="vm-p-dot" style=${{ '--c': colorVar(t.color) }}><${Icon} name=${t.icon} size=${14} stroke=${2} /></span>
@@ -185,7 +183,7 @@ function BankPillar({ accounts, total, share }) {
       ${checking.length > 0 && html`<${Fact} label="Betaalrekening${checking.length > 1 ? 'en' : ''}" value=${money(sum(checking), { negative: true })} />`}
       ${savings.length > 0 && html`<${Fact} label="Sparen" value=${money(sum(savings), { negative: true })} />`}
       ${fixed.length > 0 && html`<${Fact} label="Vast (niet vrij)" value=${money(sum(fixed), { negative: true })} />`}
-      ${credit.length > 0 && html`<${Fact} label="Creditcard open" value=${money(open)} />`}
+      ${credit.length > 0 && html`<${Fact} label="Creditcard open" value=${money(-open, { negative: true })} />`}
     </div>
     <${PillarRows} list=${[...checking, ...savings, ...fixed, ...credit]} />
   </section>`;
@@ -286,16 +284,11 @@ function Hero({ data, accounts, desk = false }) {
   // vermogensgroei apart: the home's value is not money you put aside
   const homeDiff = pts.length > 1 && pts.at(-1).home_cents != null && pts[0].home_cents != null ? pts.at(-1).home_cents - pts[0].home_cents : null;
   const span = range === '6m' ? 'in 6 maanden' : range === '1j' ? 'in een jaar' : pts.length ? `sinds ${monthLabel(pts[0].month)}` : '';
-  // Vrij vermogen = geld op de bank (betaal- en spaarrekeningen, min wat open staat op de
-  // creditcard). De balk eronder toont hoe het hele vermogen over de drie pijlers verdeeld is.
-  const { free } = pillarSplit(data, accounts || data.accounts || []);
+  // the screen is about the whole: Vermogen is the big number (the chart is the same line); the
+  // money on the bank is the Bank pillar below
   return html`<section class="vm-hero" aria-label="Vermogen">
-    <div class="vm-hero-label">Geld op de bank</div>
-    <div class="vm-hero-amount rounded"><${Amount} cents=${free} whole animate negative /></div>
-    <div class="vm-total">
-      <span class="vm-total-label">${sel ? `Totaal eind ${monthLabel(sel.month)}` : 'Totaal vermogen'}</span>
-      <span class="vm-total-amount num">${money(value, { whole: true, negative: true })}</span>
-    </div>
+    <div class="vm-hero-label">${sel ? `Vermogen eind ${monthLabel(sel.month)}` : 'Vermogen'}</div>
+    <div class="vm-hero-amount rounded"><${Amount} cents=${value} whole animate negative /></div>
     <div class="vm-hero-sub num">${sel
       ? (scrub > 0 ? deltaText(sel.total_cents - pts[scrub - 1].total_cents, 'die maand') : ' ')
       : diff != null ? deltaText(diff, span) : ' '}</div>

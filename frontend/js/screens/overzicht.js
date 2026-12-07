@@ -63,6 +63,7 @@ export function Overzicht({ query }) {
       <${Hero} o=${data} canPrev=${canPrev(data.period, periods)} canNext=${canNext(data.period, periods)} setPeriod=${setPeriod} />
       <${CheckingWarning} o=${data} />
       <${Tiles} o=${data} />
+      <${Tempo} o=${data} />
       ${data.unsorted.merchants > 0 && html`<${SortBanner} n=${data.unsorted.merchants} />`}
       <${Health} h=${data.health} />
       <${WhereItWent} o=${data} />
@@ -108,9 +109,6 @@ function paceStatus(pace) {
   return { text: `${euros(diff)} boven normaal`, warn: true };
 }
 
-/** The repayment counts as over (it lowers the debt), but it is not on the account (audit 2026-12 M3). */
-const repaidNote = (o) => (o.repaid_cents > 0 ? ` · waarvan ${euros(o.repaid_cents)} aflossing` : '');
-
 /** One definition of a month's result: income − fixed − daily (saving is not spending). */
 const resultOf = (o) => o.result_cents ?? o.income_cents - o.fixed_cents - o.daily_cents;
 // Dagelijks in whole euros so that the tiles Vaste lasten + Dagelijks add up to the total of
@@ -126,7 +124,7 @@ function heroModel(o) {
       label: `${r >= 0 ? 'Over' : 'Tekort'} in ${yearLabel(p.id)}`,
       cents: Math.abs(r),
       warn: r < 0,
-      sub: `${euros(o.income_cents)} inkomen · ${euros(o.fixed_cents + o.daily_cents)} uitgegeven${repaidNote(o)}`,
+      sub: `${euros(o.income_cents)} inkomen · ${euros(o.fixed_cents + o.daily_cents)} uitgegeven`,
     };
   }
   const daysLeft = p.days_total - p.day_index + 1;
@@ -136,12 +134,11 @@ function heroModel(o) {
     const spare = f.savings?.free_cents || 0;
     // an old balance or a salary not imported yet: the date in orange and an import button
     const late = f.salary_pending || f.stale;
-    const covered = short && spare >= -f.total_cents;
     const aria = [
       f.as_of && `betaalrekening ${shortDate(f.as_of)}${f.salary_pending ? ', salaris nog niet geïmporteerd' : f.stale ? ', saldo verouderd' : ''}`,
-      spare > 0 && `vrij spaargeld ${euros(spare)}${covered ? ', genoeg om het tekort op te vangen' : ''}`,
+      spare > 0 && !short && `vrij spaargeld ${euros(spare)}`,
     ].filter(Boolean).join(', ');
-    const sub = html`${f.as_of && html`<span class=${late ? 'c-warn' : ''}>betaalrekening ${shortDate(f.as_of)}</span>`}${late && html`<button class="hero-import" onClick=${() => openImport()}>Importeer</button>`}${spare > 0 && html`${f.as_of && ' · '}<span class="hero-spare">${covered && html`<span class="c-good"><${Icon} name="check" size=${12} stroke=${3} /></span> `}Vrij spaargeld ${euros(spare)}</span>`}`;
+    const sub = html`${f.as_of && html`<span class=${late ? 'c-warn' : ''}>betaalrekening ${shortDate(f.as_of)}</span>`}${late && html`<button class="hero-import" onClick=${() => openImport()}>Importeer</button>`}${spare > 0 && !short && html`${f.as_of && ' · '}<span class="hero-spare">Vrij spaargeld ${euros(spare)}</span>`}`;
     return {
       // a negative "te besteden" reads as nonsense: call it what it is
       // a shortfall is dated at its low point (the same day as the checking warning)
@@ -172,7 +169,7 @@ function heroModel(o) {
     label: r >= 0 ? 'Over' : 'Tekort',
     cents: Math.abs(r),
     warn: r < 0,
-    sub: `${euros(o.income_cents)} inkomen · ${euros(o.fixed_cents + o.daily_cents)} uitgegeven${repaidNote(o)}`,
+    sub: `${euros(o.income_cents)} inkomen · ${euros(o.fixed_cents + o.daily_cents)} uitgegeven`,
   };
 }
 
@@ -236,29 +233,20 @@ function FreeBreakdown({ f }) {
 
 const openFree = (e, f) => openPopover(e.currentTarget, () => html`<${FreeBreakdown} f=${f} />`, { width: 310, label: 'Opbouw nog te besteden' });
 
-/** Mean monthly result (income − fixed − daily) of the last three months + 12-month mini bars. */
-function Tempo({ t }) {
-  if (!t) return null;
+/** Mean monthly result (income − fixed − daily) of the last three months + 12-month mini bars:
+ *  its own card under the tiles (the hero is this month only); opens the last 12 months. */
+function Tempo({ o, desk = false }) {
+  const t = o.tempo;
+  if (!o.period.is_current || o.period.kind === 'year' || !t) return null;
   const over = t.avg_net_cents >= 0;
   const text = `${over ? '+' : '−'} ${euros(Math.abs(t.avg_net_cents))}`;
-  return html`<div class="tempo">
-    <span class="tempo-main" aria-label=${`Gemiddeld per maand ${over ? 'over' : 'tekort'} over ${t.periods} maanden: ${euros(Math.abs(t.avg_net_cents))}`}>
-      <span class="tempo-label" aria-hidden="true">Gem. per maand · ${t.periods} mnd</span>
-      <span class=${'tempo-value num' + (over ? '' : ' is-warn')} aria-hidden="true">${text}</span>
+  return html`<button class=${'tempo card is-pressable' + (desk ? ' dk-card' : '')} onClick=${() => navigate('/jaaroverzicht')}
+      aria-label=${`Gemiddeld ${over ? 'over' : 'tekort'} per maand, laatste ${t.periods} maanden: ${euros(Math.abs(t.avg_net_cents))}. Open laatste 12 maanden`}>
+    <span class="tempo-main" aria-hidden="true">
+      <span class="tempo-label">Gem. ${over ? 'over' : 'tekort'} per maand · ${t.periods} mnd</span>
+      <span class=${'tempo-value num' + (over ? '' : ' is-warn')}>${text}</span>
     </span>
     <${NetBars} months=${t.months} />
-  </div>`;
-}
-
-/** "Buffer € X van € Y · Z maanden" with a thin progress bar. */
-function BufferBar({ b }) {
-  if (!b || !b.target_cents) return null;
-  const share = Math.max(0, Math.min(1, b.saved_cents / b.target_cents));
-  const months = b.months != null ? ` · ${String(b.months).replace('.', ',')} ${b.months === 1 ? 'maand' : 'maanden'}` : '';
-  const label = `Buffer ${euros(b.saved_cents)} van ${euros(b.target_cents)}${months}`;
-  return html`<button class="buffer" onClick=${() => navigate(b.goal_id ? `/potjes/${b.goal_id}` : b.source === 'potje' ? '/potjes' : '/instellingen/aannames')} aria-label=${label}>
-    <span class="buffer-text num">${label}</span>
-    <span class="buffer-track" aria-hidden="true"><span class=${'buffer-fill' + (share < 1 ? ' is-short' : '')} style=${{ width: `${Math.max(2, share * 100)}%` }}></span></span>
   </button>`;
 }
 
@@ -305,7 +293,7 @@ function CheckingWarning({ o, desk = false }) {
   const topupDate = pv?.topup_date || first;
   const label = [
     `Voorkom een tekort van ${euros(short)} rond ${shortDate(w.date)}.`,
-    cuts.length ? `Geef tot dan minder uit aan ${cuts.map((c) => `${c.name}: ${euros(c.cut_cents)} minder, hooguit ${euros(c.budget_cents)}`).join('; ')}.` : '',
+    cuts.length ? `Geef tot dan nog hooguit uit aan ${cuts.map((c) => `${c.name}: ${euros(c.budget_cents)}`).join('; ')}.` : '',
     topup > 0 ? (canMove ? `Zet vóór ${shortDate(topupDate)} ${euros(topup)} over uit je buffer of vrij spaargeld.` : `Vul vóór ${shortDate(topupDate)} ${euros(topup)} aan; er staat te weinig vrij spaargeld.`) : '',
   ].filter(Boolean).join(' ');
   const Tag = cuts.length ? 'button' : 'div';
@@ -318,9 +306,8 @@ function CheckingWarning({ o, desk = false }) {
       ${cuts.length
         ? html`<ul class="chk-cuts">${cuts.map((c) => html`<li key=${c.category_id}>
             <span class="chk-cut-name">${c.emoji && html`<span class="chk-cut-emoji">${c.emoji}</span>`}${c.name}</span>
-            <span class="num chk-cut-amt"><b class="c-warn">−${euros(c.cut_cents)}</b> · max ${euros(c.budget_cents)}</span>
-          </li>`)}</ul>
-          ${topup > 0 && html`<span class="chk-warn-sub num">${bijvullen(topupDate)}: <b class="c-warn">${euros(topup)}</b>${canMove ? ' uit je buffer of vrij spaargeld' : ', er staat te weinig vrij spaargeld'}</span>`}`
+            <span class="num chk-cut-amt">${c.budget_cents > 0 ? `nog ${euros(c.budget_cents)}` : 'niets meer'}</span>
+          </li>`)}</ul>`
         : html`<span class="chk-warn-sub num">Onder je ondergrens vanaf ${shortDate(first)} · tekort <b class="c-warn">${euros(short)}</b></span>`}
     </span>
     ${topup > 0 && canMove && !cuts.length && html`<span class="mini-chip tone-warn chk-warn-chip num" aria-hidden="true">${euros(topup)} overzetten</span>`}
@@ -420,7 +407,6 @@ function Hero({ o, canPrev, canNext, setPeriod, desk = false }) {
             <${Amount} key=${p.id} cents=${m.cents} whole animate negative />
           </div>`}
       <div class="hero-sub num">${m.sub}</div>
-      ${p.is_current && m.free && html`<${Tempo} t=${o.tempo} /><${BufferBar} b=${o.buffer} />`}
       ${p.kind === 'year' && o.months?.length > 0 && html`<${YearBars} o=${o} desk=${desk} />`}
       ${pace && html`<div class="hero-pace">
         <div class="pace-head">
@@ -486,7 +472,7 @@ function paceDay(p, i, long = false) {
 function Dashboard({ o, goals, stale, canPrev, canNext, setPeriod }) {
   return html`<div class=${'ov-body ov-dash dk-grid' + (stale ? ' is-stale' : '')}>
     <div class="dk-col-7 ov-hero-card dk-card"><${Hero} o=${o} canPrev=${canPrev} canNext=${canNext} setPeriod=${setPeriod} desk /></div>
-    <div class="dk-col-5 ov-tiles-col dk-stack"><${CheckingWarning} o=${o} desk /><${Tiles} o=${o} /></div>
+    <div class="dk-col-5 ov-tiles-col dk-stack"><${CheckingWarning} o=${o} desk /><${Tiles} o=${o} /><${Tempo} o=${o} desk /></div>
     ${o.unsorted.merchants > 0 && html`<div class="dk-col-12"><${SortBanner} n=${o.unsorted.merchants} /></div>`}
     <div class="dk-col-7 dk-stack"><${WhereTable} o=${o} /><${Upcoming} o=${o} desk /></div>
     <div class="dk-col-5 dk-stack ov-side">
@@ -567,7 +553,7 @@ function YearTiles({ o }) {
       onClick=${() => navigate('/vaste-lasten')} />
     <${Tile} label="Dagelijks" icon="creditcard" color="blue" cents=${dailyShown(o)}
       sub=${py ? `vorig jaar ${euros(Math.round(py.daily_cents * scale))}` : perMonth(pm.daily_cents || 0)} />
-    <${Tile} label="Gespaard" icon="piggy" color="teal" cents=${o.saved_cents} sub=${withRepaid(perMonth(pm.saved_cents || 0), o)}
+    <${Tile} label="Gespaard" icon="piggy" color="teal" cents=${o.saved_cents} sub=${perMonth(pm.saved_cents || 0)}
       onClick=${() => navigate('/potjes')} />
   </div>`;
 }
@@ -581,6 +567,8 @@ function Tiles({ o }) {
   // "normaal": the typical month (bar end) and, this month, the typical spending until today (tick)
   const normalEnd = o.pace?.typical?.length ? o.pace.typical.at(-1) || 0 : 0;
   const normalNow = o.pace?.typical?.length ? o.pace.typical[o.pace.actual.length - 1] || 0 : 0;
+  // this month: the same status as the chart ("op koers" / "€ X boven normaal")
+  const status = p.is_current ? paceStatus(o.pace) : null;
   return html`<div class="tiles">
     <${Tile} label="Inkomen" icon="euro" color="green" cents=${o.income_cents}
       progress=${p.is_current && exp ? o.income_cents / exp : null}
@@ -593,19 +581,15 @@ function Tiles({ o }) {
       onClick=${() => navigate('/vaste-lasten')} />
     <${Tile} label="Dagelijks" icon="creditcard" color="blue" cents=${dailyShown(o)}
       progress=${normalEnd ? o.daily_cents / normalEnd : null} mark=${p.is_current && normalEnd ? normalNow / normalEnd : null}
-      sub=${normalEnd ? `normaal ${euros(normalEnd)}` : ''}
+      sub=${status ? html`<span class=${status.warn ? 'c-warn' : ''}>${status.text}</span>` : normalEnd ? `normaal ${euros(normalEnd)}` : ''}
       aria=${normalEnd ? `Dagelijks ${euros(dailyShown(o))}, normaal ${p.is_current ? `${euros(normalNow)} tot vandaag, ` : ''}${euros(normalEnd)} per maand` : null}
       onClick=${() => navigate('/transacties', { query: { period: p.id, flow: 'out' } })} />
     <${Tile} label="Gespaard" icon="piggy" color="teal" cents=${o.saved_cents}
       progress=${p.is_current && o.saving_upcoming_cents > 0 ? o.saved_cents / savedTotal : null}
-      sub=${withRepaid(p.is_current && o.saving_upcoming_cents > 0 ? `nog ${euros(o.saving_upcoming_cents)}` : '', o)}
+      sub=${p.is_current && o.saving_upcoming_cents > 0 ? `nog ${euros(o.saving_upcoming_cents)}` : ''}
       onClick=${() => navigate('/potjes')} />
   </div>`;
 }
-
-/** Mortgage repaid counts as saved (SPEC §7.2, Uitleg "Aflossing"): its own line on Gespaard. */
-const withRepaid = (sub, o) => (o.repaid_cents > 0
-  ? html`${sub}<span class="tile-sub-line">aflossing ${euros(o.repaid_cents)}</span>` : sub);
 
 /** "nog € X" = fixed costs until payday (outlook.due_until_payday, as the hero's popup); the
  *  overdue ones (outlook.overdue_fixed) get the orange clock. */
@@ -700,7 +684,11 @@ function insightMenu(i, e, context = false) {
 
 function Insights({ o, desk = false }) {
   const pending = usePending();
-  const items = o.insights.filter((i) => !(i.kind === 'unsorted' && o.unsorted.merchants > 0) && !pending.has('insight:' + i.id)).slice(0, 3);
+  // what the hero (a shortfall) or the tempo card already says is not repeated here
+  const shown = (i) => !(i.kind === 'unsorted' && o.unsorted.merchants > 0)
+    && !(i.kind === 'overdrawn' && o.period.is_current && (o.checking_warning || o.free?.total_cents < 0))
+    && !(i.kind === 'tempo' && o.period.is_current && o.tempo);
+  const items = o.insights.filter((i) => shown(i) && !pending.has('insight:' + i.id)).slice(0, 3);
   if (!items.length) return null;
   const more = (i) => html`<button class="insight-more" aria-label="Opties voor deze melding" data-tip="Opties" aria-haspopup="menu"
     onClick=${(e) => { e.stopPropagation(); insightMenu(i, e); }}><${Icon} name="ellipsis" size=${16} stroke=${2.2} /></button>`;
@@ -800,8 +788,11 @@ function healthRows(h) {
   rows.push({
     key: 'buffer', emoji: '🛟', color: 'teal', title: 'Buffer',
     value: b?.months != null ? monthsText(b.months) : 'Nog geen',
+    // one norm, the same as the buffer-potje (its target, else the months of Slimme aannames):
+    // the tick, the amount and "gehaald" all follow it
     sub: b?.months != null && hlSub(html`<${NormBar} value=${b.months} norm=${goal} scale=${Math.max(goal, b.months) * 1.25} more />`,
-      b.target_cents ? `${euros(b.saved_cents)} van ${euros(b.target_cents)}` : euros(b.saved_cents)),
+      !b.target_cents ? euros(b.saved_cents) : b.saved_cents >= b.target_cents ? `${euros(b.saved_cents)} · doel gehaald`
+        : `${euros(b.saved_cents)} van ${euros(b.target_cents)}`),
     label: `Buffer: ${b?.months != null ? monthsText(b.months) : 'nog geen'} uitgaven. Doel ${monthsText(goal)}.`,
     to: b?.source === 'potje' ? '/potjes' : '/instellingen/aannames',
   });
@@ -813,21 +804,18 @@ function healthRows(h) {
       to: '/vaste-lasten',
     });
     rows.push({
-      // with the full mortgage payment: the tile Vaste lasten leaves the repayment out (it is saved)
-      key: 'fixed', emoji: '📌', color: 'indigo', title: 'Vaste lasten met aflossing', value: pctText(h.fixed.share),
+      key: 'fixed', emoji: '📌', color: 'indigo', title: 'Vaste lasten', value: pctText(h.fixed.share),
       sub: hlSub(html`<${NormBar} value=${h.fixed.share} norm=${0.6} />`, `${euros(h.fixed.cents)} per maand`),
-      label: `Vaste lasten met aflossing: ${pctText(h.fixed.share)} van je netto inkomen, ${euros(h.fixed.cents)} per maand. Boven de 60 procent wordt het meestal krap.`,
+      label: `Vaste lasten: ${pctText(h.fixed.share)} van je netto inkomen, ${euros(h.fixed.cents)} per maand. Boven de 60 procent wordt het meestal krap.`,
       to: '/vaste-lasten',
     });
     const sv = h.saving;
-    const repaid = sv.repaid_cents > 0 ? ` · aflossing ${euros(sv.repaid_cents)}` : '';
     rows.push({
-      // without the repayment: that is in Vaste lasten above (the tile Gespaard counts it in)
-      key: 'saving', emoji: '🐷', color: 'pink', title: sv.repaid_cents > 0 ? 'Sparen zonder aflossing' : 'Sparen',
+      key: 'saving', emoji: '🐷', color: 'pink', title: 'Sparen',
       value: sv.cents > 0 ? pctText(sv.share) : 'Niets opzij',
       sub: hlSub(sv.cents > 0 && html`<${NormBar} value=${sv.share} norm=${0.1} scale=${0.4} more />`,
-        `${sv.cents >= 0 ? '' : '− '}${euros(Math.abs(sv.cents))} per maand${repaid}`),
-      label: `Sparen${sv.repaid_cents > 0 ? ' zonder aflossing' : ''}: ${sv.cents > 0 ? pctText(sv.share) + ' van je netto inkomen' : 'niets opzij'}, ${euros(sv.cents)} per maand${repaid}. Vuistregel: 10 procent.`,
+        `${sv.cents >= 0 ? '' : '− '}${euros(Math.abs(sv.cents))} per maand`),
+      label: `Sparen: ${sv.cents > 0 ? pctText(sv.share) + ' van je netto inkomen' : 'niets opzij'}, ${euros(sv.cents)} per maand. Vuistregel: 10 procent.`,
       to: '/potjes',
     });
   }

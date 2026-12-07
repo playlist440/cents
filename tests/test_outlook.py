@@ -366,27 +366,26 @@ def test_health_card(client, book):
     assert h["months"] == 5 and h["income_cents"] == 300000
     assert h["housing"] == {"cents": 100000, "share": 0.333}            # rent
     assert h["fixed"] == {"cents": 110000, "share": 0.367}
-    assert h["saving"] == {"cents": 50000, "share": 0.167, "repaid_cents": 0}
+    assert h["saving"] == {"cents": 50000, "share": 0.167}
     assert h["debts"] == {"known": False, "total_cents": 0, "items": [], "unlisted": [], "later": []}
     b = overview(client)["buffer"]
     assert h["buffer"]["months"] == b["months"] and h["buffer"]["target_months"] == b["target_months"]
     assert client.get("/api/overview?period=2026-01").json()["health"] is None
 
 
-def test_room_leaves_out_investing_and_spread_parts(client, book):
+def test_gespaard_counts_investing_and_over_keeps_spread_parts(client, book):
+    """Investing is saving (1.15): Gespaard includes it, "over" (the tempo) does not drop for it.
+    A spread purchase counts in parts in "over", as everywhere."""
     chk, sav = household(book)
-    before = client.get("/api/goals").json()["room"]["avg_over_cents"]
-    assert before == 300000 - 110000 - 60000
+    before = client.get("/api/goals").json()["room"]
     for m in MONTHS:
         book.tx(chk, f"{m}-27", -20000, "beleggen", "Broker", kind="transfer", method="debit")
     big = book.tx(chk, "2026-01-12", -240000, "huis-tuin", "Keukenzaak", method="debit")
     book.commit()
     client.patch(f"/api/transactions/{big}", json={"spread_months": 24})
     room = client.get("/api/goals").json()["room"]
-    # "over per maand" is the tempo of the Overzicht; recurring investing comes off as its own number
-    assert room["avg_over_cents"] == overview(client)["tempo"]["avg_net_cents"]
-    assert room["investing_cents"] == 20000
-    assert room["available_cents"] == room["avg_over_cents"] - 20000
+    assert room["over_cents"] == overview(client)["tempo"]["avg_net_cents"] < before["over_cents"]
+    assert room["saved_cents"] == before["saved_cents"] + 20000
 
 
 def test_top_merchants_cover_twelve_months(client, book):

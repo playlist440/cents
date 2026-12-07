@@ -107,7 +107,7 @@ def test_debt_split_estimate_with_mortgage(client, book, today):
     assert d["value_cents"] == 1500000 - 11 * 15000 and d["estimated"] is True
     o = client.get("/api/overview?period=2026-10").json()
     assert o["repaid_cents"] == 40000 + 15000
-    assert o["fixed_cents"] == before["fixed_cents"] - 55000
+    assert o["fixed_cents"] == before["fixed_cents"]                    # aflossing is a fixed cost (1.15)
     assert o["net_cents"] == before["net_cents"]
     m = client.get("/api/mortgage").json()
     assert m["debt_cents"] == 20000000 - 11 * 40000                     # mortgage unaffected

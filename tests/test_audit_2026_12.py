@@ -18,7 +18,7 @@ def _cid(client, key):
 
 # ------------------------------------------------------------------ K2: extra aflossing
 
-def test_extra_aflossing_counts_as_repaid_not_as_housing(client, book, today):
+def test_extra_aflossing_is_all_repayment(client, book, today):
     """A one-off € 10.000 to the mortgage lender is repaid in full; only the usual payment is
     split into interest and repayment."""
     chk = book.account("Betaal", "checking", "NL01TEST0000000001")
@@ -34,7 +34,8 @@ def test_extra_aflossing_counts_as_repaid_not_as_housing(client, book, today):
     assert r.status_code == 200, r.text
     normal = client.get("/api/overview?period=2025-12").json()
     jan = client.get("/api/overview?period=2026-01").json()
-    assert jan["fixed_cents"] == normal["fixed_cents"]              # the extra is no housing cost
+    # the extra leaves the account: a fixed cost like the payment, all of it "waarvan aflossing"
+    assert jan["fixed_cents"] == normal["fixed_cents"] + 1000000
     assert jan["repaid_cents"] == normal["repaid_cents"] + 1000000
 
 

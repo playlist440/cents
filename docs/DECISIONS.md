@@ -665,9 +665,8 @@
   defaults to `today.year − 1` and the API refuses the current year. With only last year entered
   everything works: ratio from that year, debt = 31 December of that year minus the repaid share
   of this year's linked payments.
-- **Afgelost is saving, not a bakje.** The repaid share is added to `saved` as `Flows.repaid`
-  (`repaid_cents`) instead of a new builtin category, so no new bakje appears in pickers and
-  sorting. Wonen shows the interest only.
+- **Afgelost is saving, not a bakje.** *(Superseded in 1.15: aflossing is a fixed cost, see
+  "Versimpeling 1.15".)* The repaid share was added to `saved` as `Flows.repaid`.
 - **Cash stays cash.** `net_cents`, Nog te besteden, recurring items, checking projections and
   the buffer's monthly fixed costs (`monthly_fixed` adds `repaid` back) keep the full payment.
 - **One ratio for all payments** (the most recent year, as approved), also for older payments;
@@ -723,3 +722,24 @@ where noted; the user chose on the three open questions.
 - **First period** counts only when the data starts at most three days in (was six): fixed costs
   come right after payday.
 
+## Versimpeling (2026-12-07, 1.15.0)
+
+A financial advisor and a UI designer reviewed Cents for simplification without losing insight
+(seven "Gespaard" figures, five kinds of "over"). The user chose:
+- **Aflossing is a fixed cost.** The full mortgage/debt payment counts in vaste lasten, so
+  "over" is what is really left and the tile equals the Vaste lasten screen. The repaid part is
+  "waarvan aflossing" and shows as vermogensgroei ("Afgelost") on Vermogen and Terugblik.
+- **One Gespaard, from the accounts** (`services/saving.py`): net onto the savings accounts from
+  their own rows, plus other saving bakjes (Beleggen). A withdrawal for a jaarpotje or a
+  possession is the plan, not less saving. The bakje Sparen is only a sorting, no source
+  (fallback without a savings account).
+- **Potjes: Gespaard against Spaardoelen + buffer only**, "over" as the ceiling; Maandpotjes are
+  budget, Jaarpotjes are judged per card (hoort / heeft). "Ruimte" is gone. One verdict line,
+  the figures behind a tap. A card shows only "heeft" (typed) and "hoort" (Cents' division of the
+  savings is no balance). "Ingevoerd" left the Potjes head.
+- **Screens:** the Overzicht hero shows only this month (Tempo is its own card, the buffer lives
+  in Hoe staan we ervoor, the tekort is said once); a bakje in the cut list shows only "nog € X";
+  Jaaroverzicht is "Laatste 12 maanden" under Terugblik; Vermogen's hero is "Vermogen" and the
+  credit card has a minus sign (supersedes the 2026-11-14 choice).
+- Misfiled transfers: only rows in a spending or income bakje (Sparen and Eigen rekeningen count
+  nowhere, which is right), over the same months as Gespaard.

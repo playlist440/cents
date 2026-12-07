@@ -7,7 +7,7 @@ import { html, useState } from '../vendor/preact-htm.js';
 import { api } from '../api.js';
 import { useQuery, invalidate, categoryById, categoryByKey } from '../store.js';
 import { navigate, openSheet } from '../router.js';
-import { euros, money, shortDate, monthLabel, todayISO, addDays } from '../format.js';
+import { euros, money, monthLabel, todayISO, addDays } from '../format.js';
 import { Screen, NavButton } from '../components/Screen.js';
 import { Amount } from '../components/Amount.js';
 import { Card } from '../components/Card.js';
@@ -151,8 +151,8 @@ function Summary({ data, goals }) {
   const fs = data.free_savings;
   const bal = plan.balance_cents;
   const room = data.room;
-  // a Maand-potje is no saving (filled and emptied in the month): not in the advice
-  const monthly = goals.filter((g) => g.kind !== 'pass').reduce((t, g) => t + (g.advice_cents || 0), 0);
+  // only Spaardoelen and the buffer are saving advice; Maand is budget, Jaar is judged per card
+  const monthly = goals.filter((g) => g.kind === 'goal' || g.kind === 'buffer').reduce((t, g) => t + (g.advice_cents || 0), 0);
   const diff = plan.real_difference_cents;
   return html`<section class="pj-head" aria-label="Samenvatting">
     <div class="pj-head-label">${bal != null ? 'Spaarsaldo' : 'In potjes'}</div>
@@ -165,7 +165,6 @@ function Summary({ data, goals }) {
         ${plan.shortfall_cents > 0 && html`<span class="c-warn">Niet gedekt ${euros(plan.shortfall_cents)}</span>`}
       </span>`}
       <span class="pj-split">
-        ${plan.real_cents != null && html`<span>Ingevoerd ${euros(plan.real_cents)}${plan.real_date ? ` · ${shortDate(plan.real_date)}` : ''}</span>`}
         ${diff != null && Math.abs(diff) >= 1000 && html`<span class="c-warn" aria-label=${'Verschil met spaarsaldo ' + money(diff, { signed: true, negative: true })}>${money(diff, { signed: true, negative: true, whole: true })}</span>`}
         <button type="button" class="section-link pj-real-btn" onClick=${() => openSheet(BalancesSheet, { goals, plan })}>Saldi invoeren</button>
       </span>
@@ -185,54 +184,49 @@ function Stat({ label, value, sub, tone }) {
   </div>`;
 }
 
-/** Sparen per maand: what really goes to savings, what the Jaarpotjes and Spaardoelen ask, and
- *  what is over for it (services/goals.py room_for); then whether that adds up. */
+/** Sparen we genoeg (services/goals.py room_for): one verdict, Gespaard against the advice for
+ *  Spaardoelen and the buffer, with "over" as the ceiling. The figures behind it on a tap. */
 function MonthCard({ room }) {
   const MARGIN = 2500;                          // € 25: no verdict on small differences
+  const [open, setOpen] = useState(false);
   const saved = room.saved_cents;
-  const advice = room.monthly_cents;
-  const lines = [];
-  if (advice > 0) {
-    lines.push(saved >= advice - MARGIN
-      ? { ok: true, text: 'Jullie sparen genoeg voor het advies' }
-      : { ok: false, text: `Jullie sparen ${euros(advice - saved)} per maand minder dan het advies` });
-    lines.push(room.fits
-      ? { ok: true, text: 'Het advies past in wat er over is' }
-      : { ok: false, text: `Het advies is ${euros(-room.difference_cents)} meer dan er over is` });
-  }
-  if (saved > room.available_cents + MARGIN) {
-    lines.push({ ok: false, text: `Jullie sparen ${euros(saved - room.available_cents)} meer dan er gemiddeld over is` });
-  }
+  const advice = room.advice_cents;
+  const verdict = advice <= 0 ? { ok: saved >= 0, text: `${euros(saved)} per maand gespaard` }
+    : !room.fits ? { ok: false, text: `Het advies (${euros(advice)}) is meer dan er over is (${euros(room.over_cents)})` }
+    : saved >= advice - MARGIN ? { ok: true, text: `Op koers: ${euros(saved)} per maand gespaard, advies ${euros(advice)}` }
+    : { ok: false, text: `${euros(advice - saved)} per maand minder gespaard dan het advies (${euros(advice)})` };
   const wrong = room.misfiled_ids || [];
-  const flow = room.savings_flow;
-  // where the money on the savings account came from, a month on average
-  const from = flow ? [
+  const flow = room.savings_flow || {};
+  // where Gespaard came from, a month on average
+  const from = [
     flow.from_checking_cents > 0 && `van betaalrekening +${euros(flow.from_checking_cents)}`,
     flow.from_elsewhere_cents > 0 && `van elders +${euros(flow.from_elsewhere_cents)}`,
-    flow.to_checking_cents > 0 && `terug naar betaalrekening −${euros(flow.to_checking_cents)}`,
+    flow.to_checking_cents > 0 && `terug −${euros(flow.to_checking_cents)}`,
     flow.to_elsewhere_cents > 0 && `naar elders −${euros(flow.to_elsewhere_cents)}`,
-  ].filter(Boolean) : [];
-  const parts = [`Gem. over ${euros(room.avg_over_cents)}`];
-  if (room.repaid_cents > 0) parts.push(`aflossing −${euros(room.repaid_cents)}`);
-  if (room.investing_cents > 0) parts.push(`beleggen −${euros(room.investing_cents)}`);
-  if (room.covered_cents > 0) parts.push(`al uitgegeven uit jaarpotjes +${euros(room.covered_cents)}`);
+    flow.other_cents !== 0 && flow.other_cents != null && `beleggen en overig ${money(flow.other_cents, { signed: true, negative: true, whole: true })}`,
+    flow.for_pots_cents > 0 && `voor jaarpotjes en bezittingen +${euros(flow.for_pots_cents)}`,
+  ].filter(Boolean);
+  const budget = [room.pass_cents > 0 && `maandpotjes ${euros(room.pass_cents)}`, room.season_cents > 0 && `jaarpotjes ${euros(room.season_cents)}`].filter(Boolean);
   return html`<div class="pj-month card">
-    <div class="pj-month-stats">
-      <${Stat} label="Gespaard" value=${saved} sub=${flow ? `per maand op je spaarrekening · gem. ${room.months} mnd` : `per maand · gem. ${room.months} mnd`} />
-      <${Stat} label="Advies" value=${advice} sub="jaarpotjes en doelen" />
-      <${Stat} label="Ruimte" value=${room.available_cents} sub="per maand over" />
-    </div>
-    ${lines.length > 0 && html`<ul class="pj-month-verdict">
-      ${lines.map((l) => html`<li class=${l.ok ? 'is-ok' : 'is-warn'}>
-        <${Icon} name=${l.ok ? 'check' : 'warning'} size=${14} stroke=${2.4} /><span>${l.text}</span></li>`)}
-    </ul>`}
+    <button type="button" class=${'pj-month-verdict ' + (verdict.ok ? 'is-ok' : 'is-warn')} aria-expanded=${open} onClick=${() => setOpen(!open)}>
+      <${Icon} name=${verdict.ok ? 'check' : 'warning'} size=${16} stroke=${2.4} />
+      <span>${verdict.text}</span>
+      <${Icon} name=${open ? 'chevron-up' : 'chevron-down'} size=${14} stroke=${2.6} />
+    </button>
+    ${open && html`<div class="pj-month-more">
+      <div class="pj-month-stats">
+        <${Stat} label="Gespaard" value=${saved} sub=${`per maand · gem. ${room.months} mnd`} />
+        <${Stat} label="Advies" value=${advice} sub="spaardoelen en buffer" />
+        <${Stat} label="Over" value=${room.over_cents} sub=${`per maand · gem. ${room.months} mnd`} />
+      </div>
+      ${from.length > 0 && html`<p class="pj-advice-note num">${room.source === 'accounts' ? 'Spaarrekening' : 'Gespaard'}: ${from.join(' · ')}</p>`}
+      ${budget.length > 0 && html`<p class="pj-advice-note num">Niet in het advies, per kaart: ${budget.join(' · ')} per maand</p>`}
+    </div>`}
     ${wrong.length > 0 && html`<button type="button" class="pj-misfiled" onClick=${() => openSheet(MisfiledSheet, { ids: wrong })}>
       <${Icon} name="warning" size=${16} stroke=${2.2} />
-      <span>${wrong.length === 1 ? '1 overboeking' : `${wrong.length} overboekingen`} naar of van je spaarrekening ${wrong.length === 1 ? 'staat' : 'staan'} niet in Sparen en ${wrong.length === 1 ? 'telt' : 'tellen'} als uitgave</span>
+      <span>${wrong.length === 1 ? '1 overboeking' : `${wrong.length} overboekingen`} naar of van je spaarrekening ${wrong.length === 1 ? 'telt' : 'tellen'} als uitgave</span>
       <${Icon} name="chevron-right" size=${14} stroke=${2.6} />
     </button>`}
-    ${from.length > 0 && html`<p class="pj-advice-note num">Spaarrekening: ${from.join(' · ')}</p>`}
-    <p class="pj-advice-note num">${parts.join(' · ')}</p>
   </div>`;
 }
 
@@ -289,17 +283,24 @@ function GoalCard({ g }) {
   const target = g.kind === 'goal' ? g.target_cents : g.advised_cents;
   // goal and buffer: "van" the target; jaar: what it should hold, next to a typed balance;
   // maand runs down every month (the ring is what is left of the month's amount)
-  const right = g.kind === 'goal' || g.kind === 'buffer' ? `van ${euros(target || 0)}` : real && g.kind === 'season' ? `hoort ${euros(target || 0)}` : '';
+  // two numbers only: what it has (typed from the bank app) and what it should hold; without a
+  // typed balance the card shows "hoort" (Cents' division of the savings is no balance)
+  const saving = g.kind === 'goal' || g.kind === 'buffer';
+  const full = saving && !real && (g.advised_cents || 0) >= (target || 0);
   const off = real && g.kind === 'season' && Math.abs(g.real_cents - g.advised_cents) >= 1000;
+  const shown = real ? g.real_cents : full ? target || 0 : g.advised_cents;
+  const lead = real ? '' : full ? 'Doel ' : g.kind === 'pass' ? 'Nog ' : 'Hoort nu ';
+  const right = real ? (saving ? `van ${euros(target || 0)}` : g.kind === 'season' ? `hoort ${euros(target || 0)}` : '')
+    : saving && !full ? `· doel ${euros(target || 0)}` : '';
   return html`<div role="listitem" class="pj-cell">
     <${Card} class=${'pj-card' + (g.status === 'reached' ? ' is-reached' : '')} onClick=${() => navigate(`/potjes/${g.id}`)}
-      label=${`${g.name}, ${euros(g.balance_cents)} ${right}, ${pct} procent`}>
+      label=${`${g.name}, ${lead}${euros(shown)} ${right}, ${pct} procent`}>
       <span class="pj-card-top">
         <${ProgressRing} value=${g.progress} color=${g.status === 'reached' ? 'green' : g.color} size=${64} stroke=${8} emoji=${g.emoji} label=${`${pct} procent`} />
         <${StatusChip} status=${g.status} />
       </span>
       <span class="pj-card-name">${g.name}</span>
-      <span class="pj-card-amount num"><b class=${off ? 'c-warn' : ''}>${euros(g.balance_cents)}</b>${right && html` <span class="num">${right}</span>`}${g.shortfall_cents > 0 && !real && html` <span class="c-warn num">−${euros(g.shortfall_cents)}</span>`}</span>
+      <span class="pj-card-amount num">${lead && html`<span>${lead}</span>`}<b class=${off ? 'c-warn' : ''}>${euros(shown)}</b>${right && html` <span class="num">${right}</span>`}</span>
       <span class="pj-card-sub">${adviceLine(g)}</span>
     </${Card}>
   </div>`;

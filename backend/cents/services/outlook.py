@@ -174,7 +174,7 @@ def monthly_fixed(lg: Ledger, items: list[dict]) -> float:
         return live
     history = lg.complete_before(lg.current(), 6)
     if history:
-        vals = sorted(lg.flows_for(p).fixed - lg.flows_for(p).spread_fixed + lg.flows_for(p).repaid for p in history)
+        vals = sorted(lg.flows_for(p).fixed - lg.flows_for(p).spread_fixed for p in history)
         n = len(vals)
         return vals[n // 2] if n % 2 else (vals[n // 2 - 1] + vals[n // 2]) / 2
     return 0.0

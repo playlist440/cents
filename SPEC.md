@@ -372,9 +372,10 @@ changes (source `user`). Tags work the same way with `tag_always=true`.
   known. Each linked payment (in group `fixed`) splits into `repaid = round(amount × share)` and
   interest = the rest. A payment above 1,5 × the merchant's median payment holds an extra
   aflossing: paid on its own within 20 days of a regular payment it is repayment only; else one
-  regular payment of it splits and the rest is repaid. Interest stays a fixed cost in bakje Wonen; repaid counts as saved
-  (`Flows.repaid`, `repaid_cents` in overviews: "Afgelost", part of `saved_cents`). So
-  `result_cents`, Tempo and over/tekort improve; `net_cents` (cash) does not change. Nog te
+  regular payment of it splits and the rest is repaid. Since 1.15 the full payment is a fixed
+  cost in its bakje ("over" is what is really left); `repaid` is noted (`Flows.repaid`,
+  `repaid_cents`: "waarvan aflossing", part of `fixed_cents`) and shows as vermogensgroei
+  ("Afgelost") on Vermogen and Terugblik, not as saving. Nog te
   besteden, recurring items, the expected checking balance and the buffer's "months of
   uitgaven" keep the full payment (cash leaves). Year mode sums the months.
 - **Estimated debt** per part on a day: the latest statement on or before it, minus the part's
@@ -485,7 +486,11 @@ fly and cached until the next write:
 - Item key = `merchant_key|rounded typical amount`.
 
 **Overview** (`services/summary.py`) for a period:
-- `income`, `fixed`, `daily`, `saved` from category groups (§4.1), transfers per §7.
+- `income`, `fixed`, `daily` from category groups (§4.1), transfers per §7. `saved` = Gespaard
+  (1.15, `services/saving.py`, one definition everywhere): net onto the savings accounts read
+  from their own rows (checking-side transfers fill in a missing mirror), plus what other saving
+  bakjes (Beleggen) put aside; a withdrawal that paid a jaarpotje's bakje or a possession comes
+  back on, up to what was withdrawn. Without a visible savings account: the saving bakjes.
 - `expected_income`: recurring income expected in the period, else the average of the last
   three complete periods; `fixed_upcoming`: recurring `fixed` items whose `next_date` falls in
   the rest of the period; `saving_upcoming` likewise for recurring transfers to savings.
@@ -613,8 +618,8 @@ so the family adds them). The UI gives a common rule of thumb where one exists: 
 most a third of income, vaste lasten above 60 % is tight (the `fixed_share` insight's warn
 level), sparen 10 %.
 
-**Aflossing next to the bakje.** The repaid part of a mortgage or linked debt payment is not in
-its bakje (it counts as saved). Every place that shows the bakje or the payment says so:
+**Aflossing in the bakje.** The repaid part of a mortgage or linked debt payment is in its bakje
+(a fixed cost since 1.15), shown as "waarvan aflossing". Every place that shows the bakje or the payment says so:
 `/overview` categories and `/categories/{id}/summary` carry `repaid_cents`, `/recurring` items
 of a split merchant carry `repaid_per_month_cents` ("waarvan € 451 aflossing"), and top winkels
 (bakje, Jaaroverzicht, Terugblik) show what was paid to the merchant, the repayment included.
@@ -697,13 +702,13 @@ Tone: `good`, `warn`, `info`. Never moralise.
   90 % of the advice), `behind` (also without any deposit when the saldo is short of the advice
   by more than 10 %), `no_date`. A `yearly` goal rolls its date forward one year
   after it passes and keeps the saldo above zero that remains.
-- `room`: the real money left over per month in the last three complete periods: income − fixed
-  costs with the full mortgage/debt payment (the repayment is saving for the result, but it is
-  money that leaves) − daily spending, both without spread parts (one-off purchases are no
-  monthly pattern), − recurring transfers in bakje Beleggen (`investing_cents`). Compared with
-  the total advice of all goals → `fits` true/false and the difference; also returns the parts
-  (`income_cents`, `fixed_cents`, `daily_cents`, `repaid_cents`, `investing_cents`, `months`)
-  so the UI can say what "meestal over" is.
+- `room` (1.15): "sparen we genoeg" over the last three complete periods: `saved_cents`
+  (Gespaard, as above) against `advice_cents` (the advice of Spaardoelen and the buffer only)
+  with `over_cents` (the tempo of the Overzicht, spread parts included) as the ceiling:
+  `fits` = advice ≤ over, `difference_cents` = saved − advice. Maandpotjes are budget and
+  Jaarpotjes are judged on their own card (hoort / heeft); they only show as `pass_cents` and
+  `season_cents`. Also `savings_flow` (the breakdown of Gespaard), `source` and `misfiled_ids`
+  (checking rows to or from a savings account sorted in a spending or income bakje, same months).
 - `suggestions`: a buffer goal (the assumed buffer target above, rounded up to € 100, reason
   e.g. "3 maanden uitgaven") when no potje's name contains "buffer"; a "Jaarlijkse
   rekeningen" goal summing yearly recurring items ÷ 12; `irregular` goals (at most two) for

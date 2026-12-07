@@ -1,4 +1,4 @@
-// Jaaroverzicht (DESIGN §3): twelve periods as stacked bars (vast, dagelijks, gespaard) with
+// Laatste 12 maanden (#/jaaroverzicht, a year view of Terugblik; DESIGN §3): twelve periods as stacked bars (vast, dagelijks, gespaard) with
 // income as a line; scrub to read a month, then open it in Overzicht. Bakjes with sparklines and
 // totals, top winkels, and "zelfde maand vorig jaar" when the data reaches back far enough.
 
@@ -34,19 +34,19 @@ export function Jaaroverzicht() {
   const desk = useLayout() === 'wide';
 
   if (!data) {
-    return html`<${Screen} title="Jaaroverzicht">
-      ${error ? html`<${EmptyState} emoji="📊" title="Jaaroverzicht laadt niet" subtitle=${error.message} action=${{ label: 'Probeer opnieuw', variant: 'tinted', onClick: () => reload() }} />` : html`<${JOSkeleton} />`}
+    return html`<${Screen} title="Laatste 12 maanden">
+      ${error ? html`<${EmptyState} emoji="📊" title="Laatste 12 maanden laadt niet" subtitle=${error.message} action=${{ label: 'Probeer opnieuw', variant: 'tinted', onClick: () => reload() }} />` : html`<${JOSkeleton} />`}
     </${Screen}>`;
   }
   const all = data.periods || [];
-  if (!all.length) return html`<${Screen} title="Jaaroverzicht"><${EmptyState} emoji="📊" title="Nog geen gegevens" /></${Screen}>`;
+  if (!all.length) return html`<${Screen} title="Laatste 12 maanden"><${EmptyState} emoji="📊" title="Nog geen gegevens" /></${Screen}>`;
   const periods = all.slice(-12);
   const offset = all.length - periods.length;
   const byId = new Map(all.map((p) => [p.period, p]));
 
   if (desk) {
     // Mac: the chart full width, then bakjes (with sparklines) and the comparisons side by side.
-    return html`<${Screen} title="Jaaroverzicht" class="jo">
+    return html`<${Screen} title="Laatste 12 maanden" class="jo">
       <${ChartCard} periods=${periods} sel=${sel} setSel=${setSel} desk />
       <div class="dk-grid jo-grid">
         <div class="dk-col-7"><${BakjesTable} cats=${data.categories || []} offset=${offset} n=${periods.length} periods=${periods} /></div>
@@ -58,7 +58,7 @@ export function Jaaroverzicht() {
     </${Screen}>`;
   }
 
-  return html`<${Screen} title="Jaaroverzicht" class="jo">
+  return html`<${Screen} title="Laatste 12 maanden" class="jo">
     <${ChartCard} periods=${periods} sel=${sel} setSel=${setSel} />
     <${LastYear} periods=${periods} byId=${byId} sel=${sel} />
     <${Bakjes} cats=${data.categories || []} offset=${offset} n=${periods.length} periods=${periods} />
@@ -75,7 +75,7 @@ function ChartCard({ periods, sel, setSel, desk = false }) {
   const v = p
     ? { income: p.income_cents, spent: p.fixed_cents + p.daily_cents, fixed: p.fixed_cents, daily: p.daily_cents, saved: p.saved_cents, repaid: p.repaid_cents || 0 }
     : { income: sum('income_cents'), spent: sum('fixed_cents') + sum('daily_cents'), fixed: sum('fixed_cents'), daily: sum('daily_cents'), saved: sum('saved_cents'), repaid: sum('repaid_cents') };
-  const title = p ? capitalize(monthSmart(p.period)) : periods.length >= 12 ? 'Afgelopen 12 maanden' : `Afgelopen ${plural(periods.length, 'maand', 'maanden')}`;
+  const title = p ? capitalize(monthSmart(p.period)) : `${capitalize(monthLabel(periods[0].period))} – ${monthLabel(periods[periods.length - 1].period)}`;
   // over / tekort: the same result as the Overzicht and the Terugblik (saving is not spending)
   const result = v.income - v.spent;
   const data = periods.map((x) => ({
@@ -95,10 +95,10 @@ function ChartCard({ periods, sel, setSel, desk = false }) {
     </div>
     <div class="jo-stats">
       <${Stat} color="var(--green)" label="Inkomen" cents=${v.income} />
-      <${Stat} color="var(--chart-fixed)" label="Vaste lasten" cents=${v.fixed} />
-      <${Stat} color="var(--chart-daily)" label="Dagelijks" cents=${v.daily} />
-      <${Stat} color="var(--chart-saved)" label="Gespaard" cents=${v.saved}
+      <${Stat} color="var(--chart-fixed)" label="Vaste lasten" cents=${v.fixed}
         sub=${v.repaid > 0 ? `waarvan aflossing ${euros(v.repaid)}` : null} />
+      <${Stat} color="var(--chart-daily)" label="Dagelijks" cents=${v.daily} />
+      <${Stat} color="var(--chart-saved)" label="Gespaard" cents=${v.saved} />
     </div>
     <${BarChart} data=${data} series=${SERIES} height=${desk ? 360 : 200} selected=${sel} onSelect=${setSel}
       line=${{ ...INCOME, values: periods.map((x) => x.income_cents) }} highlight=${periods.length - 1}

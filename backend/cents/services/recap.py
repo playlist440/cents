@@ -171,8 +171,7 @@ def _highlights(lg: Ledger, r: Range, out: dict) -> list[dict]:
                   "detail": None})
     s = out["savings"]
     if s["saved_cents"] > 0 and t["income_cents"] > 0:
-        incl = ", aflossing meegeteld" if s.get("repaid_cents") else ""
-        h.append({"emoji": "🐷", "title": f"{percent(s['rate'])} van je inkomen gespaard ({euro(s['saved_cents'])}{incl})",
+        h.append({"emoji": "🐷", "title": f"{percent(s['rate'])} van je inkomen gespaard ({euro(s['saved_cents'])})",
                   "detail": None})
     for g in s["goals"]:
         if g.pop("_reached_now", False):
@@ -258,7 +257,7 @@ def build(conn: sqlite3.Connection, lg: Ledger, r: Range, prev: Range | None) ->
         m = merchants.setdefault(x["merchant_key"], {"merchant_key": x["merchant_key"],
                                                      "merchant_name": x["merchant_name"],
                                                      "category_id": cid, "cents": 0, "count": 0})
-        m["cents"] += value + (x.get("repaid") or 0)          # what was paid to them
+        m["cents"] += value          # what was paid to them
         m["count"] += 1
     spend_rows = _spending_rows(r)
     largest_rows = sorted((x for x in spend_rows if x["id"] not in by_tx),

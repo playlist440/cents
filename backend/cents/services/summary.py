@@ -346,8 +346,8 @@ def irregular_in(lg: Ledger, f: Flows) -> int:
 
 
 def repaid_in(f, cid: int) -> int:
-    """The mortgage/debt repayment in a bakje this period: not in its spending (it counts as
-    saved), shown next to it so "Wonen € 697" and "Florius € 1.148" both make sense."""
+    """The mortgage/debt repayment in a bakje this period: part of its spending, shown as
+    "waarvan aflossing"."""
     return sum(r.get("repaid") or 0 for r in f.rows if r["bucket"][1] == cid)
 
 
@@ -397,7 +397,7 @@ def trends(conn: sqlite3.Connection, n: int = 12) -> dict:
                 m = merchants.setdefault(r["merchant_key"], {
                     "merchant_key": r["merchant_key"], "merchant_name": r["merchant_name"],
                     "category_id": cid, "cents": 0, "count": 0})
-                m["cents"] += value + (r.get("repaid") or 0)       # what was paid to them
+                m["cents"] += value       # what was paid to them
                 m["count"] += 1
                 m["merchant_name"], m["category_id"] = r["merchant_name"] or m["merchant_name"], cid
         top = sorted(merchants.values(), key=lambda m: -m["cents"])[:10]
@@ -426,7 +426,7 @@ def category_summary(conn: sqlite3.Connection, category: dict, period_id: str | 
         key = r["merchant_key"] or (f"asset:{r['part']['asset_id']}" if r.get("part") else "")
         m = merchants.setdefault(key, {"merchant_key": key or None,
                                        "merchant_name": r["merchant_name"], "cents": 0, "count": 0})
-        m["cents"] += r["bucket"][2] + (r.get("repaid") or 0)      # what was paid to them
+        m["cents"] += r["bucket"][2]      # what was paid to them
         m["count"] += 1
     # spread payments and possessions show as this month's part, not with their full amount
     parts = [spread_mod.part_json(r) for r in f.rows if r.get("part") and r["bucket"][1] == cid]

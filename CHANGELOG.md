@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.15.0 — 2026-12-07
+
+Eenvoudiger: één Gespaard, één Over
+- Aflossing op de hypotheek telt nu als vaste last, net als het van je rekening gaat. "Over" is daardoor wat er echt overblijft, en de tegel Vaste lasten toont hetzelfde als het scherm Vaste lasten. Wat je aflost zie je als "waarvan aflossing" en als vermogensgroei op Vermogen en in Terugblik.
+- "Gespaard" betekent overal hetzelfde: wat er netto op je spaar- en beleggingsrekeningen bijkwam, gelezen van de rekeningen zelf. Haal je geld van je spaarrekening voor een jaarpotje (de vakantie) of een bezitting (de auto), dan telt dat niet als minder sparen.
+- Potjes: bovenaan staat één regel of jullie op koers zijn. Gespaard wordt vergeleken met het advies voor spaardoelen en de buffer, met wat er over is als bovengrens. Tik voor de getallen erachter. Maandpotjes zijn budget en jaarpotjes beoordeel je op hun eigen kaart, dus die staan er niet meer in. "Ruimte" is weg.
+- Een potje toont alleen nog wat erin zit (als je het saldo invoerde) en wat er hoort te zitten. "Ingevoerd" is weg uit de kop.
+- Overzicht is rustiger: de bovenste kaart toont alleen deze maand, het gemiddelde over 3 maanden staat op een eigen kaart en het tekort staat er één keer. In "Minder uitgeven" staat per bakje alleen nog wat er nog in zit.
+- Jaaroverzicht staat nu onder Terugblik, als "Laatste 12 maanden".
+- Vermogen heet bovenaan gewoon "Vermogen" en de creditcard staat met een minteken.
+- De melding over overboekingen naar je spaarrekening noemt alleen nog overboekingen die echt als uitgave tellen, over dezelfde maanden als Gespaard.
+- Uitleg is bijgewerkt naar deze definities.
+
 ## 1.14.1 — 2026-12-07
 
 Gespaard klopt met je spaarrekening

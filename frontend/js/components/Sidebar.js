@@ -11,23 +11,17 @@ import { sidebar } from '../routes.js';
 import { activeTab, goTab } from '../shell/tabs.js';
 import { openImport } from '../shell/actions.js';
 import { useStore } from '../store.js';
-import { navigate } from '../router.js';
-
-// Terugblik (#/terugblik) is registered in routes.js by the Terugblik work; the sidebar shows
-// it below Jaaroverzicht even while routes.js does not list it yet.
-const TERUGBLIK = { id: 'terugblik', label: 'Terugblik', icon: 'clock', path: '/terugblik', noFill: true };
 
 export function Sidebar() {
   const route = useRoute();
   const active = activeTab(route);
   const name = useStore((s) => s.boot?.settings?.household_name);
   const unsorted = useStore((s) => s.boot?.unsorted_merchants || 0);
-  const list = sidebar.some((s) => s.id === 'terugblik') ? sidebar : sidebar.flatMap((s) => (s.id === 'jaaroverzicht' ? [s, TERUGBLIK] : [s]));
-  const main = list.filter((s) => !s.bottom && (s.badge !== 'unsorted' || unsorted > 0 || s.id === active));
+  const main = sidebar.filter((s) => !s.bottom && (s.badge !== 'unsorted' || unsorted > 0 || s.id === active));
   const bottom = sidebar.filter((s) => s.bottom);
   const item = (s) => {
-    const on = s.id === active || (s.id === 'terugblik' && route.path.startsWith('/terugblik'));
-    const go = () => (sidebar.some((x) => x.id === s.id) ? goTab(s.id) : navigate(s.path, { direction: 'tab' }));
+    const on = s.id === active || (s.id === 'terugblik' && (route.path.startsWith('/terugblik') || route.path === '/jaaroverzicht'));
+    const go = () => goTab(s.id);
     const n = s.badge === 'unsorted' ? unsorted : 0;
     return html`<li><button class=${'side-item' + (on ? ' is-active' : '')} aria-current=${on ? 'page' : null} onClick=${go}
         aria-label=${n ? `${s.label}, ${n} winkels zonder bakje` : null}>

@@ -11,17 +11,18 @@ Rules (SPEC 4.1 and 7):
 - Credit card: a settlement is explained by the manual purchases outstanding before it; only
   the unexplained rest counts as daily spending in bakje `creditcard`. Payments to the card
   company without a credit-card account are fully unexplained.
-- Mortgage (services/mortgage.py): the linked payment of the lender is split. The interest part
-  stays a fixed cost in its bakje; the repaid part (`row["repaid"]`) counts as saved
-  ("Afgelost", `Flows.repaid`), so the result improves while cash projections keep the full
-  payment. Linked debts (services/assets.py) are split the same way; `repaid` sums both.
+- Mortgage (services/mortgage.py): the full linked payment of the lender is a fixed cost, as it
+  leaves the account (1.15: "over" is what is really left). The repaid part (`row["repaid"]`) is
+  noted for "waarvan aflossing" and the debt estimate (`Flows.repaid`, part of `fixed`); it shows
+  as vermogensgroei on Vermogen, not as saving. Linked debts (services/assets.py) likewise.
 - Costs over time (services/spread.py): a spread payment counts in equal parts in the periods
   it covers; a possession's waardeverlies counts per period in its bakje, its purchase and
   sale payments do not count. Parts are rows with `part`; `Flows.real` counts the other rows,
   so a period with only parts is no imported month (`has_data`).
 
 All totals in `Flows` are positive magnitudes: `fixed` = money spent on fixed costs, `saved` =
-money put aside (negative when more was withdrawn than saved).
+Gespaard (services/saving.py: from the savings accounts themselves, negative when more was
+withdrawn than saved).
 """
 
 from __future__ import annotations
@@ -49,7 +50,7 @@ class Flows:
     fixed: int = 0
     daily: int = 0
     saved: int = 0
-    repaid: int = 0                                            # part of `saved`: mortgage + debt repaid
+    repaid: int = 0                                            # part of `fixed`: mortgage + debt repaid
     spent: dict[int, int] = field(default_factory=dict)        # fixed + daily, per bakje
     counts: dict[int, int] = field(default_factory=dict)       # transactions per bakje
     income_by_cat: dict[int, int] = field(default_factory=dict)
@@ -60,6 +61,7 @@ class Flows:
     real: int = 0                                              # rows that are no spread part
     spread_fixed: int = 0                                      # parts of spread costs / waardeverlies
     spread_daily: int = 0
+    saving: dict = field(default_factory=dict)                 # breakdown of `saved` (services/saving.py)
 
     @property
     def net(self) -> int:
@@ -303,8 +305,7 @@ def build(conn: sqlite3.Connection) -> Ledger:
                 base = 0 if alone else regular[r["merchant_key"]]
             repaid = int(round(base * share)) + (b[2] - base)
             if repaid:
-                r["repaid"] = repaid
-                r["bucket"] = (FIXED, b[1], b[2] - repaid)
+                r["repaid"] = repaid               # stays a fixed cost: only a note for "waarvan aflossing"
 
     from . import spread as spread_mod
     spreads = spread_mod.spread_plans(conn)
@@ -381,8 +382,9 @@ def build(conn: sqlite3.Connection) -> Ledger:
                 f.daily_by_day[day] += value
             f.spent[cat] = f.spent.get(cat, 0) + value
         if r.get("repaid"):
-            f.saved += r["repaid"]
             f.repaid += r["repaid"]
+    from . import saving                         # Gespaard from the accounts themselves (1.15)
+    saving.apply(conn, flows, sd, cat_ids, SAVING)
     last_import = db.value(conn, "SELECT MAX(imported_at) FROM imports")
     return Ledger(sd, today, data_today, first, last, categories, cat_ids, rows, flows, credit,
                   unsorted_cat, periods.last_imported(conn, today),

@@ -89,14 +89,14 @@ def test_advice_status_room(client, book):
     assert auto["progress"] == round(auto["allocated_cents"] / 600000, 4)
     assert vak["status"] == "on_track" and vak["catch_up_cents"] is None
     assert buf["status"] == "reached" and buf["monthly_advice_cents"] == 0
-    assert g["total_advice_cents"] == sum(x["monthly_advice_cents"] for x in g["goals"])
     # room: the tempo of the Overzicht (income - fixed - daily over Jan and Feb = 300000)
     room = g["room"]
-    assert (room["avg_over_cents"], room["investing_cents"], room["available_cents"]) == (300000, 0, 300000)
+    assert room["over_cents"] == 300000
     # the advice per potje: a Doel that runs behind needs what reaches its date, not the 500 set
     assert auto["advice_cents"] == auto["needed_per_month_cents"] > 50000
-    assert room["monthly_cents"] == sum(x["advice_cents"] for x in g["goals"] if x["kind"] != "pass")
-    assert room["fits"] and room["difference_cents"] == 300000 - room["monthly_cents"]
+    # 1.15: only Spaardoelen and the buffer are in the comparison; jaarpotjes are judged per card
+    assert room["advice_cents"] == sum(x["advice_cents"] for x in g["goals"] if x["kind"] in ("goal", "buffer"))
+    assert room["fits"] and room["difference_cents"] == room["saved_cents"] - room["advice_cents"]
     # really saved: net transfers to the savings account, a month over Jan and Feb (500 + 250 a month)
     assert room["saved_cents"] == 75000
     assert [s["kind"] for s in g["suggestions"]] == []        # a buffer potje exists

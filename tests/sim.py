@@ -37,7 +37,7 @@ class Pay:
     method: str = "card"         # card | debit | in | own | ideal | manual
     meant: date | None = None    # the day it is meant for (a salary paid early)
     seq: int = 0
-    repaid: int = 0              # mortgage: the repaid part (saved, not a fixed cost)
+    repaid: int = 0              # mortgage: the repaid part ("waarvan aflossing", in fixed)
     series: str | None = None    # recurring series key (fixed costs, income, savings)
     desc: str | None = None      # the description word before the month (default: the name)
 
@@ -97,10 +97,9 @@ class Household:
                 f["income"] += p.cents
                 f["cats"][p.bakje] = f["cats"].get(p.bakje, 0) + p.cents
             elif grp == "fixed":
-                f["fixed"] += -p.cents - p.repaid
-                f["saved"] += p.repaid
+                f["fixed"] += -p.cents            # the full payment: aflossing is a fixed cost (1.15)
                 f["repaid"] += p.repaid
-                f["cats"][p.bakje] = f["cats"].get(p.bakje, 0) - p.cents - p.repaid
+                f["cats"][p.bakje] = f["cats"].get(p.bakje, 0) - p.cents
             elif grp == "daily":
                 f["daily"] += -p.cents
                 f["cats"][p.bakje] = f["cats"].get(p.bakje, 0) - p.cents

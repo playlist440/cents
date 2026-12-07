@@ -11,8 +11,8 @@ monthly pattern):
 - `fixed`: the one "vaste lasten per maand" (outlook.monthly_fixed, as on the Vaste lasten
   screen, the mortgage repayment included), as a share of income. What is over per month is
   outlook.tempo (one definition), not repeated here.
-- `saving`: what went to savings and investments, without the mortgage repayment (shown
-  separately as `repaid_cents`), per month and as a share of income.
+- `saving`: Gespaard (services/saving.py: onto the savings and investment accounts, net; the
+  mortgage repayment is a fixed cost), per month and as a share of income.
 - `debts`: the mortgage and the debts on Vermogen; `known` is false when there are none.
 """
 
@@ -71,13 +71,12 @@ def compute(conn: sqlite3.Connection, lg: Ledger, buffer: dict | None,
     if not any(f.fixed or f.daily for f in flows):
         return None         # no spending seen (only a savings account): nothing to say yet
     inc = sum(f.income for f in flows) / n
-    repaid = sum(f.repaid for f in flows) / n
-    saved = sum(f.saved - f.repaid for f in flows) / n
+    saved = sum(f.saved for f in flows) / n
     housing_ids = {lg.cat_ids[k] for k in HOUSING if k in lg.cat_ids}
     # the mortgage payment counts as woonlasten in whatever bakje it was sorted (Leningen too)
     from . import mortgage as mortgage_mod
     m_key = mortgage_mod.linked_merchant(conn)[0] if mortgage_mod.parts(conn) else None
-    housing = sum(r["bucket"][2] + (r.get("repaid") or 0) for f in flows for r in f.rows
+    housing = sum(r["bucket"][2] for f in flows for r in f.rows
                   if r["bucket"][0] == FIXED and not r.get("part")
                   and (r["bucket"][1] in housing_ids or (m_key and r["merchant_key"] == m_key))) / n
 
@@ -122,7 +121,7 @@ def compute(conn: sqlite3.Connection, lg: Ledger, buffer: dict | None,
             "source": buffer["source"]},
         "housing": {"cents": rnd(housing), "share": _share(housing, inc)},
         "fixed": {"cents": rnd(monthly_fixed), "share": fixed_share(lg, monthly_fixed)},
-        "saving": {"cents": rnd(saved), "share": _share(saved, inc), "repaid_cents": rnd(repaid)},
+        "saving": {"cents": rnd(saved), "share": _share(saved, inc)},
         "debts": {"known": bool(debts), "total_cents": sum(d["cents"] for d in debts),
                   "items": debts, "unlisted": unlisted, "later": besparen.later_payments(lg)},
     }
