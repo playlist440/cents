@@ -37,18 +37,19 @@ export function Segmented({ value, onChange, options: raw, label, size = 'medium
   // Equal columns (grid, minmax(0, 1fr)), so the thumb is placed by CSS from the index alone:
   // exact at every width, after resizes and while hidden — nothing is measured.
   const ref = useRef(null);
-  const idx = Math.max(0, options.findIndex(([v]) => v === value));
+  const found = options.findIndex(([v]) => v === value);
+  const idx = Math.max(0, found);          // nothing chosen yet (value matches none): no thumb
   const onKey = (e) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     const n = (idx + (e.key === 'ArrowRight' ? 1 : -1) + options.length) % options.length;
     onChange(options[n][0]);
     ref.current.children[n + 1]?.focus();
   };
-  return html`<div class=${'segmented seg-' + size} role="tablist" aria-label=${label} ref=${ref} onKeyDown=${onKey}
+  return html`<div class=${'segmented seg-' + size + (found < 0 ? ' is-empty' : '')} role="tablist" aria-label=${label} ref=${ref} onKeyDown=${onKey}
       style=${{ '--seg-n': options.length, '--seg-i': idx }}>
     <span class="seg-thumb" aria-hidden="true"></span>
-    ${options.map(([v, text], i) => html`<button role="tab" aria-selected=${i === idx ? 'true' : 'false'} tabindex=${i === idx ? 0 : -1}
-      class=${'seg-item' + (i === idx ? ' is-active' : '')} onClick=${() => onChange(v)}>${text}</button>`)}
+    ${options.map(([v, text], i) => html`<button role="tab" aria-selected=${i === found ? 'true' : 'false'} tabindex=${i === idx ? 0 : -1}
+      class=${'seg-item' + (i === found ? ' is-active' : '')} onClick=${() => onChange(v)}>${text}</button>`)}
   </div>`;
 }
 

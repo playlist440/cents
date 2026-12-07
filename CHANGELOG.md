@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.19.1 — 2026-12-07
+
+Abonnementen blijven één abonnement
+- Een abonnement dat duurder wordt of van abonnement wisselt (bijvoorbeeld van één persoon naar gezin) blijft één abonnement, met zijn prijsverloop. Twee abonnementen bij dezelfde winkel blijven twee.
+- Wat je al bevestigde of op "Geen vaste last" zette, blijft zo. Ook als je later oudere bankbestanden importeert.
+- Een abonnement dat je zelf invoert onthoudt zijn prijzen. Pas je het bedrag aan, dan kies je vanaf wanneer. Oude maanden houden hun oude prijs.
+- Per abonnement weet Cents nu het prijsverloop, de stijging sinds het begin en wat je in totaal betaalde.
+
+Creditcard-abonnementen kloppen beter
+- Cents maakt geen kaartaankopen meer van vóór je eerste bankbestand. Een abonnement "sinds 2022" haalt je Creditcard-bakje niet meer leeg.
+- Staat de aankoop in je creditcardbestand onder een andere naam (DPG MEDIA in plaats van Krant), dan telt hij nog steeds één keer. Ook als de betaaldag een paar dagen afwijkt.
+- Een abonnement uit je creditcardbestand dat je ook zelf invoerde, staat er één keer in.
+- Opgezegd op de betaaldag: die laatste betaling telt nog mee.
+- Bij een nieuw abonnement kies je zelf of het met de creditcard of privé betaald wordt.
+
+Getallen
+- Een eigen of geleerde regel verplaatst nooit een overboeking of creditcardafrekening. Die zou anders dubbel tellen. De voorvertoning zegt hoeveel overboekingen blijven staan.
+- Een regel op het nummer van een eigen rekening kan niet: die blijft een overboeking.
+- Geld naar een rekening "Voor een ander" telt altijd als uitgave (Kinderen), ook als je het ooit zelf in Sparen zette.
+- Komt een potje op de ene spaarrekening tekort terwijl er op de andere geld vrij is, dan zegt Potjes hoeveel je moet overboeken.
+- Beoordelen vraagt alleen naar prijsstijgingen van de laatste drie maanden.
+
+Controle
+- Algemene woorden zoals "gemeente" of "kosten" tellen alleen als de betaling in een vast bakje staat. Een paspoort bij de gemeente is geen gemeentelijke belasting.
+- Nieuw in de lijst: VvE-bijdrage, studieschuld (DUO) en alimentatie.
+- "Eenmalig in een vast bakje" toont geen betalingen meer die jaarlijks kunnen zijn.
+
 ## 1.19.0 — 2026-12-07
 
 Eigen regels

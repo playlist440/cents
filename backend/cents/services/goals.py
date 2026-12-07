@@ -420,17 +420,19 @@ def _status(p: dict, today: date) -> None:
 
 
 def _shares(balance: int | None, pots: list[dict], wants: list[tuple[int, int]],
-            accounts: list[dict] | None) -> list[int | None]:
+            accounts: list[dict] | None, covers: list[dict] | None = None) -> list[int | None]:
     """Divide the savings over the wants (the potjes, then the virtual buffer if any). With two or
     more potjes accounts (1.18) a potje on an account is first paid from that account's own
-    balance; the potjes without an account and the buffer share what is left on all of them."""
+    balance; what it still misses, the potjes without an account and the buffer share what is
+    left on all of them (M3, 1.19.1). A potje paid that way from another account needs a real
+    transfer: `covers` gets {index, account_id (from), cents}."""
     if balance is None:                    # without a known savings balance nothing is divided
         return [None] * len(wants)
     if not accounts:
         return allocate(balance, wants)
     out: list[int | None] = [None] * len(wants)
     known = {a["id"]: a for a in accounts}
-    left = 0
+    left: dict[int, int] = {}
     for a in accounts:
         idx = [i for i, p in enumerate(pots) if p.get("account_id") == a["id"]]
         if a["balance_cents"] is None:     # balance unknown: its potjes follow their saldo
@@ -438,9 +440,26 @@ def _shares(balance: int | None, pots: list[dict], wants: list[tuple[int, int]],
         got = allocate(a["balance_cents"], [wants[i] for i in idx])
         for i, share in zip(idx, got):
             out[i] = share
-        left += max(0, a["balance_cents"]) - sum(got)
+        left[a["id"]] = max(0, a["balance_cents"]) - sum(got)
     rest = [i for i in range(len(wants)) if i >= len(pots) or pots[i].get("account_id") not in known]
-    for i, share in zip(rest, allocate(left, [wants[i] for i in rest])):
+    short = [i for i in range(len(pots)) if out[i] is not None and pots[i].get("account_id") in known
+             and wants[i][1] - out[i] > 0]
+    pool = [(wants[i][0], wants[i][1] - out[i]) for i in short] + [wants[i] for i in rest]
+    extra = allocate(sum(left.values()), pool)
+    for i, share in zip(short, extra[:len(short)]):
+        out[i] += share
+        need, home = share, pots[i]["account_id"]
+        for aid in sorted(left, key=lambda a: -left[a]):      # from the account with most left
+            if need <= 0:
+                break
+            if aid == home or left[aid] <= 0:
+                continue
+            take = min(need, left[aid])
+            left[aid] -= take
+            need -= take
+            if covers is not None:
+                covers.append({"index": i, "account_id": aid, "cents": take})
+    for i, share in zip(rest, extra[len(short):]):
         out[i] = share
     return out
 
@@ -489,7 +508,8 @@ def advise(conn: sqlite3.Connection, lg: ledger_mod.Ledger, pots: list[dict],
     if virtual:
         wants.append((TIER_BUFFER, virtual["target_cents"]))
     # without a known savings balance nothing is divided: the potjes follow their transfers
-    shares = _shares(balance, pots, wants, accounts)
+    covers: list[dict] = []
+    shares = _shares(balance, pots, wants, accounts, covers)
     if virtual:
         virtual["allocated_cents"] = shares.pop() or 0
     for p, share in zip(pots, shares):
@@ -518,6 +538,15 @@ def advise(conn: sqlite3.Connection, lg: ledger_mod.Ledger, pots: list[dict],
             src, dst = by_id.get(m["from_id"]), by_id.get(m["to_id"])
             if src in names and dst in names and src != dst:
                 m.update(from_account=names[src], to_account=names[dst])
+        # a potje short on its own account that is paid from savings free on another one: move it
+        for c in covers:
+            p = pots[c["index"]]
+            cents = _round_move(c["cents"])
+            if cents >= MOVE_MIN and p.get("account_id") in names:
+                planned.append({"from_id": None, "from_name": "Vrij", "from_emoji": None,
+                                "to_id": p["id"], "to_name": p["name"], "to_emoji": p.get("emoji"),
+                                "cents": cents, "from_account": names[c["account_id"]],
+                                "to_account": names[p["account_id"]]})
     free = _free(balance, pots, virtual)
     return {
         "balance_cents": balance,

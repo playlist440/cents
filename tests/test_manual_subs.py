@@ -121,7 +121,8 @@ def test_card_subscription_and_card_file(client, book, today):
     t = {"merchant_name": "SPOTIFY P1234", "description": "SPOTIFY P1234", "merchant_key": "spotify"}
     assert manual_subs.same_purchase("Spotify", 1199, date(2026, 11, 3), {**t, "date": "2026-11-05", "amount_cents": -1199})
     assert manual_subs.same_purchase("Spotify", 1199, date(2026, 11, 3), {**t, "date": "2026-11-01", "amount_cents": -1250})
-    assert not manual_subs.same_purchase("Spotify", 1199, date(2026, 11, 3), {**t, "date": "2026-11-07", "amount_cents": -1199})
+    assert manual_subs.same_purchase("Spotify", 1199, date(2026, 11, 3), {**t, "date": "2026-11-09", "amount_cents": -1199})
+    assert not manual_subs.same_purchase("Spotify", 1199, date(2026, 11, 3), {**t, "date": "2026-11-11", "amount_cents": -1199})
     assert not manual_subs.same_purchase("Spotify", 1199, date(2026, 11, 3), {**t, "date": "2026-11-03", "amount_cents": -2500})
     assert not manual_subs.same_purchase("Netflix", 1199, date(2026, 11, 3), {**t, "date": "2026-11-03", "amount_cents": -1199})
 

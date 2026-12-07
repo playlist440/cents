@@ -26,10 +26,14 @@ function SubscriptionSheet({ close, it, init = {} }) {
   const [freq, setFreq] = useState(it?.frequency || 'monthly');
   const [start, setStart] = useState(it?.start_date || todayISO());
   const [catId, setCatId] = useState(it?.category_id ?? null);
-  // paid with: a credit card (id) or privately ('')
-  const [card, setCard] = useState(it ? (it.card_account_id ?? '') : (cards[0]?.id ?? ''));
+  // paid with: a credit card (id) or privately (''); a new one chooses (no default: a private
+  // subscription must not count in the budget unnoticed, 1.19.1)
+  const [card, setCard] = useState(it ? (it.card_account_id ?? '') : (cards.length ? null : ''));
+  // another amount: from when (the price history; old months keep their price)
+  const repriced = it && cents > 0 && cents !== Math.abs(it.amount_cents);
+  const [priceFrom, setPriceFrom] = useState(todayISO());
   const [busy, setBusy] = useState(false);
-  const ok = name.trim() && cents > 0 && start;
+  const ok = name.trim() && cents > 0 && start && card !== null;
   const cat = catId != null ? categoryById(catId) : null;
   const done = (text) => { invalidate(); toast({ text, icon: 'check' }); close(); };
   const fail = (err) => { setBusy(false); toast({ text: err.message, icon: 'warning' }); };
@@ -37,7 +41,7 @@ function SubscriptionSheet({ close, it, init = {} }) {
     if (!ok || busy) return;
     setBusy(true);
     const body = { name: name.trim(), amount_cents: cents, frequency: freq, start_date: start, category_id: catId,
-      card_account_id: card === '' ? null : card, paid_from: card === '' ? 'Privé' : null };
+      card_account_id: card === '' ? null : card, paid_from: card === '' ? 'Privé' : null, ...(repriced ? { price_from: priceFrom } : {}) };
     try {
       if (it) await api.updateSubscription(it.id, body); else await api.createSubscription(body);
       done(it ? `${body.name} bijgewerkt` : `${body.name} toegevoegd`);
@@ -58,15 +62,16 @@ function SubscriptionSheet({ close, it, init = {} }) {
       <${TextField} label="Naam" value=${name} onInput=${setName} placeholder="Bijvoorbeeld Spotify" maxLength=${80} autoFocus=${!it} />
       <${AmountField} label="Bedrag" cents=${cents} onChange=${setCents} />
       <li class="field-row"><${Segmented} value=${freq} onChange=${setFreq} options=${FREQS} label="Hoe vaak" /></li>
-      <${DateField} label=${it ? 'Betaaldag (vanaf)' : 'Eerste of laatste betaling'} value=${start} onChange=${setStart} />
+      ${repriced && html`<${DateField} label="Nieuw bedrag vanaf" value=${priceFrom} onChange=${setPriceFrom} />`}
+      <${DateField} label="Betaaldag" value=${start} onChange=${setStart} />
     </${List}>
     <${List}>
       <${ListRow} title="Bakje" value=${cat ? `${cat.emoji} ${cat.name}` : 'Geen'} chevron
         onClick=${() => openSheet(PickBakjeSheet, { value: catId, onPick: (c) => setCatId(c.id) })} />
-      ${cards.length > 0 && html`<li class="field-row"><${Segmented} value=${String(card)} onChange=${(v) => setCard(v === '' ? '' : Number(v))} label="Betaald met"
+      ${cards.length > 0 && html`<li class="field-row"><${Segmented} value=${card === null ? null : String(card)} onChange=${(v) => setCard(v === '' ? '' : Number(v))} label="Betaald met"
         options=${[...cards.map((a) => [String(a.id), cards.length > 1 ? a.name : 'Creditcard']), ['', 'Privé']]} /></li>`}
     </${List}>
-    ${cards.length > 0 && html`<p class="sub-from-note">${card === '' ? 'Telt niet mee in je budget.' : 'Cents zet elke betaling op de creditcard, in dit bakje.'}</p>`}
+    ${cards.length > 0 && card !== null && html`<p class="sub-from-note">${card === '' ? 'Telt niet mee in je budget.' : 'Cents zet elke betaling op de creditcard, in dit bakje.'}</p>`}
     ${it && html`<${List}>
       <li class="field-row vm-add-row"><${Button} variant="gray" size="medium" block onClick=${stop} disabled=${busy}>${it.end_date ? 'Loopt weer' : 'Opgezegd'}</${Button}></li>
       <li class="field-row vm-add-row"><${Button} variant="plain" size="medium" block onClick=${remove} disabled=${busy}>Verwijder…</${Button}></li>

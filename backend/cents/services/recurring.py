@@ -137,9 +137,14 @@ def _split_by_day(cluster: list[dict]) -> list[list[dict]]:
     return [cluster]
 
 
+LINK_RATIO = 3.0            # a new price up to 3x (or down to a third) of the old one: still the same
+
+
 def _link(segments: list[list[dict]]) -> list[list[list[dict]]]:
     """Chain amount clusters of one merchant that follow each other: the old price stops and the
-    new one starts about one gap later (a price rise of more than 15 %)."""
+    new one starts about one gap later (a price rise of more than 15 %, or another plan: from
+    one person to the family, 1.19.1). Two clusters that run at the same time (two
+    subscriptions at one shop) are not chained."""
     chains: list[list[list[dict]]] = []
     for seg in sorted(segments, key=lambda s: s[0]["date"]):
         target = None
@@ -150,7 +155,7 @@ def _link(segments: list[list[dict]]) -> list[list[list[dict]]]:
             g = _median(_gaps(flat))
             step = (_day(seg[0]) - _day(flat[-1])).days
             ratio = abs(seg[0]["amount_cents"]) / max(1, abs(flat[-1]["amount_cents"]))
-            if 0.5 * g <= step <= 1.6 * g and 0.5 <= ratio <= 2.0:
+            if 0.5 * g <= step <= 1.6 * g and 1 / LINK_RATIO <= ratio <= LINK_RATIO:
                 target = chain
                 break
         if target is not None:
@@ -273,11 +278,10 @@ def analyse_series(segments: list[list[dict]], data_today: date,
     if change and (data_today - date.fromisoformat(change["date"])).days > CHANGE_LISTED_DAYS:
         change = None
     direction = "out" if sign < 0 else "in"
-    base = f"{last['merchant_key']}|{direction}|{freq}"
-    # the series' original amount: stable when prices change later, so "Negeer" sticks
-    first_amount = round(_median([abs(t["amount_cents"]) for t in txs[:3]]) / 100)
+    # the key does not hold an amount (1.19.1): a price change or another plan keeps the item, its
+    # answers (confirmed, Geen vaste last) stick; two at one shop are numbered (detect_full)
     return {
-        "key": base if variable else f"{base}|{first_amount}",
+        "key": f"{last['merchant_key']}|{direction}|{freq}",
         "name": last["merchant_name"] or last["merchant_key"],
         "merchant_key": last["merchant_key"],
         "category_id": last["category_id"],
@@ -564,7 +568,11 @@ def _computed(conn: sqlite3.Connection) -> dict:
     def compute() -> dict:
         lg = ledger_mod.get(conn)
         ignored = {r["key"] for r in db.rows(conn, "SELECT key FROM recurring_ignored")}
-        rows = candidate_rows(lg)
+        # real card purchases that stand for a card subscription entered by hand are that
+        # subscription's payments, not a second fixed cost (H3, 1.19.1)
+        from . import manual_subs
+        replaced = {i for ids in manual_subs.replaced_ids(conn, lg.today).values() for i in ids}
+        rows = [r for r in candidate_rows(lg) if r["id"] not in replaced]
         # marked payments first: followed exactly, and taken out of the automatic detection
         pinned, taken = [], set()
         for pin in db.rows(conn, "SELECT * FROM recurring_pins ORDER BY id"):
@@ -575,7 +583,6 @@ def _computed(conn: sqlite3.Connection) -> dict:
                 taken.update(item["_ids"])
         full = pinned + detect_full([r for r in rows if r["id"] not in taken], lg.data_today, ignored)
         # subscriptions entered by hand and paid with a credit card: fixed costs like any other
-        from . import manual_subs
         cats = lg.categories
         for i in manual_subs.card_items(conn, lg.today):
             cat = cats.get(i["category_id"] or -1, {})
@@ -671,6 +678,42 @@ def _price_history(item: dict, by_id: dict[int, dict]) -> list[dict]:
     return out
 
 
+def _pct(new: int, old: int) -> float | None:
+    return round((new - old) / old * 100, 1) if old else None
+
+
+def price_summary(steps: list[tuple[str, int]], paid_cents: int) -> dict:
+    """What a subscription did over time (API `price_history`, 1.19.1): every price with the day
+    it started and the change against the one before (%), the first and the current price, the
+    change since the start (%) and everything paid since the start. Amounts positive."""
+    out: list[dict] = []
+    for day, cents in steps:
+        cents = abs(cents)
+        if out and out[-1]["amount_cents"] == cents:
+            continue
+        out.append({"from_date": day, "amount_cents": cents,
+                    "change_pct": _pct(cents, out[-1]["amount_cents"]) if out else None})
+    start = out[0]["amount_cents"] if out else 0
+    current = out[-1]["amount_cents"] if out else 0
+    return {"steps": out, "start_cents": start, "current_cents": current,
+            "change_cents": current - start, "change_pct": _pct(current, start),
+            "since": out[0]["from_date"] if out else None, "paid_cents": abs(paid_cents)}
+
+
+def _steps(item: dict, by_id: dict[int, dict]) -> list[tuple[str, int]]:
+    """Price steps of a recognised item: a new step when the amount really changes (not a cent
+    of rounding)."""
+    out: list[tuple[str, int]] = []
+    for tid in item.get("_ids") or []:
+        r = by_id.get(tid)
+        if r is None:
+            continue
+        a = abs(r["amount_cents"])
+        if not out or not _same_price(a, out[-1][1]):
+            out.append((r["date"], a))
+    return out
+
+
 def subscriptions_json(conn: sqlite3.Connection) -> dict:
     """Abonnementen (Vaste lasten, 1.17): every running subscription with its rhythm, next
     payment, since when and how its price went; the ones that seem to have stopped apart."""
@@ -683,7 +726,10 @@ def subscriptions_json(conn: sqlite3.Connection) -> dict:
         hist = _price_history(i, by_id)
         since = i.get("_first") or i.get("start_date") or (hist[0]["date"] if hist else None)
         paid = "card" if i.get("via_card") else "private" if i.get("manual") else "bank"
-        return {**public(i), "since": since, "prices": hist if len(hist) > 1 else [], "paid": paid}
+        ph = i.get("price_history") if i.get("manual") else price_summary(
+            _steps(i, by_id), sum(abs(by_id[t]["amount_cents"]) for t in i.get("_ids") or [] if t in by_id))
+        return {**public(i), "since": since, "prices": hist if len(hist) > 1 else [], "paid": paid,
+                "price_history": ph}
 
     stopped = [i for i in full if i["direction"] == "out" and i["status"] == "ended" and not i.get("own_account")
                and lg.categories.get(i["category_id"] or -1, {}).get("key") in SUBSCRIPTION_BAKJES]

@@ -141,7 +141,8 @@ def start_day_of(conn: sqlite3.Connection) -> int:
 
 
 def data_range(conn: sqlite3.Connection) -> tuple[date | None, date | None]:
-    r = db.row(conn, "SELECT MIN(date) AS lo, MAX(date) AS hi FROM transactions")
+    # card purchases Cents makes for a subscription entered by hand say nothing about the data
+    r = db.row(conn, "SELECT MIN(date) AS lo, MAX(date) AS hi FROM transactions WHERE manual_sub_id IS NULL")
     if not r or not r["lo"]:
         return None, None
     return date.fromisoformat(r["lo"]), date.fromisoformat(r["hi"])

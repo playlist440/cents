@@ -227,7 +227,7 @@ def busy_household(book):
 def test_insight_ids_are_stable(client, book):
     chk, _ = busy_household(book)
     first = {i["kind"]: i["id"] for i in candidates(book)}
-    assert first["price_change"] == "price_change:netflix|out|monthly|14:2026-01-09"
+    assert first["price_change"] == "price_change:netflix|out|monthly:2026-01-09"
     assert first["duplicate"] == "duplicate:albert heijn:2026-03-10"
     assert first["category_spike"] == f"category_spike:{book.cats['boodschappen']}:2026-03"
     book.tx(chk, "2026-03-11", -700, "verzorging", "Etos", method="card")
@@ -278,20 +278,20 @@ def test_assumptions(client, book, today):
         book.tx(chk, d, -2999, "abonnementen", "Netflix", method="card")
     book.commit()
     client.post("/api/accounts", json={"name": "Creditcard", "type": "credit"})
-    client.post("/api/recurring/ignore", json={"key": "netflix|out|monthly|30"})
+    client.post("/api/recurring/ignore", json={"key": "netflix|out|monthly"})
 
     a = client.get("/api/assumptions").json()
     assert a["salary"] == [{"merchant_key": "werkgever", "name": "Werkgever", "amount_cents": 278000,
                             "frequency": "monthly"}]
     assert [(x["name"], x["type_source"]) for x in a["accounts"]] == [
         ("Betaal", "user"), ("Spaar", "user"), ("Creditcard", "user")]   # book rows are manual=0
-    assert a["recurring_ignored"] == [{"key": "netflix|out|monthly|30", "name": "Netflix"}]
+    assert a["recurring_ignored"] == [{"key": "netflix|out|monthly", "name": "Netflix"}]
     assert a["rules_count"] == 0 and a["recurring_count"] == 1
     assert "goal_links" not in a
     assert a["month_start_day"] == 1 and a["suggestion"] == {"month_start_day": 24}
 
 
     # un-ignore
-    client.request("DELETE", "/api/recurring/ignore", json={"key": "netflix|out|monthly|30"})
+    client.request("DELETE", "/api/recurring/ignore", json={"key": "netflix|out|monthly"})
     assert client.get("/api/assumptions").json()["recurring_ignored"] == []
     assert "Netflix" in {i["name"] for i in client.get("/api/recurring").json()["items"]}

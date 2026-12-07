@@ -176,10 +176,12 @@ export function generate({ today = todayISO(), empty = false } = {}) {
     prices: [],
     prices_status: { last_ok: null, error: null },
     imports: [],
-    recurring_ignored: empty ? [] : ['kwf|out|monthly|10'],
+    recurring_ignored: empty ? [] : ['kwf|out|monthly'],
     // 1.17: a subscription paid with the credit card (Cents adds the card purchase every month) and one paid privately
     manual_subs: empty ? [] : [
-      { id: 1, name: 'iCloud+', amount_cents: 299, frequency: 'monthly', start_date: shiftPeriod(today.slice(0, 7), -14) + '-14', end_date: null, category_id: cat.abonnementen, paid_from: null, card_account_id: 4 },
+      // a price history (1.19.1): € 2,99, then the 200 GB plan for the family from four months ago
+      { id: 1, name: 'iCloud+', amount_cents: 999, frequency: 'monthly', start_date: shiftPeriod(today.slice(0, 7), -14) + '-14', end_date: null, category_id: cat.abonnementen, paid_from: null, card_account_id: 4,
+        prices: [{ from_date: shiftPeriod(today.slice(0, 7), -14) + '-14', amount_cents: 299 }, { from_date: shiftPeriod(today.slice(0, 7), -4) + '-14', amount_cents: 999 }] },
       { id: 2, name: 'Scheermesjes', amount_cents: 1495, frequency: '4-weekly', start_date: addDays(today, -200), end_date: null, category_id: cat.verzorging, paid_from: 'Privérekening', card_account_id: null },
     ],
     checklist_absent: [],

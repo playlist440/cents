@@ -37,7 +37,7 @@ def test_monthly_with_price_change():
     assert item["amount_cents"] == -1599 and item["per_month_cents"] == -1599
     assert item["change"] == {"from_cents": -1399, "to_cents": -1599, "date": "2026-01-09"}
     assert item["next_date"] == "2026-04-09" and item["last_date"] == "2026-03-09"
-    assert item["key"] == "netflix|out|monthly|14" and item["direction"] == "out" and item["count"] == 7
+    assert item["key"] == "netflix|out|monthly" and item["direction"] == "out" and item["count"] == 7
     assert item["variable"] is False
 
 
@@ -82,7 +82,7 @@ def test_clusters_split_two_policies():
     b = rows("insurer", months("2025-10-01", 6), -1735)
     items = recurring.detect(a + b, TODAY)
     assert sorted(i["amount_cents"] for i in items) == [-4812, -1735]
-    assert {i["key"] for i in items} == {"insurer|out|monthly|48", "insurer|out|monthly|17"}
+    assert {i["key"] for i in items} == {"insurer|out|monthly", "insurer|out|monthly#2"}
 
 
 def test_variable_monthly_debit_needs_four():
@@ -122,9 +122,9 @@ def test_income_and_api(client, book, today):
 
     tx = client.get("/api/transactions?merchant_key=netflix").json()["items"][0]
     detail = client.get(f"/api/transactions/{tx['id']}").json()
-    assert detail["merchant"]["recurring"]["key"] == "netflix|out|monthly|14"
+    assert detail["merchant"]["recurring"]["key"] == "netflix|out|monthly"
 
-    assert client.post("/api/recurring/ignore", json={"key": "netflix|out|monthly|14"}).json() == {"ok": True}
+    assert client.post("/api/recurring/ignore", json={"key": "netflix|out|monthly"}).json() == {"ok": True}
     data = client.get("/api/recurring").json()
     assert "Netflix" not in {i["name"] for i in data["items"]}
     assert data["monthly_out_cents"] == 0

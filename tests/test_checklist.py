@@ -48,7 +48,7 @@ def test_checklist_found_missing_absent(client, book, today):
 def test_quality_signals(client, book, today):
     today("2026-11-19")
     chk = book.account("Betaal", "checking", "NL01TEST0000000001")
-    book.monthly(chk, "2026-01-20", 10, 300000, "salaris", "Werkgever")
+    book.monthly(chk, "2025-01-20", 22, 300000, "salaris", "Werkgever")   # more than 13 months of history
     book.tx(chk, "2026-06-12", -45000, "verzekeringen", "Fietsenmaker Snel", method="card")  # one-off in a fixed bakje
     book.monthly(chk, "2026-01-15", 11, -2999, "vrije-tijd", "Sportclub Vooruit", method="debit")  # fixed in a daily bakje
     book.commit()

@@ -168,11 +168,14 @@ def test_potjes_per_account(client, book, today):
     assert sum(a["free_cents"] for a in accs.values()) == data["free_savings"]["free_cents"] == 0
     assert data["plan"]["allocated_cents"] == 250000
 
-    # a potje on an account that is short does not take from another account's potjes first
+    # a potje on an account that is short takes what it misses from what is left on the other
+    # account (in the order of the advice), with a real transfer (M3, 1.19.1)
     client.patch(f"/api/accounts/{extra}", json={"manual_balance_cents": 20000})
     data = client.get("/api/goals").json()
     g = by_name(data)
-    assert g["Cadeaus"]["allocated_cents"] == 20000 and g["Cadeaus"]["shortfall_cents"] == 40000
+    assert g["Cadeaus"]["allocated_cents"] == 60000 and g["Cadeaus"]["shortfall_cents"] == 0
+    move = next(m for m in data["plan"]["moves"] if m["to_id"] == cad["id"])
+    assert move["cents"] == 40000 and move["from_account"] == "Spaar" and move["to_account"] == "Extra spaar"
     # the room verdict stays on both potjes accounts together
     assert data["room"]["source"] == "accounts"
 

@@ -124,7 +124,9 @@ function OwnRuleSheet({ close, init }) {
       : catId == null ? plural(prev.count, 'betaling past', 'betalingen passen')
       : !retro ? `${plural(prev.count, 'betaling past', 'betalingen passen')} · die blijven zoals ze zijn`
         : prev.changed ? `Verandert ${plural(prev.changed, 'betaling', 'betalingen')} in ${plural(prev.months, 'maand', 'maanden')}`
-          : `${plural(prev.count, 'betaling past', 'betalingen passen')} · staan al goed`;
+          : `${plural(prev.count, 'betaling past', 'betalingen passen')} · staan al goed`
+  // transfers and card settlements a rule never moves (engine, 1.19.1)
+  const skipped = prev?.skipped ? (prev.skipped === 1 ? '1 overboeking blijft staan' : `${prev.skipped} overboekingen blijven staan`) : null;
   return html`<${Sheet} title=${rule ? 'Regel' : 'Nieuwe regel'} detents=${['large']} class="or-sheet"
       leading=${html`<${SheetButton} onClick=${close}>Annuleer</${SheetButton}>`}
       trailing=${html`<${SheetButton} bold onClick=${save} disabled=${!ready || busy}>Bewaar</${SheetButton}>`}>
@@ -153,7 +155,7 @@ function OwnRuleSheet({ close, init }) {
         <li class="field-row"><label class="field-label sa-grow" for="or-retro">Ook op bestaande betalingen</label>
           <${Switch} id="or-retro" checked=${retro} onChange=${setRetro} label="Ook op bestaande betalingen" /></li>
       </${List}>`}
-      ${matchable && html`<${Preview} prev=${prev} effect=${effect} all=${all} setAll=${setAll} retro=${retro || !!rule} />`}
+      ${matchable && html`<${Preview} prev=${prev} effect=${effect && skipped ? `${effect} · ${skipped}` : effect} all=${all} setAll=${setAll} retro=${retro || !!rule} />`}
       ${rule && html`<${List}><li class="field-row vm-add-row"><${Button} variant="plain" size="medium" block onClick=${remove}>Verwijder…</${Button}></li></${List}>`}
     </div>
   </${Sheet}>`;

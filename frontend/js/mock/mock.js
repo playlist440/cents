@@ -10,7 +10,7 @@ import { generate } from './data.js';
 import { mortgagePlan, annuity, isDeductible } from './mortgage-plan.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.19.0-mock';
+const VERSION = '1.19.1-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -79,11 +79,38 @@ function subStep(r, n) {
   const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
   return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(Math.min(d0, last)).padStart(2, '0')}`;
 }
-/** Payment days from the start up to and including `until`, before the end date. */
-function subDueDates(r, until) {
+/** Payment days from the start (not before `floor`) up to and including `until` and the end date. */
+function subDueDates(r, until, floor = null) {
   const out = [];
-  for (let n = 0, d = r.start_date; d <= until && (!r.end_date || d < r.end_date) && out.length < 1000; d = subStep(r, ++n)) out.push(d);
+  for (let n = 0, d = r.start_date; d <= until && (!r.end_date || d <= r.end_date) && n < 5000; d = subStep(r, ++n)) if (!floor || d >= floor) out.push(d);
   return out;
+}
+// the price history of a subscription (db manual_sub_prices, 1.19.1): [{from_date, amount_cents}]
+const subPrices = (r) => (r.prices && r.prices.length ? r.prices : [{ from_date: r.start_date, amount_cents: r.amount_cents }]);
+function subPriceOn(r, d) {
+  let found = subPrices(r)[0].amount_cents;
+  for (const p of subPrices(r)) if (p.from_date <= d) found = p.amount_cents;
+  return found;
+}
+/** A new price from `from` on (null, or on/before the start: a correction of every price). */
+function subSetPrice(r, cents, from) {
+  const prices = subPrices(r).map((p) => ({ ...p }));
+  if (!from || from <= r.start_date) r.prices = [{ from_date: r.start_date, amount_cents: cents }];
+  else r.prices = [...prices.filter((p) => p.from_date < from), { from_date: from, amount_cents: cents }];
+  r.amount_cents = r.prices.at(-1).amount_cents;
+}
+const pct = (a, b) => (b ? Math.round(((a - b) / b) * 1000) / 10 : null);
+/** recurring.price_summary: every price with its start and change, first/current, paid since start. */
+function priceSummary(steps, paid) {
+  const out = [];
+  for (const [d, c0] of steps) {
+    const c = Math.abs(c0);
+    if (out.length && out.at(-1).amount_cents === c) continue;
+    out.push({ from_date: d, amount_cents: c, change_pct: out.length ? pct(c, out.at(-1).amount_cents) : null });
+  }
+  const start = out[0]?.amount_cents ?? 0; const current = out.at(-1)?.amount_cents ?? 0;
+  return { steps: out, start_cents: start, current_cents: current, change_cents: current - start, change_pct: pct(current, start),
+    since: out[0]?.from_date ?? null, paid_cents: Math.abs(paid) };
 }
 const subCard = (r) => (r.card_account_id && accById(r.card_account_id)?.type === 'credit' ? r.card_account_id : null);
 function manualSubItem(r) {
@@ -92,52 +119,85 @@ function manualSubItem(r) {
   const from = card ? addDays(today, 1) : today;   // on the card today's purchase is already there
   let n = 0, next = r.start_date;
   while (next < from) next = subStep(r, ++n);
-  const ended = (!!r.end_date && r.end_date <= today) || (!!r.end_date && next >= r.end_date);
-  const txs = card ? db.transactions.filter((t) => t.manual_sub_id === r.id).sort((a, b) => (a.date < b.date ? -1 : 1)) : [];
-  const perYear = r.amount_cents * SUB_FREQ[r.frequency][1];
+  const ended = (!!r.end_date && r.end_date < today) || (!!r.end_date && next > r.end_date);
+  const hits = card ? (cached('subplan', subPlan).get(r.id)?.hits || []) : [];
+  const txs = card ? db.transactions.filter((t) => t.manual_sub_id === r.id || hits.includes(t.id)).sort((a, b) => (a.date < b.date ? -1 : 1)) : [];
+  const price = subPriceOn(r, today);
+  const perYear = price * SUB_FREQ[r.frequency][1];
   return { key: `manual:${r.id}`, id: r.id, manual: true, name: r.name, merchant_key: txs.at(-1)?.merchant_key ?? null, category_id: r.category_id, direction: 'out',
-    amount_cents: -r.amount_cents, frequency: r.frequency, per_month_cents: -Math.round(perYear / 12), per_year_cents: perYear,
+    amount_cents: -price, frequency: r.frequency, per_month_cents: -Math.round(perYear / 12), per_year_cents: perYear,
     start_date: r.start_date, end_date: r.end_date, paid_from: r.paid_from, card_account_id: card,
     last_date: txs.at(-1)?.date ?? (ended ? r.end_date : null), next_date: ended ? null : next,
     day_of_month: r.frequency === 'monthly' ? Number(r.start_date.slice(8, 10)) : null, status: ended ? 'ended' : 'active',
-    variable: false, count: card ? txs.length : null, change: null, own_account: false, via_card: !!card, tx_ids: txs.map((t) => t.id) };
+    variable: false, count: card ? txs.length : null, change: null, own_account: false, via_card: !!card, tx_ids: txs.map((t) => t.id),
+    prices: subPrices(r).map((p) => ({ ...p })),
+    price_history: priceSummary(subPrices(r).map((p) => [p.from_date, p.amount_cents]), subDueDates(r, today).reduce((sum, d) => sum + subPriceOn(r, d), 0)) };
 }
 const manualSubItems = () => (db.manual_subs || []).slice().sort((a, b) => a.name.localeCompare(b.name)).map(manualSubItem);
 const privateSubItems = () => manualSubItems().filter((i) => !i.via_card);
-/** A real card purchase that is this subscription's payment of `day` (manual_subs.same_purchase). */
-function samePurchase(name, amount, day, t) {
-  if (Math.abs(daysBetween(day, t.date)) > 3) return false;
-  if (Math.abs(-t.amount_cents - amount) > Math.max(100, 0.05 * amount)) return false;
+const subSameAmount = (amount, t) => Math.abs(-t.amount_cents - amount) <= Math.max(100, 0.05 * amount);
+function subSameName(name, t) {
   const a = merchantKeyOf(name); const b = merchantKeyOf([t.merchant_name, t.description, t.merchant_key].filter(Boolean).join(' '));
   if (!a || !b) return false;
-  if (b.includes(a) || a.includes(merchantKeyOf(t.merchant_name || '') || '\u0000')) return true;
+  const m = merchantKeyOf(t.merchant_name || '');
+  if (b.includes(a) || (m && a.includes(m))) return true;
   const first = a.split(' ')[0];
   return first.length >= 3 && b.split(' ').includes(first);
+}
+/** A real card purchase with the subscription's name that is its payment of `day` (manual_subs.same_purchase). */
+const samePurchase = (name, amount, day, t) => Math.abs(daysBetween(day, t.date)) <= 7 && subSameAmount(amount, t) && subSameName(name, t);
+/** By name within a week, else the only one of about that amount within three days (manual_subs._match). */
+function subMatch(r, amount, d, real) {
+  const named = real.filter((t) => samePurchase(r.name, amount, d, t));
+  if (named.length) return named.sort((x, y) => Math.abs(daysBetween(d, x.date)) - Math.abs(daysBetween(d, y.date)))[0];
+  const near = real.filter((t) => Math.abs(daysBetween(d, t.date)) <= 3 && subSameAmount(amount, t));
+  return near.length === 1 ? near[0] : null;
+}
+/** First day of the month of the first real transaction (the checking account's when there is one). */
+function subHistoryStart() {
+  const real = db.transactions.filter((t) => !t.manual_sub_id);
+  const chk = real.filter((t) => accById(t.account_id)?.type === 'checking');
+  const first = (chk.length ? chk : real).reduce((m, t) => (!m || t.date < m ? t.date : m), null);
+  return first ? first.slice(0, 8) + '01' : null;
+}
+/** sub id -> {acc, want: Map(day -> cents), hits: [real ids]} (manual_subs._plan). */
+function subPlan() {
+  const floor = subHistoryStart() || db.today.slice(0, 8) + '01';
+  const realBy = new Map();
+  const out = new Map();
+  for (const r of db.manual_subs || []) {
+    const acc = subCard(r); if (!acc) continue;
+    if (!realBy.has(acc)) realBy.set(acc, db.transactions.filter((t) => t.account_id === acc && !t.manual_sub_id && t.amount_cents < 0 && (t.kind || 'normal') === 'normal').sort((a, b) => (a.date < b.date ? -1 : 1)));
+    const real = realBy.get(acc);
+    const want = new Map(); const hits = [];
+    for (const d of subDueDates(r, db.today, floor)) {
+      const amount = subPriceOn(r, d);
+      const hit = subMatch(r, amount, d, real);
+      if (hit) { real.splice(real.indexOf(hit), 1); hits.push(hit.id); } else want.set(d, amount);
+    }
+    out.set(r.id, { acc, want, hits });
+  }
+  return out;
 }
 /** Card purchases of the card subscriptions up to today: add what is missing, remove what no
  *  longer fits (manual_subs.materialize). Returns the number of changes. */
 function materializeSubs() {
   if (!db) return 0;
   let changed = 0;
+  const plan = subPlan();
   const subs = new Map((db.manual_subs || []).map((r) => [r.id, r]));
-  const drop = new Set(db.transactions.filter((t) => t.manual_sub_id && (!subs.has(t.manual_sub_id) || !subCard(subs.get(t.manual_sub_id)))).map((t) => t.id));
-  for (const r of subs.values()) {
-    const acc = subCard(r); if (!acc) continue;
-    const real = db.transactions.filter((t) => t.account_id === acc && t.manual && !t.manual_sub_id && t.amount_cents < 0);
-    const want = new Set();
-    for (const d of subDueDates(r, db.today)) {
-      const k = real.findIndex((t) => samePurchase(r.name, r.amount_cents, d, t));
-      if (k >= 0) real.splice(k, 1); else want.add(d);
-    }
-    const have = db.transactions.filter((t) => t.manual_sub_id === r.id);
+  const drop = new Set(db.transactions.filter((t) => t.manual_sub_id && !plan.has(t.manual_sub_id)).map((t) => t.id));
+  for (const [sid, { acc, want }] of plan) {
+    const r = subs.get(sid);
+    const have = db.transactions.filter((t) => t.manual_sub_id === sid);
     for (const t of have) {
-      if (!want.has(t.date) || t.account_id !== acc || t.amount_cents !== -r.amount_cents || t.description !== r.name) drop.add(t.id);
+      if (!want.has(t.date) || t.account_id !== acc || t.amount_cents !== -want.get(t.date) || t.description !== r.name) drop.add(t.id);
       else if (r.category_id && t.category_id !== r.category_id) { t.category_id = r.category_id; t.category_source = 'user'; changed++; }
     }
     const keep = new Set(have.filter((t) => !drop.has(t.id)).map((t) => t.date));
-    for (const d of [...want].filter((d) => !keep.has(d)).sort()) {
+    for (const d of [...want.keys()].filter((d) => !keep.has(d)).sort()) {
       const id = ++db.seq.tx;
-      db.transactions.push({ id, account_id: acc, date: d, value_date: d, amount_cents: -r.amount_cents, balance_after_cents: null,
+      db.transactions.push({ id, account_id: acc, date: d, value_date: d, amount_cents: -want.get(d), balance_after_cents: null,
         merchant_name: r.name, merchant_key: merchantKeyOf(r.name), counterparty_name: null, counterparty_iban: null, description: r.name,
         raw_description: null, method: 'card', city: null, category_id: r.category_id ?? catByKey('unsorted').id,
         category_source: r.category_id ? 'user' : 'none', kind: 'normal', transfer_account_id: null, goal_id: null, note: null, manual: 1,
@@ -146,6 +206,7 @@ function materializeSubs() {
     }
   }
   if (drop.size) { db.transactions = db.transactions.filter((t) => !drop.has(t.id)); changed += drop.size; }
+  if (changed) touch();
   return changed;
 }
 
@@ -192,7 +253,7 @@ function dataToday() {
   return d < db.today ? d : db.today;
 }
 function firstPeriod() {
-  const first = db.transactions.reduce((m, t) => (t.date < m ? t.date : m), '9999');
+  const first = db.transactions.reduce((m, t) => (!t.manual_sub_id && t.date < m ? t.date : m), '9999');
   return first === '9999' ? periodOf(db.today) : periodOf(first);
 }
 const currentPeriod = () => periodOf(db.today);
@@ -215,7 +276,7 @@ function periodObj(id) {
  *  starts more than three days in misses them (services/ledger.py first_complete). */
 const FIRST_GRACE_DAYS = 3;
 function firstComplete() {
-  const first = db.transactions.reduce((m, t) => (t.date < m ? t.date : m), '9999');
+  const first = db.transactions.reduce((m, t) => (!t.manual_sub_id && t.date < m ? t.date : m), '9999');
   if (first === '9999') return null;
   const p = periodOf(first);
   return first > addDays(periodStart(p), FIRST_GRACE_DAYS) ? shiftPeriod(p, 1) : p;
@@ -464,7 +525,12 @@ function flows(pid) {
         if (u > 0) { res_(t.date, -u); res.daily += u; res.card += u; addCat(res.cats, ccCat.id, u); res.dailyByDay.set(t.date, (res.dailyByDay.get(t.date) || 0) + u); }
         continue;
       }
-      const c = catById(t.category_id) || catByKey('unsorted');
+      let c = catById(t.category_id) || catByKey('unsorted');
+      // money to an account for someone else has left the household: Kinderen (back: other
+      // income), also when put in Sparen by hand (ledger._for_someone_else, 1.19.1)
+      if (t.transfer_account_id && roleOf(accById(t.transfer_account_id)) === 'other' && ['saving', 'internal'].includes(c.grp)) {
+        c = catByKey(amt < 0 ? 'kinderen' : 'inkomen-overig') || c;
+      }
       if (c.grp === 'internal') continue;
       // unsorted money in lowers daily spending (a tikkie); from € 500 it is income (services/ledger.py)
       if (c.key === 'unsorted' && amt >= 50000) { res_(t.date, amt); res.income += amt; addCat(res.incomeCats, c.id, amt); continue; }
@@ -628,9 +694,24 @@ function recurringItems() {
         cur.push(t);
       }
       if (cur.length) clusters.push(cur);
-      for (const cl of clusters) {
-        const txs = cl.sort((a, b) => (a.date < b.date ? -1 : 1));
+      // chain clusters that follow each other: a new price or another plan (up to 3x) is the same
+      // item; two at the same time stay apart (recurring._link, 1.19.1)
+      const chains = [];
+      for (const seg of clusters.map((c) => c.sort((a, b) => (a.date < b.date ? -1 : 1))).sort((a, b) => (a[0].date < b[0].date ? -1 : 1))) {
+        const target = chains.find((ch) => {
+          const flat = ch.flat();
+          if (flat.length < 2 || flat.at(-1).date >= seg[0].date) return false;
+          const g = median(flat.slice(1).map((t, i) => daysBetween(flat[i].date, t.date)));
+          const step = daysBetween(flat.at(-1).date, seg[0].date);
+          const ratio = Math.abs(seg[0].amount_cents) / Math.max(1, Math.abs(flat.at(-1).amount_cents));
+          return step >= 0.5 * g && step <= 1.6 * g && ratio >= 1 / 3 && ratio <= 3;
+        });
+        if (target) target.push(seg); else chains.push([seg]);
+      }
+      for (const chain of chains) {
+        const txs = chain.flat();
         if (txs.length < 2) continue;
+        const ref = chain.at(-1).length >= 2 || chain.length === 1 ? chain.at(-1) : chain.at(-2);
         const gaps = txs.slice(1).map((t, i) => daysBetween(txs[i].date, t.date));
         const mg = median(gaps);
         // Every gap 26–29 days: four-weekly (13 times a year), not monthly (DECISIONS, Analytics review).
@@ -641,7 +722,7 @@ function recurringItems() {
         if (win[0] !== 'yearly' && txs.length < 3) continue;
         const within = gaps.filter((g) => Math.abs(g - mg) <= mg * 0.35).length / gaps.length;
         if (within < 0.7) continue;
-        const last6 = txs.slice(-6).map((t) => Math.abs(t.amount_cents));
+        const last6 = ref.slice(-6).map((t) => Math.abs(t.amount_cents));
         let variable = false;
         if (Math.max(...last6) > Math.min(...last6) * 1.25) {
           if (win[0] === 'monthly' && txs.length >= 4) variable = true; else continue;
@@ -668,7 +749,13 @@ function recurringItems() {
         if (win[0] === 'monthly') next = nextMonthly(txs.map((t) => t.date));
         // services/recurring.py _change: the run at the latest price against the three before it
         let change = null;
-        if (!variable) {
+        if (!variable && chain.length > 1) {
+          const before = median(chain.at(-2).slice(-3).map((t) => Math.abs(t.amount_cents)));
+          const latest = Math.abs(last.amount_cents);
+          if (Math.abs(latest - before) > 0.02 * before && Math.abs(latest - before) > 50 && daysBetween(chain.at(-1)[0].date, today) <= 365) {
+            change = { from_cents: Math.round(before) * Math.sign(last.amount_cents), to_cents: last.amount_cents, date: chain.at(-1)[0].date };
+          }
+        } else if (!variable) {
           const amts = txs.map((t) => Math.abs(t.amount_cents));
           const latest = amts.at(-1);
           const same = (x, y) => Math.abs(x - y) <= Math.max(0.02 * y, 50);
@@ -681,13 +768,11 @@ function recurringItems() {
             }
           }
         }
-        const typical = Math.round(median(txs.slice(-6).map((t) => t.amount_cents)));
-        // same key as services/recurring.py: merchant|direction|frequency|first amount in euros
-        const firstAmount = Math.round(median(txs.slice(0, 3).map((t) => Math.abs(t.amount_cents))) / 100);
-        const key = `${last.merchant_key}|${last.amount_cents < 0 ? 'out' : 'in'}|${win[0]}${variable ? '' : `|${firstAmount}`}`;
-        if (db.recurring_ignored.includes(key)) continue;
-        recTx.set(key, txs);
-        items.push({
+        const typical = Math.round(median(ref.slice(-6).map((t) => t.amount_cents)));
+        // same key as services/recurring.py: merchant|direction|frequency, no amount (a price or
+        // plan change keeps the item, 1.19.1); two at one shop are numbered below
+        const key = `${last.merchant_key}|${last.amount_cents < 0 ? 'out' : 'in'}|${win[0]}`;
+        items.push({ _first: txs[0].date, _txs: txs,
           key, name: last.merchant_name, merchant_key: last.merchant_key, category_id: last.category_id, iban: last.counterparty_iban || null, own_account: !!last.transfer_account_id && roleOf(accById(last.transfer_account_id)) !== 'other', tx_ids: txs.map((t) => t.id),
           direction: last.amount_cents < 0 ? 'out' : 'in', amount_cents: last.amount_cents, frequency: win[0],
           day_of_month: win[0] === 'monthly' ? usualDay(txs.map((t) => t.date)) : null, via_card: accById(last.account_id)?.type === 'credit',
@@ -697,10 +782,22 @@ function recurringItems() {
         });
       }
     }
+    // equal keys (two subscriptions at one shop) numbered by their first payment (detect_full)
+    const seen = new Map();
+    const found = [];
+    for (const it of items.sort((a, b) => (a._first === b._first ? a.name.localeCompare(b.name) : a._first < b._first ? -1 : 1))) {
+      const n = seen.get(it.key) || 0;
+      seen.set(it.key, n + 1);
+      if (n) it.key = `${it.key}#${n + 1}`;
+      const { _first, _txs, ...pub } = it;
+      if (db.recurring_ignored.includes(pub.key)) continue;
+      recTx.set(pub.key, _txs);
+      found.push(pub);
+    }
     // subscriptions entered by hand and paid with a credit card: fixed costs like any other (1.17)
     const card = manualSubItems().filter((i) => i.via_card);
     for (const c of card) recTx.set(c.key, db.transactions.filter((t) => t.manual_sub_id === c.id).sort((a, b) => (a.date < b.date ? -1 : 1)));
-    return [...pinItems, ...items, ...card].sort((a, b) => Math.abs(b.per_month_cents) - Math.abs(a.per_month_cents));
+    return [...pinItems, ...found, ...card].sort((a, b) => Math.abs(b.per_month_cents) - Math.abs(a.per_month_cents));
   });
 }
 
@@ -716,8 +813,12 @@ function subscriptionsData() {
   const shape = (i) => {
     const hist = [];
     for (const t of recTx.get(i.key) || []) if (!hist.length || hist.at(-1).amount_cents !== t.amount_cents) hist.push({ date: t.date, amount_cents: t.amount_cents });
-    return { ...i, since: i.start_date || (recTx.get(i.key) || [])[0]?.date || null, prices: hist.length > 1 ? hist : [],
-      paid: i.via_card ? 'card' : i.manual ? 'private' : 'bank' };
+    const txs = recTx.get(i.key) || [];
+    const steps = [];
+    for (const t of txs) { const a = Math.abs(t.amount_cents); if (!steps.length || Math.abs(a - steps.at(-1)[1]) > Math.max(0.02 * steps.at(-1)[1], 50)) steps.push([t.date, a]); }
+    return { ...i, since: i.start_date || txs[0]?.date || null, prices: hist.length > 1 ? hist : [],
+      paid: i.via_card ? 'card' : i.manual ? 'private' : 'bank',
+      price_history: i.manual ? i.price_history : priceSummary(steps, txs.reduce((sum, t) => sum + Math.abs(t.amount_cents), 0)) };
   };
   const stopped = items.filter((i) => i.direction === 'out' && i.status === 'ended' && !i.own_account && ['abonnementen', 'telecom'].includes(catById(i.category_id)?.key));
   return { per_month_cents: subs.reduce((s, i) => s - i.per_month_cents, 0), per_year_cents: subs.reduce((s, i) => s + i.per_year_cents, 0), count: subs.length,
@@ -727,10 +828,11 @@ function subscriptionsData() {
 /* Vaste lasten checklist (classify/checklist.py; the same list, tests/test_checklist.py) */
 // CHECKLIST-BEGIN
 const CHECKLIST_SECTIONS = ["Wonen", "Verzekeringen", "Vervoer", "Telefoon en internet", "Abonnementen", "Overig"];
-const CHECKLIST = [{"key": "huur-hypotheek", "name": "Huur of hypotheek", "section": "Wonen", "basic": true, "bakje": "wonen", "keywords": ["huur", "hypotheek", "woningcorporatie", "woonstichting", "verhuur"]}, {"key": "energie", "name": "Energie", "section": "Wonen", "basic": true, "bakje": "energie", "keywords": ["energie", "eneco", "vattenfall", "essent", "greenchoice", "vandebron", "engie", "oxxio", "budget energie", "frank energie", "zonneplan", "tibber", "energiedirect", "pure energie"]}, {"key": "water", "name": "Drinkwater", "section": "Wonen", "basic": true, "keywords": ["vitens", "evides", "dunea", "pwn", "brabant water", "waternet", "wml", "oasen", "wmd", "waterbedrijf", "drinkwater"]}, {"key": "gemeente", "name": "Gemeentelijke belastingen", "section": "Wonen", "basic": true, "keywords": ["gemeente", "gemeentelijke belastingen", "belastingsamenwerking", "bsgw", "svhw", "bghu", "gbtwente", "gbt", "afvalstoffenheffing", "rioolheffing", "ozb"]}, {"key": "waterschap", "name": "Waterschapsbelasting", "section": "Wonen", "basic": true, "keywords": ["waterschap", "hoogheemraadschap", "wetterskip", "waterschapsbelasting"]}, {"key": "zorg", "name": "Zorgverzekering", "section": "Verzekeringen", "basic": true, "keywords": ["zorgverzekering", "zilveren kruis", "cz", "vgz", "menzis", "ditzo", "zekur", "dsw", "unive zorg", "fbto zorg", "ohra zorg", "a s r zorg", "anderzorg", "salland", "zorg en zekerheid", "stad holland", "iza", "umc"]}, {"key": "aansprakelijkheid", "name": "Aansprakelijkheidsverzekering", "section": "Verzekeringen", "basic": true, "keywords": ["aansprakelijkheid", "aansprakelijkheidsverzekering", "avp"]}, {"key": "inboedel", "name": "Inboedel- en opstalverzekering", "section": "Verzekeringen", "basic": true, "keywords": ["inboedel", "opstal", "woonverzekering", "inboedelverzekering", "opstalverzekering"]}, {"key": "autoverzekering", "name": "Autoverzekering", "section": "Verzekeringen", "keywords": ["autoverzekering", "casco", "wa verzekering"]}, {"key": "reis", "name": "Reisverzekering", "section": "Verzekeringen", "keywords": ["reisverzekering", "doorlopende reisverzekering"]}, {"key": "rechtsbijstand", "name": "Rechtsbijstand", "section": "Verzekeringen", "keywords": ["rechtsbijstand", "das", "arag", "achmea rechtsbijstand"]}, {"key": "uitvaart", "name": "Uitvaart- of overlijdensrisicoverzekering", "section": "Verzekeringen", "keywords": ["uitvaart", "uitvaartverzekering", "overlijdensrisico", "dela", "monuta", "yarden"]}, {"key": "huisdier", "name": "Huisdierverzekering", "section": "Verzekeringen", "keywords": ["huisdierverzekering", "petplan", "dierenverzekering"]}, {"key": "wegenbelasting", "name": "Wegenbelasting", "section": "Vervoer", "keywords": ["motorrijtuigenbelasting", "wegenbelasting", "mrb"]}, {"key": "lease", "name": "Autolease", "section": "Vervoer", "keywords": ["lease", "private lease", "leaseplan", "ayvens", "directlease", "justlease"]}, {"key": "ov", "name": "OV-abonnement", "section": "Vervoer", "keywords": ["ns", "ns reizigers", "ov chipkaart", "translink", "ovpay", "ret", "gvb", "htm", "arriva", "qbuzz", "connexxion", "keolis"]}, {"key": "mobiel", "name": "Mobiel abonnement", "section": "Telefoon en internet", "basic": true, "keywords": ["kpn", "vodafone", "t mobile", "odido", "simyo", "ben", "lebara", "tele2", "youfone", "hollandsnielsen", "budget mobiel", "simpel", "lycamobile", "mobiel"]}, {"key": "internet", "name": "Internet en tv", "section": "Telefoon en internet", "basic": true, "keywords": ["ziggo", "kpn", "odido", "delta", "caiway", "freedom internet", "canal digitaal", "solcon", "glaspoort", "internet"]}, {"key": "streaming", "name": "Streaming (films en series)", "section": "Abonnementen", "keywords": ["netflix", "disney", "videoland", "hbo max", "max", "prime video", "amazon prime", "viaplay", "skyshowtime", "npo plus", "apple tv"]}, {"key": "muziek", "name": "Muziek", "section": "Abonnementen", "keywords": ["spotify", "apple music", "deezer", "tidal", "youtube premium", "youtube"]}, {"key": "cloud", "name": "Cloudopslag (iCloud, Google One)", "section": "Abonnementen", "keywords": ["icloud", "apple com bill", "google one", "google storage", "dropbox", "onedrive", "microsoft 365", "proton"]}, {"key": "apps", "name": "Apps, software en games", "section": "Abonnementen", "keywords": ["adobe", "1password", "chatgpt", "openai", "playstation", "xbox", "nintendo", "microsoft", "app store", "google play"]}, {"key": "krant", "name": "Krant of tijdschrift", "section": "Abonnementen", "keywords": ["volkskrant", "nrc", "telegraaf", "trouw", "parool", "algemeen dagblad", "dpg media", "mediahuis", "fd mediagroep", "blendle", "readly", "tijdschrift", "krant"]}, {"key": "maaltijdbox", "name": "Maaltijdbox", "section": "Abonnementen", "keywords": ["hellofresh", "marley spoon", "ekomenu", "factor"]}, {"key": "scheermesjes", "name": "Scheermesjes en verzorging", "section": "Abonnementen", "keywords": ["gillette", "dollar shave", "harrys", "wilkinson", "scheermes", "scheermesjes"]}, {"key": "sport", "name": "Sport (sportschool, club)", "section": "Overig", "keywords": ["basic fit", "sportcity", "anytime fitness", "fit for free", "trainmore", "sportschool", "fitness", "tennis", "voetbal", "hockey", "golf", "zwembad"]}, {"key": "contributie", "name": "Contributies en lidmaatschappen", "section": "Overig", "keywords": ["contributie", "lidmaatschap", "anwb", "vereniging", "fnv", "cnv", "vakbond"]}, {"key": "kinderopvang", "name": "Kinderopvang", "section": "Overig", "bakje": "opvang-school", "keywords": ["kinderopvang", "bso", "gastouder", "kdv", "kinderdagverblijf"]}, {"key": "school", "name": "School en studie", "section": "Overig", "keywords": ["ouderbijdrage", "schoolgeld", "collegegeld", "wijsneus", "school"]}, {"key": "goede-doelen", "name": "Goede doelen", "section": "Overig", "keywords": ["unicef", "kwf", "rode kruis", "artsen zonder grenzen", "greenpeace", "wnf", "natuurmonumenten", "amnesty", "war child", "hartstichting", "oxfam", "novib", "goede doel", "donatie"]}, {"key": "loterij", "name": "Loterij", "section": "Overig", "keywords": ["postcode loterij", "staatsloterij", "vriendenloterij", "bankgiro loterij", "lotto"]}, {"key": "bankkosten", "name": "Bankkosten", "section": "Overig", "basic": true, "methods": ["fee"], "keywords": ["bankkosten", "kosten betaalrekening", "betaalpakket", "kosten", "bank"]}];
+const CHECKLIST = [{"key": "huur-hypotheek", "name": "Huur of hypotheek", "section": "Wonen", "basic": true, "bakje": "wonen", "keywords": ["huur", "hypotheek", "woningcorporatie", "woonstichting", "verhuur"]}, {"key": "energie", "name": "Energie", "section": "Wonen", "basic": true, "bakje": "energie", "keywords": ["energie", "eneco", "vattenfall", "essent", "greenchoice", "vandebron", "engie", "oxxio", "budget energie", "frank energie", "zonneplan", "tibber", "energiedirect", "pure energie"]}, {"key": "water", "name": "Drinkwater", "section": "Wonen", "basic": true, "keywords": ["vitens", "evides", "dunea", "pwn", "brabant water", "waternet", "wml", "oasen", "wmd", "waterbedrijf", "drinkwater"]}, {"key": "gemeente", "name": "Gemeentelijke belastingen", "section": "Wonen", "basic": true, "keywords": ["gemeentelijke belastingen", "belastingsamenwerking", "bsgw", "svhw", "bghu", "gbtwente", "afvalstoffenheffing", "rioolheffing", "ozb"], "weak": ["gemeente", "gbt"]}, {"key": "vve", "name": "VvE-bijdrage", "section": "Wonen", "keywords": ["vereniging van eigenaren", "vve bijdrage", "servicekosten vve"], "weak": ["vve"]}, {"key": "waterschap", "name": "Waterschapsbelasting", "section": "Wonen", "basic": true, "keywords": ["waterschap", "hoogheemraadschap", "wetterskip", "waterschapsbelasting"]}, {"key": "zorg", "name": "Zorgverzekering", "section": "Verzekeringen", "basic": true, "keywords": ["zorgverzekering", "zilveren kruis", "vgz", "menzis", "ditzo", "zekur", "dsw", "unive zorg", "fbto zorg", "ohra zorg", "a s r zorg", "anderzorg", "salland", "zorg en zekerheid", "stad holland"], "weak": ["iza", "cz"]}, {"key": "aansprakelijkheid", "name": "Aansprakelijkheidsverzekering", "section": "Verzekeringen", "basic": true, "keywords": ["aansprakelijkheid", "aansprakelijkheidsverzekering", "avp"]}, {"key": "inboedel", "name": "Inboedel- en opstalverzekering", "section": "Verzekeringen", "basic": true, "keywords": ["inboedel", "opstal", "woonverzekering", "inboedelverzekering", "opstalverzekering"]}, {"key": "autoverzekering", "name": "Autoverzekering", "section": "Verzekeringen", "keywords": ["autoverzekering", "casco", "wa verzekering"]}, {"key": "reis", "name": "Reisverzekering", "section": "Verzekeringen", "keywords": ["reisverzekering", "doorlopende reisverzekering"]}, {"key": "rechtsbijstand", "name": "Rechtsbijstand", "section": "Verzekeringen", "keywords": ["rechtsbijstand", "arag", "achmea rechtsbijstand"], "weak": ["das"]}, {"key": "uitvaart", "name": "Uitvaart- of overlijdensrisicoverzekering", "section": "Verzekeringen", "keywords": ["uitvaart", "uitvaartverzekering", "overlijdensrisico", "dela", "monuta", "yarden"]}, {"key": "huisdier", "name": "Huisdierverzekering", "section": "Verzekeringen", "keywords": ["huisdierverzekering", "petplan", "dierenverzekering"]}, {"key": "wegenbelasting", "name": "Wegenbelasting", "section": "Vervoer", "keywords": ["motorrijtuigenbelasting", "wegenbelasting", "mrb"]}, {"key": "lease", "name": "Autolease", "section": "Vervoer", "keywords": ["private lease", "leaseplan", "ayvens", "directlease", "justlease"], "weak": ["lease"]}, {"key": "ov", "name": "OV-abonnement", "section": "Vervoer", "keywords": ["ns reizigers", "ov chipkaart", "translink", "ovpay", "gvb", "arriva", "qbuzz", "connexxion", "keolis"], "weak": ["ns", "ret", "htm"]}, {"key": "mobiel", "name": "Mobiel abonnement", "section": "Telefoon en internet", "basic": true, "keywords": ["kpn", "vodafone", "t mobile", "odido", "simyo", "lebara", "tele2", "youfone", "hollandsnielsen", "budget mobiel", "lycamobile"], "weak": ["ben", "mobiel", "simpel"]}, {"key": "internet", "name": "Internet en tv", "section": "Telefoon en internet", "basic": true, "keywords": ["ziggo", "kpn", "odido", "caiway", "freedom internet", "canal digitaal", "solcon", "glaspoort"], "weak": ["internet", "delta"]}, {"key": "streaming", "name": "Streaming (films en series)", "section": "Abonnementen", "keywords": ["netflix", "disney", "videoland", "hbo max", "prime video", "amazon prime", "viaplay", "skyshowtime", "npo plus", "apple tv"], "weak": ["max"]}, {"key": "muziek", "name": "Muziek", "section": "Abonnementen", "keywords": ["spotify", "apple music", "deezer", "tidal", "youtube premium", "youtube"]}, {"key": "cloud", "name": "Cloudopslag (iCloud, Google One)", "section": "Abonnementen", "keywords": ["icloud", "apple com bill", "google one", "google storage", "dropbox", "onedrive", "microsoft 365", "proton"]}, {"key": "apps", "name": "Apps, software en games", "section": "Abonnementen", "keywords": ["adobe", "1password", "chatgpt", "openai", "playstation", "xbox", "nintendo", "microsoft", "app store", "google play"]}, {"key": "krant", "name": "Krant of tijdschrift", "section": "Abonnementen", "keywords": ["volkskrant", "nrc", "telegraaf", "trouw", "parool", "algemeen dagblad", "dpg media", "mediahuis", "fd mediagroep", "blendle", "readly", "tijdschrift"], "weak": ["krant"]}, {"key": "maaltijdbox", "name": "Maaltijdbox", "section": "Abonnementen", "keywords": ["hellofresh", "marley spoon", "ekomenu", "factor"]}, {"key": "scheermesjes", "name": "Scheermesjes en verzorging", "section": "Abonnementen", "keywords": ["gillette", "dollar shave", "harrys", "wilkinson", "scheermes", "scheermesjes"]}, {"key": "sport", "name": "Sport (sportschool, club)", "section": "Overig", "keywords": ["basic fit", "sportcity", "anytime fitness", "fit for free", "trainmore", "sportschool", "fitness", "tennis", "voetbal", "hockey", "golf", "zwembad"]}, {"key": "contributie", "name": "Contributies en lidmaatschappen", "section": "Overig", "keywords": ["contributie", "lidmaatschap", "anwb", "fnv", "cnv", "vakbond"], "weak": ["vereniging"]}, {"key": "kinderopvang", "name": "Kinderopvang", "section": "Overig", "bakje": "opvang-school", "keywords": ["kinderopvang", "bso", "gastouder", "kdv", "kinderdagverblijf"]}, {"key": "school", "name": "School en studie", "section": "Overig", "keywords": ["ouderbijdrage", "schoolgeld", "collegegeld", "wijsneus"], "weak": ["school"]}, {"key": "studieschuld", "name": "Studieschuld (DUO)", "section": "Overig", "keywords": ["dienst uitvoering onderwijs", "studieschuld", "studielening"], "weak": ["duo"]}, {"key": "alimentatie", "name": "Alimentatie", "section": "Overig", "keywords": ["alimentatie", "kinderalimentatie", "partneralimentatie"]}, {"key": "goede-doelen", "name": "Goede doelen", "section": "Overig", "keywords": ["unicef", "kwf", "rode kruis", "artsen zonder grenzen", "greenpeace", "wnf", "natuurmonumenten", "amnesty", "war child", "hartstichting", "oxfam", "novib", "goede doel", "donatie"]}, {"key": "loterij", "name": "Loterij", "section": "Overig", "keywords": ["postcode loterij", "staatsloterij", "vriendenloterij", "bankgiro loterij", "lotto"]}, {"key": "bankkosten", "name": "Bankkosten", "section": "Overig", "basic": true, "methods": ["fee"], "keywords": ["bankkosten", "kosten betaalrekening", "betaalpakket"], "weak": ["kosten", "bank"]}];
 // CHECKLIST-END
 const clWords = (...xs) => ' ' + xs.filter(Boolean).map(merchantKeyOf).join(' ') + ' ';
-const clMatch = (e, text) => e.keywords.some((k) => text.includes(` ${merchantKeyOf(k)} `));
+// weak: generic words only for a recurring item or a payment in a fixed bakje (checklist.matches)
+const clMatch = (e, text, weak = true) => [...e.keywords, ...(weak ? e.weak || [] : [])].some((k) => text.includes(` ${merchantKeyOf(k)} `));
 const clBrief = (i) => ({ key: i.key, name: i.name, per_month_cents: i.per_month_cents, amount_cents: i.amount_cents, frequency: i.frequency, category_id: i.category_id, manual: !!i.manual });
 function checklistData() {
   const absent = new Set(db.checklist_absent || []);
@@ -748,7 +850,7 @@ function checklistData() {
     if (!hit && e.bakje) hit = items.find((i) => catById(i.category_id)?.key === e.bakje);
     if (hit) out.item = clBrief(hit);
     else {
-      const pay = [...pays].reverse().find((t) => clMatch(e, words.get(t.id)) || (e.methods || []).includes(t.method));
+      const pay = [...pays].reverse().find((t) => clMatch(e, words.get(t.id), catById(t.category_id)?.grp === 'fixed') || (e.methods || []).includes(t.method));
       if (pay) out.payment = { id: pay.id, date: pay.date, amount_cents: pay.amount_cents, name: pay.merchant_name, category_id: pay.category_id };
     }
     out.status = out.item || out.payment ? 'found' : absent.has(e.key) ? 'absent' : 'missing';
@@ -757,9 +859,14 @@ function checklistData() {
   }
   // signals: a one-off payment in a fixed bakje; a steady recurring payment in a daily bakje
   const inItem = new Set([...recTx.values()].flat().map((t) => t.id));
+  // over all history (a yearly payment shows up twice); not when it may be yearly: it fits a
+  // post of the checklist, or there are no 13 months of history before it (M4, 1.19.1)
   const perName = new Map();
-  for (const t of pays) perName.set(t.merchant_key || '', (perName.get(t.merchant_key || '') || 0) + 1);
-  const once = pays.filter((t) => catById(t.category_id)?.grp === 'fixed' && !inItem.has(t.id) && !t.manual_sub_id && t.merchant_key && perName.get(t.merchant_key) === 1)
+  const outs = db.transactions.filter((t) => isCashflow(t) && t.amount_cents < 0 && !t.manual_sub_id);
+  for (const t of outs) perName.set(t.merchant_key || '', (perName.get(t.merchant_key || '') || 0) + 1);
+  const first = outs.reduce((m, t) => (!m || t.date < m ? t.date : m), null);
+  const maybeYearly = (t) => !first || daysBetween(first, t.date) < 395 || CHECKLIST.some((e) => clMatch(e, words.get(t.id)));
+  const once = pays.filter((t) => catById(t.category_id)?.grp === 'fixed' && !inItem.has(t.id) && !t.manual_sub_id && t.merchant_key && perName.get(t.merchant_key) === 1 && !maybeYearly(t))
     .sort((a, b) => a.amount_cents - b.amount_cents).slice(0, 20)
     .map((t) => ({ id: t.id, date: t.date, name: t.merchant_name, amount_cents: t.amount_cents, category_id: t.category_id }));
   const looks = rec.filter((i) => i.direction === 'out' && i.status !== 'ended' && !i.own_account && !i.manual && !i.variable
@@ -1675,7 +1782,7 @@ function reviewQueue() {
       continue;
     }
     const ch = i.change;
-    if (ch && Math.abs(ch.to_cents) > Math.abs(ch.from_cents) && ch.date >= yearAgo) {
+    if (ch && Math.abs(ch.to_cents) > Math.abs(ch.from_cents) && ch.date >= addDays(db.today, -92)) {   // older is no news (review.PRICE_DAYS)
       const key = `price:${i.key}|${ch.to_cents}`;
       if (!done[key]) price.push({ ...base, key, pin_id: null, from_cents: Math.abs(ch.from_cents), to_cents: Math.abs(ch.to_cents), to_amount_cents: ch.to_cents,
         since: ch.date, extra_per_year_cents: (Math.abs(ch.to_cents) - Math.abs(ch.from_cents)) * per });
@@ -1783,6 +1890,8 @@ function ownNormalize(kind, text) {
   if (kind === 'iban') {
     const p = normIban(text);
     if (p.length < 8) fail(400, 'bad_iban', 'Vul een volledig rekeningnummer in.');
+    const own = db.accounts.find((a) => normIban(a.iban) === p);
+    if (own) fail(400, 'own_account', `Dit is jullie eigen rekening (${own.name}); die blijft een overboeking.`);
     return { pattern: p, label: null };
   }
   if (kind === 'description') {
@@ -1833,7 +1942,9 @@ function ownPreview(fields, retro, all = false) {
   }
   examples.sort((a, b) => (a.to_category_id !== a.category_id ? 0 : 1) - (b.to_category_id !== b.category_id ? 0 : 1));
   examples.length = Math.min(examples.length, all ? 500 : 3);
-  return { count: fits.length, months: months.size, changed, kept_by_you: fits.filter((t) => t.category_source === 'user').length,
+  // a transfer or a card settlement the rule fits: never moved by a rule (engine, H4 1.19.1)
+  const skipped = db.transactions.filter((t) => !ownEligible(t) && !t.manual_sub_id && ownMatches(rule, t, true)).length;
+  return { count: fits.length + skipped, months: months.size, changed, kept_by_you: fits.filter((t) => t.category_source === 'user').length, skipped,
     from: [...from.entries()].sort((a, b) => b[1] - a[1]).map(([category_id, count]) => ({ category_id, count })), examples, label: ownLabel(rule) };
 }
 
@@ -1923,8 +2034,9 @@ function allocatePots(balance, wants) {
   return out;
 }
 
+const roundMove = (c) => { const step = c >= 10000 ? 1000 : 500; return Math.floor(c / step) * step; };
 function potMoves(pots) {
-  const round = (c) => { const step = c >= 10000 ? 1000 : 500; return Math.floor(c / step) * step; };
+  const round = roundMove;
   const give = pots.filter((p) => p.real_cents - p.target_cents >= MOVE_MIN).map((p) => [p, p.real_cents - p.target_cents]).sort((a, b) => b[1] - a[1]);
   // potjes first; the savings in no potje (id null) only take what is left
   const take = pots.filter((p) => p.target_cents - p.real_cents >= MOVE_MIN).map((p) => [p, p.target_cents - p.real_cents]).sort((a, b) => (a[0].id == null) - (b[0].id == null) || b[1] - a[1]);
@@ -2025,21 +2137,37 @@ function goalsData() {
     const wants = goals.map((p) => [p.tier, p.advised_cents]);
     if (virtual) wants.push([2, virtual.target_cents]);
     let shares;
+    const covers = [];
     if (savings_balance_cents == null) shares = wants.map(() => null);
     else if (!perAcc) shares = allocatePots(savings_balance_cents, wants);
     else {
       shares = wants.map(() => null);
-      let left = 0;
+      const left = new Map();
       for (const a of perAcc) {
         const idx = goals.map((p, i) => i).filter((i) => goals[i].account_id === a.id);
         if (a.balance_cents == null) continue;
         const got = allocatePots(a.balance_cents, idx.map((i) => wants[i]));
         idx.forEach((i, k) => { shares[i] = got[k]; });
-        left += Math.max(0, a.balance_cents) - got.reduce((x, y) => x + y, 0);
+        left.set(a.id, Math.max(0, a.balance_cents) - got.reduce((x, y) => x + y, 0));
       }
+      // what a potje misses on its own account comes from what is left on the others, with a
+      // real transfer (goals.py _shares, M3 1.19.1)
       const rest = wants.map((w, i) => i).filter((i) => i >= goals.length || !perAcc.some((a) => a.id === goals[i].account_id));
-      const got = allocatePots(left, rest.map((i) => wants[i]));
-      rest.forEach((i, k) => { shares[i] = got[k]; });
+      const short = goals.map((p, i) => i).filter((i) => shares[i] != null && perAcc.some((a) => a.id === goals[i].account_id) && wants[i][1] - shares[i] > 0);
+      const pool = [...short.map((i) => [wants[i][0], wants[i][1] - shares[i]]), ...rest.map((i) => wants[i])];
+      const got = allocatePots([...left.values()].reduce((x, y) => x + y, 0), pool);
+      short.forEach((i, k) => {
+        shares[i] += got[k];
+        let need = got[k]; const home = goals[i].account_id;
+        for (const aid of [...left.keys()].sort((x, y) => left.get(y) - left.get(x))) {
+          if (need <= 0) break;
+          if (aid === home || left.get(aid) <= 0) continue;
+          const take = Math.min(need, left.get(aid));
+          left.set(aid, left.get(aid) - take); need -= take;
+          covers.push({ index: i, account_id: aid, cents: take });
+        }
+      });
+      rest.forEach((i, k) => { shares[i] = got[short.length + k]; });
     }
     if (virtual) virtual.allocated_cents = shares.pop() || 0;
     goals.forEach((p, i) => {
@@ -2112,6 +2240,11 @@ function goalsData() {
       for (const m of plan.moves) {
         const [src, dst] = [perAcc.find((a) => a.id === accOf.get(m.from_id)), perAcc.find((a) => a.id === accOf.get(m.to_id))];
         if (src && dst && src.id !== dst.id) Object.assign(m, { from_account: src.name, to_account: dst.name });
+      }
+      for (const c of covers) {
+        const p = goals[c.index]; const cents = roundMove(c.cents);
+        const [src, dst] = [perAcc.find((a) => a.id === c.account_id), perAcc.find((a) => a.id === p.account_id)];
+        if (cents >= MOVE_MIN && src && dst) plan.moves.push({ from_id: null, from_name: 'Vrij', from_emoji: null, to_id: p.id, to_name: p.name, to_emoji: p.emoji, cents, from_account: src.name, to_account: dst.name });
       }
     }
     // the one vrij spaargeld (goals.py free_savings)
@@ -3324,12 +3457,18 @@ const ROUTES = [
     const r = { id: (db.manual_subs || []).reduce((m, x) => Math.max(m, x.id), 0) + 1, name: body.name.trim(), amount_cents: body.amount_cents, frequency: body.frequency,
       start_date: body.start_date, end_date: body.end_date || null, category_id: body.category_id ?? null, paid_from: body.paid_from || null,
       card_account_id: body.card_account_id ?? null };
+    r.prices = [{ from_date: r.start_date, amount_cents: r.amount_cents }];
     (db.manual_subs ||= []).push(r); materializeSubs(); return ok(manualSubItem(r));
   }],
   ['PATCH', /^\/subscriptions\/(\d+)$/, ({ params: [id], body }) => {
     const r = (db.manual_subs || []).find((x) => x.id === Number(id)); if (!r) return fail(404, 'not_found', 'Dit abonnement bestaat niet (meer).');
     if (body.card_account_id != null && accById(body.card_account_id)?.type !== 'credit') return fail(422, 'invalid', 'Kies een creditcard.');
-    for (const k of ['name', 'amount_cents', 'frequency', 'start_date', 'end_date', 'category_id', 'paid_from', 'card_account_id']) if (k in body && !(k === 'start_date' && body[k] == null)) r[k] = body[k];
+    for (const k of ['name', 'frequency', 'start_date', 'end_date', 'category_id', 'paid_from', 'card_account_id']) if (k in body && !(k === 'start_date' && body[k] == null)) r[k] = body[k];
+    if (body.start_date) {        // the price that applied on the new start begins there (api/manual_subs.py)
+      const ps = subPrices(r); const first = ps.filter((p) => p.from_date <= r.start_date).at(-1) || ps[0];
+      r.prices = [{ ...first, from_date: r.start_date }, ...ps.filter((p) => p.from_date > r.start_date)];
+    }
+    if (body.amount_cents != null && body.amount_cents !== r.amount_cents) subSetPrice(r, body.amount_cents, body.price_from || null);
     materializeSubs(); return ok(manualSubItem(r));
   }],
   ['DELETE', /^\/subscriptions\/(\d+)$/, ({ params: [id] }) => {

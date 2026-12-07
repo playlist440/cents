@@ -10,6 +10,7 @@ Conventions
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -495,10 +496,27 @@ CREATE TABLE own_rules (
 );
 """
 
+# v24 (1.19.1): a subscription entered by hand keeps its price history (Netflix gets more expensive,
+# or goes from one person to the family plan: still one subscription). One row per price, from
+# the day it applies; manual_subscriptions.amount_cents stays the current price. Recognised
+# fixed costs get a key without their first amount (merchant|direction|frequency), so a price
+# change or a plan change keeps one item: stored answers move to the new key (_rekey_recurring).
+SCHEMA_V24 = """
+CREATE TABLE manual_sub_prices (
+    id INTEGER PRIMARY KEY,
+    sub_id INTEGER NOT NULL REFERENCES manual_subscriptions(id) ON DELETE CASCADE,
+    from_date TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL,
+    UNIQUE (sub_id, from_date)
+);
+INSERT INTO manual_sub_prices (sub_id, from_date, amount_cents)
+    SELECT id, start_date, amount_cents FROM manual_subscriptions;
+"""
+
 MIGRATIONS: list[str] = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8,
                          SCHEMA_V9, SCHEMA_V10, SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14,
                          SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18, SCHEMA_V19,
-                         SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23]
+                         SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 DEFAULT_SETTINGS: dict[str, Any] = {"month_start_day": 1, "household_name": ""}
@@ -535,6 +553,34 @@ def migrate(conn: sqlite3.Connection) -> None:
         raise RuntimeError(f"database schema {version} is newer than this app ({SCHEMA_VERSION})")
     for number in range(version, SCHEMA_VERSION):
         conn.executescript("BEGIN;" + MIGRATIONS[number] + f";PRAGMA user_version = {number + 1};COMMIT;")
+        if number + 1 == 24:
+            _rekey_recurring(conn)
+
+
+OLD_RECURRING_KEY = re.compile(r"(\|(?:out|in)\|(?:weekly|2-weekly|4-weekly|monthly|quarterly|half-year|yearly))\|\d+")
+
+
+def rekey_recurring(text: str) -> str:
+    """A key (or an id holding one) of a recognised fixed cost without the first amount (1.19.1)."""
+    return OLD_RECURRING_KEY.sub(r"\1", text)
+
+
+def _rekey_recurring(conn: sqlite3.Connection) -> None:
+    """Move the stored answers (Geen vaste last, Beoordelen, dismissed insights) to the keys
+    without an amount, so nothing is asked again."""
+    for table in ("recurring_ignored", "reviewed"):
+        for (key,) in conn.execute(f"SELECT key FROM {table}").fetchall():
+            new = rekey_recurring(key)
+            if new != key:
+                conn.execute(f"UPDATE OR IGNORE {table} SET key = ? WHERE key = ?", (new, key))
+                conn.execute(f"DELETE FROM {table} WHERE key = ?", (key,))
+    raw = conn.execute("SELECT value FROM settings WHERE key = '_dismissed_insights'").fetchone()
+    if raw and raw[0]:
+        ids = json.loads(raw[0])
+        if isinstance(ids, list):
+            new = list(dict.fromkeys(rekey_recurring(i) if isinstance(i, str) else i for i in ids))
+            conn.execute("UPDATE settings SET value = ? WHERE key = '_dismissed_insights'", (json.dumps(new),))
+    conn.commit()
 
 
 def seed_categories(conn: sqlite3.Connection) -> None:

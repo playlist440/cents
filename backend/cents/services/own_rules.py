@@ -14,9 +14,9 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import date
 
 from .. import db
+from . import periods
 from ..classify import engine
 from ..classify.library import Library, norm_text
 from ..classify.reasons import own_rule_label
@@ -39,6 +39,9 @@ def normalize(conn: sqlite3.Connection, kind: str, text: str) -> tuple[str, str 
         pattern = engine.norm_iban(text)
         if len(pattern) < 8:
             raise RuleError("Vul een volledig rekeningnummer in.", "bad_iban")
+        own = db.value(conn, "SELECT name FROM accounts WHERE UPPER(REPLACE(COALESCE(iban, ''), ' ', '')) = ?", (pattern,))
+        if own:                    # a rule would never apply: an own account stays a transfer (L5)
+            raise RuleError(f"Dit is jullie eigen rekening ({own}); die blijft een overboeking.", "own_account")
         return pattern, None
     if kind == "description":
         pattern = " ".join(text.lower().split())
@@ -88,13 +91,15 @@ def preview(conn: sqlite3.Connection, fields: dict, retro: bool = True, rule_id:
     if rule_id is None:      # the same condition again replaces that rule
         rule_id = db.value(conn, "SELECT id FROM own_rules WHERE match_kind = ? AND pattern = ?",
                            (fields["match_kind"], fields["pattern"]))
-    rule = {"id": rule_id or 0, "since_date": None if retro else date.today().isoformat(), **fields}
+    rule = {"id": rule_id or 0, "since_date": None if retro else periods.today().isoformat(), **fields}
     ctx = engine.Context.load(conn, lib)
     ctx.own_rules = engine.sort_own_rules([r for r in ctx.own_rules if r["id"] != rule["id"]] + [rule])
     fits = sorted(_candidates(conn, rule), key=lambda t: (t["date"], t["id"]), reverse=True)
-    out, moved, frm, months = [], 0, {}, set()
+    out, moved, frm, months, skipped = [], 0, {}, set(), 0
     for tx in fits:
         res = engine.classify(tx, ctx) if rule.get("category_id") is not None else None
+        if res is not None and res.kind != "normal":
+            skipped += 1               # a transfer or a card settlement: never moved by a rule
         mine = bool(res and res.reason in (f"own:{rule['id']}", f"own:{rule['id']}:below"))
         to = res.category_id if mine else tx["category_id"]
         if mine and to != tx["category_id"]:
@@ -107,7 +112,7 @@ def preview(conn: sqlite3.Connection, fields: dict, retro: bool = True, rule_id:
     out.sort(key=lambda e: e["to_category_id"] == e["category_id"])     # what moves first, then newest
     out = out[:examples]
     kept = sum(1 for tx in fits if tx["category_source"] == "user")
-    return {"count": len(fits), "months": len(months), "changed": moved, "kept_by_you": kept,
+    return {"count": len(fits), "months": len(months), "changed": moved, "kept_by_you": kept, "skipped": skipped,
             "from": [{"category_id": k, "count": v} for k, v in sorted(frm.items(), key=lambda kv: -kv[1])],
             "examples": out, "label": own_rule_label(rule)}
 
@@ -142,7 +147,7 @@ def create(conn: sqlite3.Connection, fields: dict, retro: bool = True, lib: Libr
     before = set(_ids_of(conn, old["id"])) if old else set()
     if old:
         delete(conn, old["id"], lib, reapply=False)
-    rid = db.insert(conn, "own_rules", {**fields, "since_date": None if retro else date.today().isoformat(),
+    rid = db.insert(conn, "own_rules", {**fields, "since_date": None if retro else periods.today().isoformat(),
                                         "created_at": db.now_iso()})
     rule = db.row(conn, "SELECT * FROM own_rules WHERE id = ?", (rid,))
     tagged_before = _tagged(conn, rule["tag_id"])

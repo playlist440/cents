@@ -227,6 +227,21 @@ def bucket(r: dict, cat_ids: dict[str, int], unexplained: dict[int, int],
     return None
 
 
+def _for_someone_else(rows: list[dict], categories: dict, cat_ids: dict[str, int]) -> None:
+    """Money to an account held for someone else (role 'other', a child's account) has left the
+    household: spending in Kinderen (back from it: other income), also when it was put in
+    Sparen or Eigen rekeningen by hand (the user's choice, 1.19.1). So Overzicht, Gespaard and
+    Potjes tell the same story."""
+    for r in rows:
+        if r["transfer_account_role"] != "other" or r["grp"] not in (SAVING, "internal"):
+            continue
+        key = "kinderen" if r["amount_cents"] < 0 else "inkomen-overig"
+        cid = cat_ids.get(key)
+        if cid is None:
+            continue
+        r.update(category_id=cid, category_key=key, grp=categories[cid]["grp"])
+
+
 EARLY_DAYS = 3
 
 
@@ -262,6 +277,7 @@ def build(conn: sqlite3.Connection) -> Ledger:
     cat_ids = {c["key"]: cid for cid, c in categories.items()}
     unsorted_cat = cat_ids["unsorted"]
     rows = db.rows(conn, _SELECT)
+    _for_someone_else(rows, categories, cat_ids)
     credit_ids = {r["id"] for r in db.rows(conn, "SELECT id FROM accounts WHERE type = 'credit'")}
     unexplained, credit = _credit_card(rows, credit_ids)
 
@@ -355,7 +371,7 @@ def build(conn: sqlite3.Connection) -> Ledger:
         grp, cat, value = b
         f.rows.append(r)
         part = r.get("part")
-        if part is None or (part["kind"] == "spread" and part["index"] == 1):
+        if (part is None or (part["kind"] == "spread" and part["index"] == 1)) and not r.get("manual_sub_id"):
             f.real += 1
         if part is not None:
             if grp == FIXED:

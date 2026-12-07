@@ -106,7 +106,7 @@ export function ControleView({ onPick }) {
       <div class="abo-total num"><b>${counts.found}</b> van ${total} gevonden</div>
       <div class="abo-count">${counts.missing ? `${counts.missing} niet gevonden` : 'Alles nagelopen'}${counts.absent ? ` · ${counts.absent} hebben we niet` : ''}</div>
     </section>
-    ${signals.once_in_fixed.length > 0 && html`<${List} header="Eenmalig in een vast bakje" footer="Komt maar één keer voor. Hoort het in een ander bakje?">
+    ${signals.once_in_fixed.length > 0 && html`<${List} header="Eenmalig in een vast bakje" footer="Komt maar één keer voor. Eenmalig, of hoort het in een ander bakje?">
       ${signals.once_in_fixed.map((x) => {
         const c = cat(x.category_id);
         return html`<${ListRow} key=${x.id} emoji=${c.emoji} color=${c.color} title=${x.name} subtitle=${`${c.name} · ${shortDate(x.date)}`}

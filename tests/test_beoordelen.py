@@ -20,9 +20,10 @@ def _setup(book):
     sav = book.account("Spaar", "savings", "NL01TEST0000000002")
     book.monthly(chk, "2026-01-25", 10, 300000, "salaris", "Werkgever")
     book.monthly(chk, "2026-01-02", 10, -90000, "wonen", "Verhuurder")
-    # a subscription that has been there all year, 6x € 10,99 and from July € 12,99
-    book.monthly(chk, "2026-01-05", 6, -1099, "abonnementen", "Streamdienst", method="debit")
-    book.monthly(chk, "2026-07-05", 4, -1299, "abonnementen", "Streamdienst", method="debit")
+    # a subscription that has been there all year, 8x € 10,99 and from September € 12,99 (a
+    # price rise of the last three months is asked)
+    book.monthly(chk, "2026-01-05", 8, -1099, "abonnementen", "Streamdienst", method="debit")
+    book.monthly(chk, "2026-09-05", 2, -1299, "abonnementen", "Streamdienst", method="debit")
     book.commit()
     return chk, sav
 
@@ -114,7 +115,7 @@ def test_migration_v20_adds_the_reviewed_table(tmp_path):
     for n, script in enumerate(db.MIGRATIONS[:19]):
         conn.executescript("BEGIN;" + script + f";PRAGMA user_version = {n + 1};COMMIT;")
     db.migrate(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 23
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 24
     assert conn.execute("SELECT COUNT(*) FROM reviewed").fetchone()[0] == 0
     conn.close()
 

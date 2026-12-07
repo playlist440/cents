@@ -915,3 +915,48 @@ A financial advisor and a UI designer reviewed Cents for simplification without 
 - On a payment that follows an own rule the transaction sheet hides "Geldt voor" (Alle / Onder):
   a learned rule could not move those payments anyway. "Regel…" opens the rule instead.
 
+
+## Toets 1.16–1.19, getallen, en slimme abonnementen (1.19.1, 2026-12-07)
+
+- **One subscription through price and plan changes** (user's wish): the key of a recognised
+  item is `merchant|direction|frequency`, no amount. Clusters of one merchant that follow each
+  other are chained up to 3 × (one person → family is often +60 % to +120 %); clusters at the
+  same time stay apart and are numbered `#2`. The old key held the median of the first three
+  amounts, so importing older history changed it and a confirmed item was asked again (L3).
+  SCHEMA_V24 moves `recurring_ignored`, `reviewed` and dismissed insights to the new keys once;
+  two old keys that now coincide keep one answer (at worst asked once more).
+- **Price history for a subscription by hand** (`manual_sub_prices`), not "stop the old one and
+  start a new one": it stays one subscription whose story is interesting (user). Each due day is
+  made at the price of that day; old months keep their old price. A new amount asks "Nieuw bedrag
+  vanaf" (default today); from the start date or earlier it is a correction.
+- **`price_history` in the API** for every subscription (recognised: steps from its payments,
+  a step only for a real change; by hand: from the price table): steps with %, first and current
+  price, change since the start and everything paid since the start. The view is for later.
+- **Card subscriptions**: no purchases before the bank history (first month of the first real
+  checking row): a "since 2022" emptied the Creditcard bakje and added empty months (H1). A real
+  purchase replaces a generated one by name within 7 days, or nameless when it is the only one
+  of that amount on the card within 3 days (the card file says "DPG MEDIA BV", not "Krant", H2);
+  imported card rows count too, not only typed ones. Those real purchases are the
+  subscription's payments and not a second recurring item (H3). "Opgezegd" on a due day keeps
+  that payment (end date inclusive, L1). A new subscription has no default payment method: a
+  private one must not count in the budget unnoticed (L2).
+- **Own and learned rules only on `kind = normal`** (H4): a settlement in a spending bakje counts
+  next to the card purchases, a savings transfer counts twice; neither shows up anywhere else.
+  The preview says how many transfers it leaves alone. Before, a keyword-recognised transfer
+  followed a learned rule (a test said so); now a per-payment choice is the way to correct it.
+  A rule on an own account number is refused with an explanation (L5).
+- **Money for someone else is always spending** (user's choice): a row to a `role = other`
+  account in Sparen or Eigen rekeningen (set by hand before the role existed) counts as Kinderen
+  in the ledger, so Overzicht, Gespaard and Potjes agree (M1). Done in the ledger, not by
+  rewriting the user's choice.
+- **Potjes on two accounts** (M3): a potje short on its own account takes from what is left on
+  the others, in the order of the advice, with a real transfer (`Vrij → potje`, from_account /
+  to_account). The 1.18 test asserted the opposite ("does not take from another account"); the
+  intent was not to take from other potjes, which still holds.
+- **Checklist**: generic words (`weak`: gemeente, kosten, bank, ns, ben, max, …) only count for a
+  recurring item or a payment in a fixed bakje; "umc" is gone (a hospital is no insurer). New
+  posts: VvE-bijdrage, Studieschuld (DUO), Alimentatie (M5). "Eenmalig in een vast bakje" leaves
+  out what may be yearly: a checklist post, or less than 13 months of history; names are counted
+  over all history (M4).
+- **Beoordelen asks price rises of the last ~3 months** (B3, 92 days); older ones are no news.
+  Marked payments (pins) keep asking until answered.

@@ -190,14 +190,16 @@ def classify(tx: dict, ctx: Context) -> Result:
             return result
 
     amount = tx.get("amount_cents") or 0
-    own = ctx.own_rule_for(tx) if ctx.own_rules else None
+    # an own rule or a learned one is about shops and people: a transfer between own accounts
+    # or a credit-card settlement stays what it is (it would count twice, H4 1.19.1)
+    own = ctx.own_rule_for(tx) if ctx.own_rules and kind == "normal" else None
     if own:
         below, below_cat = own.get("below_cents"), own.get("below_category_id")
         if below and below_cat and abs(amount) < below:
             return Result(below_cat, "rule", kind, transfer_account_id, f"own:{own['id']}:below")
         return Result(own["category_id"], "rule", kind, transfer_account_id, f"own:{own['id']}")
 
-    rule = ctx.rules.get(tx.get("merchant_key") or "")
+    rule = ctx.rules.get(tx.get("merchant_key") or "") if kind == "normal" else None
     if rule:
         below, below_cat = rule.get("below_cents"), rule.get("below_category_id")
         if below and below_cat and abs(amount) < below:

@@ -56,7 +56,7 @@ def test_current_period_rules(client, book):
     assert found["duplicate"]["title"] == f"Twee keer {E}47 bij Albert Heijn op 10 maart"
     assert found["duplicate"]["tone"] == "warn"
     assert found["price_change"]["title"] == f"Netflix is {E}2 duurder geworden"
-    assert found["price_change"]["link"] == {"screen": "recurring", "params": {"key": "netflix|out|monthly|14"}}
+    assert found["price_change"]["link"] == {"screen": "recurring", "params": {"key": "netflix|out|monthly"}}
     assert found["price_change"]["href"] == "/transacties/vaste-lasten"
     assert found["new_recurring"]["title"] == f"Nieuw abonnement: Disney+, {E}11 per maand"
     assert found["ended_recurring"]["title"] == "Spotify is sinds november niet meer betaald"

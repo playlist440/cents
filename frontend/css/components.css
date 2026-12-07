@@ -416,6 +416,7 @@
   transform: translateX(calc(100% * var(--seg-i, 0)));
   transition: transform 320ms var(--spring-lin);
 }
+.segmented.is-empty .seg-thumb { opacity: 0; }   /* nothing chosen yet */
 .seg-item {
   position: relative;
   z-index: 1;

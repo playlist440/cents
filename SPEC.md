@@ -256,9 +256,17 @@ end date, bakje, `card_account_id`), POST/PATCH/DELETE `/subscriptions` (`servic
   Creditcard, and the subscription is a recurring item (`manual`, `via_card`) in Vaste lasten per
   maand. Before it is due it is expected before payday in Nog te besteden; once added it is
   outstanding on the card; never in the estimated settlement (only the unexplained part).
-  A card purchase typed or imported by hand on that card (same shop: the names overlap; about the
-  same amount: ≤ max(€ 1, 5 %); ≤ 3 days apart) takes the place of the generated one. Changing or
-  stopping the subscription rewrites its generated rows; a generated row cannot be deleted alone.
+  A card purchase typed or imported on that card (about the same amount: ≤ max(€ 1, 5 %); same
+  shop, the names overlap, ≤ 7 days apart; or whatever its name the only one of that amount ≤ 3
+  days apart) takes the place of the generated one; it is then the subscription's payment, not a
+  recurring item of its own. No purchases before the first day of the month of the first real
+  transaction (the checking account's), and generated rows do not move the data range (1.19.1).
+  Stopped on a due day: that payment still counts. Changing or stopping the subscription
+  rewrites its generated rows; a generated row cannot be deleted alone.
+- **Price history** (1.19.1, `manual_sub_prices`: from_date, amount): PATCH with another
+  `amount_cents` and `price_from` adds a price from that day; without `price_from` (or on/before
+  the start) it corrects every price. Each due day is made at the price of that day;
+  `amount_cents` is the current price. Items carry `prices` and `price_history`.
   Synced after every write and at `GET /bootstrap` (`manual_subs.materialize`, idempotent).
 - **Paid privately**: listed and in the subscriptions total, never in the budget figures.
 
@@ -323,7 +331,9 @@ changes (source `user`). Tags work the same way with `tag_always=true`.
   else (a child's account): not own money. Checking → `other` is `kinderen` (back from it:
   `inkomen-overig`), so spending; its interest is no income; it is not in Gespaard, the buffer,
   vrij spaargeld, potjes or Beoordelen, and it is no "own account" for recurring items. It is
-  listed in Vermogen and counts in the total only with `in_networth` (default off).
+  listed in Vermogen and counts in the total only with `in_networth` (default off). A row to or
+  from it in a saving or internal bakje (put in Sparen by hand) counts as `kinderen` /
+  `inkomen-overig` all the same (1.19.1, `ledger._for_someone_else`).
 - **Suggest accounts.** If transfers the bank labels `Sparen` go to an IBAN that is not an own
   account, `GET /api/bootstrap` returns a suggestion `{type:"savings", iban, name}`; if a
   library merchant with category `beleggen` appears, suggest an investment account with `match`
@@ -507,7 +517,12 @@ fly and cached until the next write:
   1.6 × the median gap, relative to "data today"); ended items are listed for 3 more periods.
 - `next_date` = last date + median gap (monthly: same day-of-month as usual).
 - `change`: latest amount differs from the median of the three before by > 2 % and > €0.50.
-- Item key = `merchant_key|rounded typical amount`.
+- Amount clusters of one merchant that follow each other (the next starts about one gap after
+  the last payment of the one before, at 1/3 to 3 × its amount) are one item: a price rise or
+  another plan (one person → family). Clusters that run at the same time stay two items.
+- Item key = `merchant_key|direction|frequency` (1.19.1: no amount, so a price or plan change
+  keeps the item and its answers); equal keys are numbered `#2`, `#3` by their first payment.
+  Stored answers with an old key (`…|<euros>`) moved once in SCHEMA_V24.
 
 **Overview** (`services/summary.py`) for a period:
 - `income`, `fixed`, `daily` from category groups (§4.1), transfers per §7. `saved` = Gespaard
@@ -736,8 +751,11 @@ Tone: `good`, `warn`, `info`. Never moralise.
   a spending or income bakje, same months). Only the `pots` accounts, all together.
 - **Potjes per account (1.18):** `goals.account_id` (NULL = the savings in general, only `pots`
   accounts). With one potjes account nothing changes. With two or more (`plan.accounts`): the
-  potjes on an account are divided over that account's own balance first (`allocate`); the
-  potjes without an account and the virtual buffer share what is left on all of them. Per
+  potjes on an account are divided over that account's own balance first (`allocate`); what such
+  a potje still misses, the potjes without an account and the virtual buffer share what is left
+  on all of them (in the order of the advice). A potje paid from another account that way gets a
+  move `Vrij → potje` with `from_account` / `to_account` (1.19.1): "niet gedekt" only when there
+  is not enough anywhere. Per
   account: `balance_cents`, `pots_cents` (its own potjes) and `free_cents` (the general potjes
   and the buffer taken from what is left, account by account); the free amounts add up to
   `free_savings.free_cents`. A move between potjes on two accounts carries `from_account` and
@@ -998,8 +1016,10 @@ Every smart assumption must be visible and correctable by the family.
   “huur”". Sorting and Beoordelen write learned rules or per-payment choices only, so they never
   overwrite an own rule (their counts leave its payments out); on a payment that follows an own
   rule the transaction sheet changes only that payment.
+  An own or learned rule applies only to `kind = normal`: a transfer between own accounts or a
+  card settlement stays what it is (1.19.1); a rule on an own account number is refused.
   `POST /own-rules/preview[?all=1]` (nothing saved) → `{count, changed, months, from, examples,
-  label}`: payments that fit, how many would move in how many months, the newest 3 (or all,
+  label, skipped}` (`skipped`: transfers and settlements it fits but never moves): payments that fit, how many would move in how many months, the newest 3 (or all,
   max 500; moving ones first). `POST /own-rules {…, retro}`: by default also on existing
   payments; `retro: false` ("alleen vanaf nu") stores `since_date` = today and leaves earlier
   payments alone. The same condition again replaces the rule. `PATCH /own-rules/{id}`
@@ -1032,14 +1052,20 @@ An item with a frequency shorter than the period appears once per occurrence.
 the one list of running subscriptions (`recurring.subscription_items`: live items in Abonnementen
 and Telecom plus every subscription entered by hand), totals equal to `/recurring` subscriptions,
 per item `since`, `prices` (each new amount paid, when it changed), `paid` (bank | card |
-private); `stopped`: recognised subscriptions that seem to have ended ("Gestopt?").
+private), `price_history` (1.19.1) `{steps:[{from_date, amount_cents, change_pct}], start_cents,
+current_cents, change_cents, change_pct, since, paid_cents}` (amounts positive; a step is a real
+change, > 2 % and > € 0.50; `paid_cents` = everything paid since the start; for a subscription
+by hand from its price history and due days); `stopped`: recognised subscriptions that seem to
+have ended ("Gestopt?").
 `GET /checklist` (`services/checklist.py`, list in `classify/checklist.py`, sources: Nibud budget
 examples, CBS, KvK, NN): per common fixed cost `found` (a live recurring item or private
 subscription whose name has a keyword as whole word, or any item in its `bakje`; else a payment
-in the last year by name or `methods`), `missing` or `absent` (PUT/DELETE
+in the last year by name or `methods`; generic words (`weak`: gemeente, kosten, ns, …) count
+only for a recurring item or a payment in a fixed bakje), `missing` or `absent` (PUT/DELETE
 `/checklist/{key}/absent`, table `checklist_absent`); `basic` marks the posts of almost every
 household. `signals.once_in_fixed`: payments in a fixed bakje in the last year that belong to no
-recurring item and are the only payment to that name; `signals.looks_fixed`: live recurring
+recurring item and are the only payment to that name in all history, not when they may be
+yearly (they fit a checklist post, or there are less than 13 months of history before them); `signals.looks_fixed`: live recurring
 payments at a monthly to yearly rhythm, not variable, in a daily bakje (not Nog te sorteren).
 
 **Yearly cost.** Every `RecurringItem` gets `per_year_cents` (positive, 12 × per month, or

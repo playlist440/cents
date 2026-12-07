@@ -8,7 +8,8 @@
    What was recognised before this queue existed starts confirmed (the baseline, taken once):
    only what is really new is asked. Whether it counts as a fixed cost follows from its bakje.
 4. `price`: a marked payment with a new price (Overnemen / Klopt niet), or a recognised one that
-   became more expensive in the last twelve months (Gezien).
+   became more expensive in the last three months (Gezien; older is no news, 1.19.1). The item
+   keeps its key through a price change, so the question belongs to that one subscription.
 
 Answers are kept in `reviewed` (key -> kind); "Geen vaste last" is recurring_ignored.
 """
@@ -24,7 +25,7 @@ from .imports import unsorted_merchant_count
 
 BASELINE = "_review_baseline"
 OWN_DAYS = 365
-PRICE_DAYS = 365
+PRICE_DAYS = 92             # a price rise older than about three months is not asked
 KINDS = ("own", "recurring", "price")
 
 
@@ -92,7 +93,7 @@ def _recurring(cands: list[dict], done: set[str]) -> list[dict]:
 
 
 def _prices(lg: ledger_mod.Ledger, full: list[dict], done: set[str]) -> list[dict]:
-    year_ago = (lg.today - timedelta(days=PRICE_DAYS)).isoformat()
+    recent = (lg.today - timedelta(days=PRICE_DAYS)).isoformat()
     out = []
     for i in full:
         if i["direction"] != "out" or i["status"] == "ended":
@@ -109,7 +110,7 @@ def _prices(lg: ledger_mod.Ledger, full: list[dict], done: set[str]) -> list[dic
                             "extra_per_year_cents": (abs(sug["to_cents"]) - abs(i["amount_cents"])) * per})
             continue
         ch = i.get("change")
-        if ch and abs(ch["to_cents"]) > abs(ch["from_cents"]) and ch["date"] >= year_ago:
+        if ch and abs(ch["to_cents"]) > abs(ch["from_cents"]) and ch["date"] >= recent:
             key = f"price:{i['key']}|{ch['to_cents']}"
             if key not in done:
                 out.append({**base, "key": key, "pin_id": None, "from_cents": abs(ch["from_cents"]),
