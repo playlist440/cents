@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.13.2 — 2026-12-07
+
+Getest met gesimuleerde huishoudens
+- Nieuw: twee verzonnen huishoudens (een gezin met hypotheek, creditcard, twee salarissen en een extra aflossing; een huurder) met een vol jaar aan boekingen. Ze gaan als ASN-bankbestand door de echte import. Een eigen rekenmodel, los van Cents, controleert per maand inkomen, vaste lasten, dagelijks, sparen, aflossing, resultaat en elk bakje, plus Normaal, Tempo, het jaar, saldi, creditcard, hypotheekschuld, vermogen, buffer, vrij spaargeld en Nog te besteden. Ruim 640 getallen, allemaal gelijk.
+- Salaris herkennen: een salaris op de 1e dat vóór een weekend vervroegd binnenkomt (vrijdag 31 oktober voor 1 november), werd nooit als salaris herkend. Nu wel.
+
 ## 1.13.1 — 2026-12-07
 
 Overal hetzelfde getal

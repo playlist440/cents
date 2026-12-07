@@ -15,12 +15,14 @@ import re
 import sqlite3
 import statistics
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 
 from .. import db
 from ..services import assumptions as assumptions_service
 from ..services import transfers
 from .library import Library, get_library
 
+EARLY_PAY_DAYS = 3       # as ledger.EARLY_DAYS: a salary paid early because of a weekend
 SALARY_RE = re.compile(r"\b(salaris|loon|salary|loonbetaling|netto loon|vakantiegeld)\b", re.I)
 
 
@@ -301,7 +303,11 @@ def detect_salary(conn: sqlite3.Connection, ctx: Context) -> int:
         groups.setdefault(r["merchant_key"], []).append(r)
     best_key, best_amount = None, 0
     for key, items in groups.items():
-        months = {r["date"][:7] for r in items}
+        # a salary on the 1st is paid early before a weekend (Friday 31 October for Saturday
+        # 1 November): counted a few days ahead it still is one payment per month
+        months = max(({r["date"][:7] for r in items},
+                      {(date.fromisoformat(r["date"]) + timedelta(days=EARLY_PAY_DAYS)).isoformat()[:7]
+                       for r in items}), key=len)
         amounts = [r["amount_cents"] for r in items]
         if len(months) < 3 or len(items) > len(months) + 1:
             continue
