@@ -216,7 +216,9 @@ def test_room_and_health_count_the_full_payment(client, book, today):
     assert h["fixed"]["cents"] == PAY
     # the one "vaste lasten": the % is of the same amount, the repayment included (A4)
     assert h["fixed"]["share"] == round(PAY / 400000, 3) >= h["housing"]["share"]
-    assert h["saving"]["cents"] == 0                           # aflossing is no saving (1.15)
+    # aflossing is no saving (1.15), but it is Vermogensopbouw: Afgelost (1.25)
+    assert h["saving"]["saved_cents"] == 0 and h["saving"]["repaid_cents"] > 0
+    assert h["saving"]["cents"] == h["saving"]["repaid_cents"]
     assert h["debts"]["known"] is True
     assert h["debts"]["items"][0]["kind"] == "mortgage" and h["debts"]["items"][0]["cents"] > 0
 

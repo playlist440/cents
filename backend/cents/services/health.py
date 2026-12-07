@@ -6,13 +6,14 @@ so holiday pay and a thirteenth month count. Without spread parts (one-off purch
 monthly pattern):
 
 - `buffer`: the buffer bar's figures (outlook.buffer_status) in months of fixed costs.
-- `housing`: wonen + energie + belastingen & gemeente + the linked mortgage payment wherever it
-  was sorted (the full payment, the repayment included), per month and as a share of income.
-- `fixed`: the one "vaste lasten per maand" (outlook.monthly_fixed, as on the Vaste lasten
-  screen, the mortgage repayment included), as a share of income. What is over per month is
-  outlook.tempo (one definition), not repeated here.
-- `saving`: Gespaard (services/saving.py: onto the savings and investment accounts, net; the
-  mortgage repayment is a fixed cost), per month and as a share of income.
+- `housing` and `fixed`: what was really paid, averaged over the same complete months as income
+  (the user's choice 2026-12-07, H4): every fixed cost, the yearly bill and the final settlement
+  included. Woonlasten = the part of it in wonen + energie + belastingen & gemeente + the linked
+  mortgage payment wherever it was sorted, so it can never exceed the vaste lasten. (The Vaste
+  lasten screen keeps its list "per maand"; this is what the months cost.) What is over per
+  month is outlook.tempo (one definition), not repeated here.
+- `saving`: the Vermogensopbouw (services/saving.py, 1.25): Gespaard + Belegd + Afgelost per
+  month, each also on its own, and the sum as a share of income.
 - `debts`: the mortgage and the debts on Vermogen; `known` is false when there are none.
 """
 
@@ -53,16 +54,16 @@ def income(lg: Ledger) -> dict | None:
 
 
 def fixed_share(lg: Ledger, monthly_fixed: float) -> float | None:
-    """The one "vaste lasten: x % van je inkomen" (Hoe staan we ervoor, Vaste lasten, insight):
-    the one "vaste lasten per maand" (outlook.monthly_fixed, the full mortgage payment: it
-    leaves the checking account) over the one "inkomen per maand" (`income`). The same amount
-    as next to it, as the buffer and as woonlasten, so woonlasten can never exceed it."""
+    """"Vaste lasten: x % van je inkomen" on the Vaste lasten screen and its insight: the list
+    "vaste lasten per maand" (outlook.monthly_fixed) over the one "inkomen per maand"
+    (`income`). Hoe staan we ervoor uses what was really paid instead (`compute`, H4)."""
     inc = income(lg)
     return _share(monthly_fixed, inc["income_cents"]) if inc and monthly_fixed > 0 else None
 
 
 def compute(conn: sqlite3.Connection, lg: Ledger, buffer: dict | None,
-            monthly_fixed: float) -> dict | None:
+            monthly_fixed: float | None = None) -> dict | None:
+    """`monthly_fixed` (the list) is no longer used here: kept for the callers."""
     history = window(lg)
     if not history:
         return None
@@ -71,13 +72,17 @@ def compute(conn: sqlite3.Connection, lg: Ledger, buffer: dict | None,
     if not any(f.fixed or f.daily for f in flows):
         return None         # no spending seen (only a savings account): nothing to say yet
     inc = sum(f.income for f in flows) / n
+    fixed = sum(f.fixed for f in flows) / n
     saved = sum(f.saved for f in flows) / n
+    invested = sum(f.invested for f in flows) / n
+    repaid = sum(f.repaid for f in flows) / n
+    built = saved + invested + repaid
     housing_ids = {lg.cat_ids[k] for k in HOUSING if k in lg.cat_ids}
     # the mortgage payment counts as woonlasten in whatever bakje it was sorted (Leningen too)
     from . import mortgage as mortgage_mod
     m_key = mortgage_mod.linked_merchant(conn)[0] if mortgage_mod.parts(conn) else None
     housing = sum(r["bucket"][2] for f in flows for r in f.rows
-                  if r["bucket"][0] == FIXED and not r.get("part")
+                  if r["bucket"][0] == FIXED
                   and (r["bucket"][1] in housing_ids or (m_key and r["merchant_key"] == m_key))) / n
 
     nw = networth.get(conn)
@@ -120,8 +125,9 @@ def compute(conn: sqlite3.Connection, lg: Ledger, buffer: dict | None,
             "saved_cents": buffer["saved_cents"], "target_cents": buffer["target_cents"],
             "source": buffer["source"]},
         "housing": {"cents": rnd(housing), "share": _share(housing, inc)},
-        "fixed": {"cents": rnd(monthly_fixed), "share": fixed_share(lg, monthly_fixed)},
-        "saving": {"cents": rnd(saved), "share": _share(saved, inc)},
+        "fixed": {"cents": rnd(fixed), "share": _share(fixed, inc)},
+        "saving": {"cents": rnd(built), "share": _share(built, inc), "saved_cents": rnd(saved),
+                   "invested_cents": rnd(invested), "repaid_cents": rnd(repaid)},
         "debts": {"known": bool(debts), "total_cents": sum(d["cents"] for d in debts),
                   "items": debts, "unlisted": unlisted, "later": besparen.later_payments(lg)},
     }

@@ -460,22 +460,26 @@ _net = result
 
 def tempo(lg: Ledger) -> dict | None:
     """The one "over / tekort per maand" (SPEC 9): `avg_net_cents` = the mean `result` of the
-    last three complete periods (Overzicht hero, Potjes room, the tempo insight)."""
+    last three complete periods (Overzicht hero, the tempo insight). `from`/`to` are the oldest
+    and newest of those. "Sinds" is only said of an unbroken run of short months that holds all
+    three (H6 audit 2026-12): `since` is the first month of that run and `run_avg_cents` the mean
+    over exactly that run; otherwise `since` is None."""
     complete = lg.complete_before(lg.current(), CHART_MONTHS)   # most recent first
     if len(complete) < 2:
         return None
     recent = complete[:TEMPO_MONTHS]
     avg = int(round(sum(_net(lg, p) for p in recent) / len(recent)))
-    since = recent[-1]
-    if avg < 0:      # the start of the run of short months, if it is longer
-        run = []
-        for p in complete:
-            if _net(lg, p) >= 0:
-                break
-            run.append(p)
-        if len(run) > len(recent):
-            since = run[-1]
-    return {"avg_net_cents": avg, "periods": len(recent), "since": since.id,
+    run = []
+    for p in complete:
+        if _net(lg, p) >= 0:
+            break
+        run.append(p)
+    since = run_avg = None
+    if len(run) >= len(recent):
+        since = run[-1].id
+        run_avg = int(round(sum(_net(lg, p) for p in run) / len(run)))
+    return {"avg_net_cents": avg, "periods": len(recent), "since": since, "run_avg_cents": run_avg,
+            "run_periods": len(run) if since else 0, "from": recent[-1].id, "to": recent[0].id,
             "months": [{"period": p.id, "net_cents": _net(lg, p)} for p in reversed(complete)]}
 
 

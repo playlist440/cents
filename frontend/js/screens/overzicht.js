@@ -17,6 +17,7 @@ import { Screen, NavButton } from '../components/Screen.js';
 import { MonthSwitcher, isYear, yearLabel } from '../components/MonthSwitcher.js';
 import { Amount } from '../components/Amount.js';
 import { Tile, Card } from '../components/Card.js';
+import { OpbouwLines, builtOf, asideOf, opbouwText } from '../components/Opbouw.js';
 import { Section, List, ListRow } from '../components/List.js';
 import { Button } from '../components/Controls.js';
 import { Skeleton, DropZone, ProgressRing } from '../components/Feedback.js';
@@ -49,7 +50,7 @@ export function Overzicht({ query }) {
 
   const setPeriod = (p) => replaceQuery({ period: p === periods.current ? undefined : p });
 
-  const titleView = hasData && html`<${MonthSwitcher} value=${period} first=${periods.first} last=${periods.last} years onChange=${setPeriod} />`;
+  const titleView = hasData && html`<${MonthSwitcher} value=${period} first=${periods.first} last=${periods.last} years onChange=${setPeriod} dates=${ov.data?.period?.id === period ? ov.data.period.label_dates : null} />`;
   const trailing = html`<${NavButton} icon="plus" label="Toevoegen" onClick=${(e) => openAddMenu(e.currentTarget)} />`;
 
   if (!hasData) {
@@ -431,19 +432,20 @@ function Hero({ o, canPrev, canNext, setPeriod, desk = false }) {
 const YEAR_SERIES = [
   { key: 'fixed_cents', name: 'Vaste lasten', color: 'var(--chart-fixed, var(--indigo))' },
   { key: 'daily_cents', name: 'Dagelijks', color: 'var(--chart-daily, var(--blue))' },
-  { key: 'saved_cents', name: 'Gespaard', color: 'var(--chart-saved, var(--teal))' },
+  { key: 'aside', name: 'Gespaard en belegd', color: 'var(--chart-saved, var(--teal))' },
 ];
+const yearValue = (m, s) => (s.key === 'aside' ? asideOf(m) : m[s.key] || 0);
 
-/** A year: vast, dagelijks and gespaard per month as stacked bars, inkomen as a line; the
+/** A year: vast, dagelijks and gespaard + belegd per month as stacked bars, inkomen as a line; the
  *  read-out adds the month's result (over / tekort). */
 function YearBars({ o, desk }) {
   // Months before the first import are left out (a year whose data starts in June).
-  const empty = (m) => !m.income_cents && !m.fixed_cents && !m.daily_cents && !m.saved_cents;
+  const empty = (m) => !m.income_cents && !m.fixed_cents && !m.daily_cents && !asideOf(m);
   const start = o.months.findIndex((m) => !empty(m));
   const months = start < 0 ? o.months : o.months.slice(start);
   const data = months.map((m) => ({
     label: monthLabel(m.period), short: monthLabel(m.period, { short: true, year: false }),
-    values: YEAR_SERIES.map((s) => Math.max(0, m[s.key] || 0)), partial: m.partial,
+    values: YEAR_SERIES.map((s) => Math.max(0, yearValue(m, s))), partial: m.partial,
   }));
   const extra = (i) => {
     const n = months[i] ? resultOf(months[i]) : 0;
@@ -452,7 +454,7 @@ function YearBars({ o, desk }) {
   return html`<div class="hero-pace hero-year">
     <${BarChart} data=${data} series=${YEAR_SERIES} height=${desk ? 220 : 150}
       line=${{ name: 'Inkomen', color: 'var(--green)', values: months.map((m) => m.income_cents) }}
-      readoutExtra=${extra} label=${`Per maand in ${yearLabel(o.period.id)}: vast, dagelijks en gespaard, met inkomen als lijn`} />
+      readoutExtra=${extra} label=${`Per maand in ${yearLabel(o.period.id)}: vast, dagelijks, gespaard en belegd, met inkomen als lijn`} />
     <div class="pace-legend" aria-hidden="true">
       ${YEAR_SERIES.map((s) => html`<span key=${s.key}><i style=${{ background: s.color }}></i>${s.name}</span>`)}
       <span><i style=${{ background: 'var(--green)' }}></i>Inkomen</span>
@@ -485,8 +487,11 @@ function Dashboard({ o, goals, stale, canPrev, canNext, setPeriod }) {
   </div>`;
 }
 
-/** Spent minus normal (normal so far this month, or the same months last year for a year). */
-const diffOf = (c, p) => (c.avg_cents ? c.spent_cents - (p.is_current && p.kind !== 'year' ? c.avg_cents * (p.day_index / p.days_total) : c.avg_cents) : null);
+/** Normal for this row: this month the median up to the same day ("normaal tot nu toe", H5),
+ *  a past month its median month, a year the same months last year. */
+const normalOf = (c, p) => (p.is_current && p.kind !== 'year' ? c.normal_so_far_cents ?? c.avg_cents * (p.day_index / p.days_total) : c.avg_cents);
+/** Spent minus normal. */
+const diffOf = (c, p) => (c.avg_cents ? c.spent_cents - normalOf(c, p) : null);
 
 const WHERE_COLS = [
   { key: 'name', label: 'Bakje', value: (r) => r.cat.name },
@@ -555,8 +560,10 @@ function YearTiles({ o }) {
       onClick=${() => navigate('/transacties/vaste-lasten')} />
     <${Tile} label="Dagelijks" icon="creditcard" color="blue" cents=${dailyShown(o)}
       sub=${py ? `vorig jaar ${euros(Math.round(py.daily_cents * scale))}` : perMonth(pm.daily_cents || 0)} />
-    <${Tile} label="Gespaard" icon="piggy" color="teal" cents=${o.saved_cents} sub=${perMonth(pm.saved_cents || 0)}
-      onClick=${() => navigate('/potjes')} />
+    <${Tile} label="Vermogens­opbouw" icon="piggy" color="teal" cents=${builtOf(o)}
+      sub=${html`<${OpbouwLines} x=${o} />`}
+      aria=${`Vermogensopbouw ${euros(builtOf(o))}: ${opbouwText(o) || 'niets'}`}
+      onClick=${() => navigate('/transacties/inzichten', { query: { mode: '12' } })} />
   </div>`;
 }
 
@@ -565,7 +572,8 @@ function Tiles({ o }) {
   if (p.kind === 'year') return html`<${YearTiles} o=${o} />`;
   const exp = o.expected_income_cents;
   const fixedTotal = o.fixed_cents + (o.fixed_upcoming_cents || 0);
-  const savedTotal = o.saved_cents + (o.saving_upcoming_cents || 0);
+  const built = builtOf(o);
+  const builtTotal = built + (o.saving_upcoming_cents || 0);
   // "normaal": the typical month (bar end) and, this month, the typical spending until today (tick)
   const normalEnd = o.pace?.typical?.length ? o.pace.typical.at(-1) || 0 : 0;
   const normalNow = o.pace?.typical?.length ? o.pace.typical[o.pace.actual.length - 1] || 0 : 0;
@@ -586,10 +594,11 @@ function Tiles({ o }) {
       sub=${status ? html`<span class=${status.warn ? 'c-warn' : ''}>${status.text}</span>` : normalEnd ? `normaal ${euros(normalEnd)}` : ''}
       aria=${normalEnd ? `Dagelijks ${euros(dailyShown(o))}, normaal ${p.is_current ? `${euros(normalNow)} tot vandaag, ` : ''}${euros(normalEnd)} per maand` : null}
       onClick=${() => navigate('/transacties', { query: { period: p.id, flow: 'out' } })} />
-    <${Tile} label="Gespaard" icon="piggy" color="teal" cents=${o.saved_cents}
-      progress=${p.is_current && o.saving_upcoming_cents > 0 ? o.saved_cents / savedTotal : null}
-      sub=${p.is_current && o.saving_upcoming_cents > 0 ? `nog ${euros(o.saving_upcoming_cents)}` : ''}
-      onClick=${() => navigate('/potjes')} />
+    <${Tile} label="Vermogens­opbouw" icon="piggy" color="teal" cents=${built}
+      progress=${p.is_current && o.saving_upcoming_cents > 0 && builtTotal > 0 ? built / builtTotal : null}
+      sub=${html`<${OpbouwLines} x=${o} />`}
+      aria=${`Vermogensopbouw ${euros(built)}: ${opbouwText(o) || 'niets'}${p.is_current && o.saving_upcoming_cents > 0 ? `, nog ${euros(o.saving_upcoming_cents)} te sparen` : ''}`}
+      onClick=${() => navigate('/transacties/inzichten', { query: { period: p.id } })} />
   </div>`;
 }
 
@@ -616,7 +625,7 @@ function chipFor(c, cat, p) {
   if (!c.avg_cents || !cat || cat.key === 'unsorted') return null;
   const daily = cat.grp === 'daily';
   if (p.is_current && !daily) return null;
-  const normal = p.is_current ? c.avg_cents * (p.day_index / p.days_total) : c.avg_cents;
+  const normal = normalOf(c, p);
   const diff = c.spent_cents - normal;
   const clear = Math.abs(diff) >= Math.max(2500, normal * 0.2);
   if (!clear) return null;
@@ -811,14 +820,16 @@ function healthRows(h) {
       label: `Vaste lasten: ${pctText(h.fixed.share)} van je netto inkomen, ${euros(h.fixed.cents)} per maand. Boven de 60 procent wordt het meestal krap.`,
       to: '/transacties/vaste-lasten',
     });
+    // Vermogensopbouw (1.25): gespaard + belegd + afgelost, gem. per maand
     const sv = h.saving;
+    const parts = opbouwText(sv);
     rows.push({
-      key: 'saving', emoji: '🐷', color: 'pink', title: 'Sparen',
+      key: 'saving', emoji: '🏗️', color: 'pink', title: 'Vermogensopbouw',
       value: sv.cents > 0 ? pctText(sv.share) : 'Niets opzij',
-      sub: hlSub(sv.cents > 0 && html`<${NormBar} value=${sv.share} norm=${0.1} scale=${0.4} more />`,
-        `${sv.cents >= 0 ? '' : '− '}${euros(Math.abs(sv.cents))} per maand`),
-      label: `Sparen: ${sv.cents > 0 ? pctText(sv.share) + ' van je netto inkomen' : 'niets opzij'}, ${euros(sv.cents)} per maand. Vuistregel: 10 procent.`,
-      to: '/potjes',
+      sub: html`${hlSub(sv.cents > 0 && html`<${NormBar} value=${sv.share} norm=${0.1} scale=${0.4} more />`,
+        `${sv.cents >= 0 ? '' : '− '}${euros(Math.abs(sv.cents))} per maand`)}${parts && html`<span class="hl-sub"><span class="hl-sub-text num">${parts}</span></span>`}`,
+      label: `Vermogensopbouw: ${sv.cents > 0 ? pctText(sv.share) + ' van je netto inkomen' : 'niets opzij'}, ${euros(sv.cents)} per maand${parts ? `: ${parts}` : ''}. Vuistregel: 10 procent.`,
+      to: '/transacties/inzichten?mode=12',
     });
   }
   const acc = h.accounted;

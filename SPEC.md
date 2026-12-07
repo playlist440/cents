@@ -490,7 +490,9 @@ A big purchase you use for years should not distort the month you paid it (servi
 - **Ledger.** Parts are rows with `part` = {kind, index, months, role part|sale, total_cents,
   name, asset_id}; `Flows.spread_fixed/spread_daily` sum them and `Flows.real` counts the other
   rows, so a period with only parts is no imported month (`Ledger.has_data`; complete periods,
-  averages and the year list ignore it). GET /categories/{id}/summary returns `parts` and leaves
+  averages and the year list ignore it). Rows on a savings or investment account (interest) do
+  not count either, and the data range (`periods.data_range`, `has_data` of /bootstrap) is the
+  checking account's (1.25, H3): interest alone makes no month. GET /categories/{id}/summary returns `parts` and leaves
   spread and possession payments out of `transactions`.
 - **Cash.** Saldo, buffer, Nog te besteden and the checking projection follow the real money;
   `outlook` leaves parts out of typical daily spending and monthly fixed costs.
@@ -528,7 +530,8 @@ fly and cached until the next write:
   any pair with two or more other payments to that merchant in between.
 - `status`: `active`; `new` (first payment < 75 days ago); `ended` (overdue by more than
   1.6 × the median gap, relative to "data today"); ended items are listed for 3 more periods.
-- `next_date` = last date + median gap (monthly: same day-of-month as usual).
+- `next_date` = last date + median gap (monthly: same day-of-month as usual; around the turn
+  of the month read circularly, also for the Kalender slots, 1.25 H7).
 - `change`: latest amount differs from the median of the three before by > 2 % and > €0.50.
 - Amount clusters of one merchant that follow each other (the next starts about one gap after
   the last payment of the one before, at 1/3 to 3 × its amount) are one item: a price rise or
@@ -538,21 +541,27 @@ fly and cached until the next write:
   Stored answers with an old key (`…|<euros>`) moved once in SCHEMA_V24.
 
 **Overview** (`services/summary.py`) for a period:
-- `income`, `fixed`, `daily` from category groups (§4.1), transfers per §7. `saved` = Gespaard
-  (1.15, `services/saving.py`, one definition everywhere): net onto the savings accounts read
-  from their own rows (checking-side transfers fill in a missing mirror), plus what other saving
-  bakjes (Beleggen) put aside: how much the savings grew. Without a visible savings account: the
-  saving bakjes. An investment account can claim the payments in bakje Beleggen without a known
-  target as its deposits (`accounts.beleggen_link`, one account at a time).
+- `income`, `fixed`, `daily` from category groups (§4.1), transfers per §7.
+- **Vermogensopbouw** (1.25, `services/saving.py`, one definition everywhere): `built_cents` =
+  `saved_cents` (Gespaard) + `invested_cents` (Belegd) + `repaid_cents` (Afgelost).
+  Gespaard = net onto the savings and deposito accounts, by account number only, read from their
+  own rows (checking-side transfers fill in a missing mirror), without interest; a saving bakje
+  of the user's own counts too. Without any savings account: bakje Sparen. Belegd = bakje
+  Beleggen or a transfer to an investment account, plus savings → investment (Gespaard −X,
+  Belegd +X). Afgelost = the repaid part of the mortgage and linked debts (still a fixed cost).
+  A Sparen row without the link counts nowhere in the opbouw (`Flows.unlinked`, asked in
+  Beoordelen) but is taken off `net` and `left`. An investment account can claim the payments in
+  bakje Beleggen without a known target as its deposits (`accounts.beleggen_link`).
+  /overview, the year, /trends, /recap totals and months carry `invested_cents` and `built_cents`.
 - `expected_income`: recurring income expected in the period, else the average of the last
   three complete periods; `fixed_upcoming`: recurring `fixed` items whose `next_date` falls in
   the rest of the period; `saving_upcoming` likewise for recurring transfers to savings.
 - Current period: `left = max(income, expected_income) − fixed − fixed_upcoming − saved −
-  saving_upcoming − daily`; `per_day_left = left / days remaining`. With fewer than two
+  invested − unlinked − saving_upcoming − daily`; `per_day_left = left / days remaining`. With fewer than two
   complete periods of history `left` is `null`. *(Kept in the API for compatibility; the
   UI no longer shows it: it counted this month's salary before it arrived and looked at one
   account only. Replaced by `free`, `tempo`, `checking_warning` below.)*
-- `net = income − fixed − daily − saved` (cash flow after saving; kept for trends/recap).
+- `net = income − fixed − daily − saved − invested − unlinked` (cash flow after saving; kept for trends/recap).
   `result = income − fixed − daily` is the one definition of **over / tekort** (hero of a past
   month or a year, the year read-out, Tempo, the `left_over` insight): saving is not spending,
   money back from savings is not income.
@@ -598,9 +607,9 @@ fly and cached until the next write:
   lasten per maand + normal daily spending per month (median of daily − spread parts over the
   last six complete periods); `target_source: "assumption"`); `months` / `target_months` = in
   months of uitgaven (`monthly_costs_cents`); `goal_id` = the buffer potje.
-- **Vaste lasten per maand** (`outlook.monthly_fixed`, `buffer.monthly_fixed_cents`): one
-  figure everywhere (Vaste lasten screen total, Hoe staan we ervoor, buffer months, the
-  `fixed_share` insight): the live recurring fixed-bakje items per month (the full mortgage
+- **Vaste lasten per maand** (`outlook.monthly_fixed`, `buffer.monthly_fixed_cents`): the
+  list figure (Vaste lasten screen total, buffer months); Hoe staan we ervoor and the current
+  `fixed_share` insight use what was really paid (1.25, H4): the live recurring fixed-bakje items per month (the full mortgage
   payment, no one-off purchases); without recurring items the average of the previous up to
   six complete periods (with the repayment, without spread parts). "x % van je inkomen" always
   divides by the real income averaged over the last up to twelve complete periods (at least
@@ -608,8 +617,9 @@ fly and cached until the next write:
   `income_cents`, `share_of_income` and the average `repaid_cents` ("waarvan aflossing").
 - **Tempo** (`tempo`): mean of `income − fixed − daily` over the last three complete periods
   (saving is not spending, money back from savings is not income), plus the series of up to
-  twelve complete periods. `null` with fewer than two complete periods. `since` = the first
-  of the three, or the start of a longer run of short months.
+  twelve complete periods. `null` with fewer than two complete periods. `from`/`to` = the
+  oldest and newest of the three. `since` (1.25, H6) only for an unbroken run of short months
+  that holds all three: its first month, with `run_avg_cents` over exactly that run; else null.
 - **Waarschuwing betaalrekening** (`checking_warning`): the main checking account (most
   transactions) projected day by day from its balance date until the day before payday with
   the same items as Nog te besteden: recurring fixed costs, recurring savings transfers and
@@ -641,7 +651,10 @@ fly and cached until the next write:
   "Dagelijkse uitgaven – nog over" (normal month's total minus spending; may go below zero),
   or as plain cumulative "Uitgegeven" when there is no typical series.
 - Per category: spent, "normaal" (`avg_cents`) = the median of the previous six complete
-  periods (the same everywhere: Overzicht, bakje, meldingen), count. `irregular_cents` = the part
+  periods (the same everywhere: Overzicht, bakje, meldingen), count. The current period also
+  has `normal_so_far_cents` ("normaal tot nu toe", 1.25, H5) = the median of what those periods
+  spent up to the same day, without quarterly/yearly bills (`summary.normal_until`); the chip
+  in "Waar het heen ging" and `category_spike` use it (null for other periods). `irregular_cents` = the part
   of Dagelijks in Vakantie, Kleding, Cadeaus and Huis & tuin (shown as "waarvan … onregelmatig").
 
 **Jaar** (`build_year_overview`, `GET /overview?period=2026`): the periods whose id lies in the
@@ -660,11 +673,13 @@ equal the sum of the month overviews. `per_month` divides by the complete months
 
 **Hoe staan we ervoor** (`health`, current period only; `services/health.py`): five calm
 read-outs for people without a financial background, each with one plain sentence in the UI and
-no traffic lights. Averages over the last up to twelve complete periods (at least two), without
-spread parts: `buffer` (as above, in months of uitgaven), `housing` (bakjes Wonen with the
-full mortgage payment, Energie & water, Belastingen & gemeente; per month and as a share of
-income), `fixed` (vaste lasten per maand, share, and `rest_cents` = income − fixed), `saving` (to savings and investments without the repayment, share, and
-`repaid_cents` separately; the UI mentions 10 % as a common rule of thumb), `debts` (the
+no traffic lights. Averages over the last up to twelve complete periods (at least two): `buffer`
+(as above, in months of uitgaven), `housing` (what was really paid in bakjes Wonen with the full
+mortgage payment, Energie & water, Belastingen & gemeente, spread parts included; per month and
+as a share of income), `fixed` (1.25, H4: what was really paid in fixed bakjes, the same window,
+so `housing ≤ fixed`; the Vaste lasten screen keeps its list figure), `saving` (the
+Vermogensopbouw: `cents` = gespaard + belegd + afgelost, share, and `saved_cents`,
+`invested_cents`, `repaid_cents`; the UI mentions 10 % as a common rule of thumb), `debts` (the
 mortgage and the debts on Vermogen; `known: false` invites adding a loan or achteraf betalen;
 `unlisted` = recurring payments in bakje Leningen whose merchant is not linked to a debt, named
 so the family adds them). The UI gives a common rule of thumb where one exists: woonlasten at
@@ -720,10 +735,12 @@ Overzicht shows only actionable kinds: `fixed_share`, `last_year`, `savings_rate
 6. `duplicate` — same merchant and amount twice within three days (debit or card).
 7. `large` — an unusually large single expense (> 3× the merchant's or bakje's typical amount
    and > €150).
-8. `savings_rate` — share of income saved or invested this period / this year.
+8. `savings_rate` — the Vermogensopbouw as a share of income, a finished period or this year's
+   finished periods: "In november 26% van je inkomen naar vermogensopbouw" (1.25).
 9. `buffer` — the buffer (as `buffer` above) in months of uitgaven; warn below the target.
 10. `left_over` — a finished period's `result` ≥ € 50: "€ X over in <maand>"; a potje is
-    suggested only for the part not yet saved, never when the month drew on savings.
+    suggested only for the part not yet put aside (gespaard, belegd or Sparen without link),
+    never when the month drew on savings.
 11. `unsorted` — merchants waiting to be sorted (links to Sorteren).
 12. `yearly_bill` — a yearly payment is due within 60 days ("Wegenbelasting € 412 komt eraan
     in maart").
@@ -735,8 +752,9 @@ Overzicht shows only actionable kinds: `fixed_share`, `last_year`, `savings_rate
     dagelijkse uitgaven dan …"; needs 13 periods).
 17. `overdrawn` — a checking account below zero on its latest balance ("Betaalrekening staat € 2.831
     rood"), warn, shown on the Overzicht.
-18. `tempo` — the three-month mean result (`tempo`) is € 25 or more negative: "Jullie geven
-    sinds <maand> gemiddeld € X per maand meer uit dan er binnenkomt." Id `tempo:<since>`.
+18. `tempo` — the three-month mean result (`tempo`) is € 25 or more negative: "€ X per maand
+    tekort, gem. sep–nov", or for an unbroken run "€ X per maand tekort sinds <maand>" (H6).
+    Id `tempo:<since or from>`.
 Tone: `good`, `warn`, `info`. Never moralise.
 
 **Goals** (`services/goals.py`):
@@ -809,8 +827,9 @@ Types used below:
 Tx = { id, account_id, date, amount_cents, merchant_name, merchant_key, counterparty_iban,
        description, method, city, category_id, category_source, kind, transfer_account_id,
        tag_ids: number[], goal_id, note, manual, balance_after_cents }
-Period = { id: "2026-11", label: "november 2026", from, to, is_current, day_index, days_total,
-           prev: string|null, next: string|null }
+Period = { id: "2026-11", label: "november 2026", label_dates /* "november 2026 (25 okt – 24 nov)"
+           when the month does not start on the 1st, else = label (1.25) */, from, to, is_current,
+           day_index, days_total, prev: string|null, next: string|null }
 ```
 
 Import: `POST /import` (multipart, field `files`, many) → `{files:[{filename, format, ok, error,
@@ -871,15 +890,15 @@ Overview: `GET /overview?period` →
             target_source: "potje"|"assumption", goal_id: number|null, monthly_fixed_cents,
             months: number|null, target_months: number|null } | null,  // current period only
   health: { months, income_cents, buffer: {...} | null, housing: { cents, share },
-            fixed: { cents, share, rest_cents }, saving: { cents, share, repaid_cents },
+            fixed: { cents, share }, saving: { cents, share, saved_cents, invested_cents, repaid_cents },
             debts: { known, total_cents, items: [{ kind, name, cents }] } } | null,
-  tempo: { avg_net_cents, periods, since: string /* period id */,
+  tempo: { avg_net_cents, periods, from, to, since: string|null, run_avg_cents, run_periods,
            months: [{ period, net_cents }] /* oldest first, ≤ 12 */ } | null,
   checking_warning: { date, low_cents, floor_cents, suggest_cents: number|null,
                       account_id, payday } | null,
   pace: { days: string[], actual: number[] /* cumulative cents, up to today */,
           typical: number[] /* cumulative cents, full period */ } | null,
-  categories: [{ category_id, spent_cents, avg_cents, count }],   // fixed + daily, spent desc
+  categories: [{ category_id, spent_cents, avg_cents, normal_so_far_cents, count }],   // fixed + daily, spent desc
   income: [{ category_id, cents }],
   upcoming: [{ key, name, date, amount_cents, category_id }],
   insights: Insight[],
@@ -1122,7 +1141,7 @@ payments abroad, only when the bank's text makes them identifiable; otherwise ne
 ```ts
 { kind: "period"|"year", label, from, to, complete: boolean,
   totals: { income_cents, fixed_cents, daily_cents, saved_cents, repaid_cents, result_cents,
-            net_cents },     // result = over / tekort (§9); net (after saving) for compatibility
+            net_cents, invested_cents, built_cents },     // result = over / tekort (§9); net (after saving) for compatibility
   previous: { label, ...the same fields } | null,
   categories: [{ category_id, cents, previous_cents|null, share }],      // spent desc
   movers: { up: [{ category_id, cents, previous_cents }], down: [...] }, // top 3 each
@@ -1131,9 +1150,11 @@ payments abroad, only when the bank's text makes them identifiable; otherwise ne
   counts: { payments, merchants, days_without_spending },
   recurring: { per_month_cents, new: RecurringItem[], ended: RecurringItem[],
                changed: RecurringItem[] },
-  savings: { saved_cents, rate /* 0..1 */, goals: [{ id, name, emoji, added_cents,
+  savings: { saved_cents, invested_cents, repaid_cents, built_cents,
+             rate /* built / income, 0..1 */, goals: [{ id, name, emoji, added_cents,
              saldo_cents, target_cents, reached: boolean }] },
-  networth: { start_cents, end_cents } | null,
+  networth: { start_cents, end_cents, start_date, end_date } | null,   // the day before `from`
+             // and the last day (or today): the period's own days (1.25, H1)
   months: [{ period, label, ...the totals fields }] | null,      // year recap only
   highlights: [{ emoji, title, detail|null }] }   // 3–6 short Dutch sentences
 ```

@@ -1046,3 +1046,24 @@ Besluit van de gebruiker op 2026-12-07: een spaarrekening wordt "enkel en alleen
 - **Venster:** de laatste drie afgesloten maanden volgens `month_start_day`, gemiddeld per maand; de kaart toont de data, per maand en "Bekijk overboekingen" (filter `transfer_account_id`).
 - **Controle op saldo alleen met eigen banksaldi** van de spaarrekening (`balance_after`) van vóór het venster. Handmatige saldi volgen de overboekingen en zeggen dus niets extra; zonder banksaldi geen regel.
 - **Gespaard (Overzicht) blijft hetzelfde getal:** een Sparen-rij zonder koppeling telt nu via de bakjes-rest in plaats van via de rekening. Gespaard is wat het huishouden opzij zette (zonder rente); erbij is hoe het saldo van de potjesrekening veranderde (met rente).
+
+
+## Eén woordenlijst en de Vermogensopbouw (1.25.0, 2026-12-07)
+
+Besluiten van de gebruiker op 2026-12-07, na de audit "getallen, tijdvensters en woorden" (H1–H7):
+- **Woordenlijst, overal.** Maand = een periode van "Maand begint op"; begint die niet op de 1e, dan staan de datums erbij (`Period.label_dates`, in de maandkiezer als tip). Per maand = altijd een gemiddelde over volle maanden ("gem. N mnd"). Normaal = mediaan van 6 volle maanden; tot nu toe = mediaan t/m dezelfde dag. Laatste N mnd = N volle maanden zonder de lopende. Jaar = de 12 periodes met dat jaartal. "Tot salaris" alleen bij Nog te besteden. "Sinds" alleen voor een aaneengesloten reeks. Deze maand loopt t/m de laatste import.
+- **H1 Terugblik-vermogen per periode:** begin = de dag vóór de periode, eind = de laatste dag (of vandaag), met die datums erbij (`networth.total_on`). Eerder kalendermaanden, wat bij een startdag ≠ 1 een andere maand was.
+- **H3 Datavenster = de betaalrekening:** `data_range` en `has_data` kijken alleen naar de betaalrekening; `Flows.real` telt geen rijen op spaar- of beleggingsrekeningen. Rente alleen maakt geen maand (anders liepen gemiddelden en Hoe staan we ervoor over maanden zonder uitgaven).
+- **H4 Woonlasten én vaste lasten (Hoe staan we ervoor):** werkelijk betaald, gem. over dezelfde 12 volle maanden, verdeelde delen inbegrepen. Zo is woonlasten nooit meer dan vaste lasten. Het scherm Vaste lasten houdt het lijstgetal (wat er nu loopt).
+- **H5 Chip "meer" = normaal tot nu toe:** de chip in Waar het heen ging en de melding "meer dan normaal" rekenen met dezelfde mediaan t/m dezelfde dag (`normal_so_far_cents`), niet met een evenredig deel van een normale maand.
+- **H6 "Sinds" alleen voor een aaneengesloten reeks** tekortmaanden die alle drie de maanden van het gemiddelde bevat, met het gemiddelde over precies die reeks. Anders: "gem. sep–nov".
+- **H7 Kalender:** de gewone dag van een maandbetaling rond de maandwissel circulair (zoals Vaste lasten); geen huur op de 16e meer.
+- **Vermogensopbouw = Gespaard + Belegd + Afgelost** (vervangt H2), drie getallen en de som, op het Overzicht (tegel), Inzichten, Terugblik, Hoe staan we ervoor en de meldingen. Reden van de gebruiker: "sparen en beleggen vind ik andere dingen. net als huis aflossen".
+  - Gespaard = netto naar spaar- en depositorekeningen, alleen via rekeningnummer, zonder rente. Van spaarrekening naar beleggingsrekening: Gespaard −X, Belegd +X.
+  - Belegd = bakje Beleggen of een overboeking naar een beleggingsrekening.
+  - Afgelost = het aflossingsdeel; blijft een vaste last voor Over.
+  - Een Sparen-rij zonder koppeling telt nergens in de opbouw (`unlinked`, vraag in Beoordelen) maar gaat wel van `net` en Nog te besteden af: er verdwijnt geen geld.
+  - **Veilige keuzes van de bouwer (te bevestigen):** zonder enige spaarrekening in Cents blijft bakje Sparen de bron voor Gespaard (anders is Gespaard altijd 0 voor wie geen spaarbestand heeft); een eigen spaarbakje (niet Sparen of Beleggen) telt als Gespaard.
+  - In gestapelde grafieken naast vast en dagelijks staat "Gespaard en belegd": Afgelost zit al in de vaste lasten en telt anders dubbel.
+  - Potjes "erbij" blijft de saldoverandering van de potjesrekening(en), met rente (1.24).
+

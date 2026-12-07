@@ -366,7 +366,8 @@ def test_health_card(client, book):
     assert h["months"] == 5 and h["income_cents"] == 300000
     assert h["housing"] == {"cents": 100000, "share": 0.333}            # rent
     assert h["fixed"] == {"cents": 110000, "share": 0.367}
-    assert h["saving"] == {"cents": 50000, "share": 0.167}
+    assert h["saving"] == {"cents": 50000, "share": 0.167, "saved_cents": 50000, "invested_cents": 0,
+                           "repaid_cents": 0}
     assert h["debts"] == {"known": False, "total_cents": 0, "items": [], "unlisted": [], "later": []}
     b = overview(client)["buffer"]
     assert h["buffer"]["months"] == b["months"] and h["buffer"]["target_months"] == b["target_months"]
@@ -374,7 +375,7 @@ def test_health_card(client, book):
 
 
 def test_gespaard_counts_investing_and_over_keeps_spread_parts(client, book):
-    """Investing is saving (1.15): Gespaard includes it, "over" (the tempo) does not drop for it.
+    """Investing is Belegd (1.25), next to Gespaard in the Vermogensopbouw; "over" (the tempo) drops.
     A spread purchase counts in parts in "over", as everywhere."""
     chk, sav = household(book)
     before = client.get("/api/goals").json()["room"]
@@ -387,9 +388,10 @@ def test_gespaard_counts_investing_and_over_keeps_spread_parts(client, book):
     client.patch(f"/api/transactions/{big}", json={"spread_months": 24})
     after = overview(client)
     assert after["tempo"]["avg_net_cents"] < before_tempo
-    # Gespaard (the Overzicht) includes investing; Potjes is the savings account only
+    # Vermogensopbouw = Gespaard + Belegd + Afgelost; Potjes is the savings account only
     o = client.get("/api/overview?period=2026-02").json()
-    assert o["saved_cents"] == before_saved + 20000
+    assert o["saved_cents"] == before_saved                     # Belegd has it (1.25)
+    assert o["invested_cents"] == 20000 and o["built_cents"] == before_saved + 20000
     assert client.get("/api/goals").json()["room"]["saved_cents"] == before["saved_cents"]
 
 

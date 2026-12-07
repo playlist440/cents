@@ -538,7 +538,9 @@
   letter-spacing: -.016em;
   min-width: 0;
 }
-.tile-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a long label (Vermogens­opbouw, 1.25) breaks at its soft hyphen on a narrow tile; at most two lines */
+.tile-label { overflow: hidden; text-overflow: ellipsis; white-space: normal; hyphens: manual; overflow-wrap: normal;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .tile-chev { margin-left: auto; color: var(--label-3); display: flex; }
 .tile-value { font: 700 1.5rem/1.1 var(--font-rounded); letter-spacing: -.01em; color: var(--label); margin-top: 2px; }
 .tile-bar {
@@ -1042,3 +1044,7 @@ button.emoji-current { padding: 0; border: 0; background: none; cursor: pointer;
 .row-sub-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
 .row-sub .tag-mini { flex: 0 0 auto; max-width: 9em; }
 .tag-mini-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* Vermogensopbouw (1.25): Gespaard · Belegd · Afgelost, one per line under the sum */
+.opb-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opb-line + .opb-line { margin-top: 1px; }

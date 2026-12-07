@@ -53,7 +53,9 @@ function nudge(from, dir) {
   const t = setTimeout(() => { done = true; mo.disconnect(); }, 2500);   // never late on a slow load
 }
 
-export function MonthSwitcher({ value, first, last, onChange: change, years = false }) {
+/** `dates`: the period's label with its days ("november 2026 (25 okt – 24 nov)", Period.label_dates)
+ *  when the month does not start on the 1st: the tip and the screen reader say which days. */
+export function MonthSwitcher({ value, first, last, onChange: change, years = false, dates = null }) {
   const year = isYear(value);
   let host = null;
   const onChange = (p) => {
@@ -73,7 +75,8 @@ export function MonthSwitcher({ value, first, last, onChange: change, years = fa
       <${Icon} name="chevron-left" size=${17} stroke=${2.6} />
     </button>
     <button class="ms-label" onClick=${openGrid} aria-haspopup="dialog"
-      aria-label=${(years ? 'Kies maand of jaar, nu ' : 'Kies maand, nu ') + (year ? text : monthLabel(value))}>${text}</button>
+      data-tip=${!year && dates && dates !== monthLabel(value) ? dates : null}
+      aria-label=${(years ? 'Kies maand of jaar, nu ' : 'Kies maand, nu ') + (year ? text : dates || monthLabel(value))}>${text}</button>
     <button class="ms-arrow" disabled=${!next} aria-label=${'Volgend' + (year ? ' ' : 'e ') + unit} data-tip=${`Volgend${year ? '' : 'e'} ${unit} (→)`} onClick=${() => next && onChange(next)}>
       <${Icon} name="chevron-right" size=${17} stroke=${2.6} />
     </button>

@@ -36,11 +36,13 @@ class Range:
         fs = self.flows()
         t = {"income_cents": sum(f.income for f in fs), "fixed_cents": sum(f.fixed for f in fs),
              "daily_cents": sum(f.daily for f in fs), "saved_cents": sum(f.saved for f in fs),
-             "repaid_cents": sum(f.repaid for f in fs)}
+             "invested_cents": sum(f.invested for f in fs), "repaid_cents": sum(f.repaid for f in fs),
+             "unlinked_cents": sum(f.unlinked for f in fs)}
+        t["built_cents"] = t["saved_cents"] + t["invested_cents"] + t["repaid_cents"]
         # over / tekort (SPEC 9): saving is not spending. `net_cents` (after saving) is kept for
         # compatibility; the screens use `result_cents`.
         t["result_cents"] = t["income_cents"] - t["fixed_cents"] - t["daily_cents"]
-        t["net_cents"] = t["result_cents"] - t["saved_cents"]
+        t["net_cents"] = t["result_cents"] - t["saved_cents"] - t["invested_cents"] - t.pop("unlinked_cents")
         return t
 
     def spent(self) -> dict[int, int]:
@@ -135,14 +137,16 @@ def _goals(conn: sqlite3.Connection, r: Range) -> list[dict]:
 
 
 def _networth(conn: sqlite3.Connection, lg: Ledger, r: Range) -> dict | None:
-    series = {s["month"]: s["total_cents"] for s in networth.get(conn)["series"]}
+    """Net worth on the day before the first day of the range and on its last day (or today):
+    the same days as the months themselves, never calendar month ends (H1 audit 2026-12)."""
     before = r.start - timedelta(days=1)
     last = min(r.end - timedelta(days=1), lg.today)
-    start = series.get(f"{before.year:04d}-{before.month:02d}")
-    end = series.get(f"{last.year:04d}-{last.month:02d}")
+    start = networth.total_on(conn, before.isoformat())
+    end = networth.total_on(conn, last.isoformat())
     if start is None or end is None:
         return None
-    return {"start_cents": start, "end_cents": end}
+    return {"start_cents": start, "end_cents": end, "start_date": before.isoformat(),
+            "end_date": last.isoformat()}
 
 
 def _highlights(lg: Ledger, r: Range, out: dict) -> list[dict]:
@@ -170,9 +174,11 @@ def _highlights(lg: Ledger, r: Range, out: dict) -> list[dict]:
         h.append({"emoji": "📈", "title": f"{c['name']}: {euro(up[0]['cents'] - up[0]['previous_cents'])} meer dan {than}",
                   "detail": None})
     s = out["savings"]
-    if s["saved_cents"] > 0 and t["income_cents"] > 0:
-        h.append({"emoji": "🐷", "title": f"{percent(s['rate'])} van je inkomen gespaard ({euro(s['saved_cents'])})",
-                  "detail": None})
+    if s["built_cents"] > 0 and t["income_cents"] > 0:
+        parts = [f"{label} {euro(s[k])}" for label, k in (("gespaard", "saved_cents"), ("belegd", "invested_cents"),
+                                                          ("afgelost", "repaid_cents")) if s[k]]
+        h.append({"emoji": "🏗️", "title": f"{euro(s['built_cents'])} vermogen opgebouwd ({percent(s['rate'])} van je inkomen)",
+                  "detail": " · ".join(parts) if len(parts) > 1 else None})
     for g in s["goals"]:
         if g.pop("_reached_now", False):
             h.append({"emoji": g["emoji"] or "🎯", "title": f"Potje {g['name']} gehaald", "detail": None})
@@ -282,8 +288,10 @@ def build(conn: sqlite3.Connection, lg: Ledger, r: Range, prev: Range | None) ->
                    "merchants": len({x["merchant_key"] for x in spend_rows if x["merchant_key"]}),
                    "days_without_spending": _days_without_spending(r)},
         "recurring": _recurring(conn, lg, r),
-        "savings": {"saved_cents": totals["saved_cents"], "repaid_cents": totals.get("repaid_cents", 0),
-                    "rate": round(min(1.0, max(0.0, totals["saved_cents"] / totals["income_cents"])), 4)
+        # Vermogensopbouw (1.25): Gespaard, Belegd and Afgelost; `rate` is their sum over income
+        "savings": {"saved_cents": totals["saved_cents"], "invested_cents": totals["invested_cents"],
+                    "repaid_cents": totals["repaid_cents"], "built_cents": totals["built_cents"],
+                    "rate": round(min(1.0, max(0.0, totals["built_cents"] / totals["income_cents"])), 4)
                     if totals["income_cents"] > 0 else 0.0,
                     "goals": goals},
         "networth": _networth(conn, lg, r),

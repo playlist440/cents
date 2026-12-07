@@ -126,29 +126,15 @@ def category_spike(lg: Ledger, p: Period, ov: dict, by_tx: dict[int, dict]) -> l
     if is_current and upto < 7:
         return []
 
-    def spent_until(q: Period, days: int) -> dict[int, int]:
-        """Spending per bakje in the first `days` days, without quarterly/yearly bills (they
-        are expected, not "more than normal")."""
-        f = lg.flows_for(q)
-        limit = (q.start + timedelta(days=days)).isoformat()
-        out: dict[int, int] = {}
-        for r in f.rows:
-            grp, cid, value = r["bucket"]
-            item = by_tx.get(r["id"])
-            if item and item["frequency"] in NON_MONTHLY:
-                continue
-            if grp in (FIXED, DAILY) and r["date"] < limit:
-                out[cid] = out.get(cid, 0) + value
-        return out
-
-    now = spent_until(p, upto)
-    before = [spent_until(h, upto) for h in history]
+    from .summary import normal_until, spent_until
+    now = spent_until(lg, p, upto, by_tx)
+    normals = normal_until(lg, history, upto, by_tx)
     found = []
     for cid, spent in now.items():
         cat = lg.categories.get(cid)
         if not cat or cat["grp"] not in (FIXED, DAILY) or cat["key"] == "unsorted":
             continue
-        normal = statistics.median([b.get(cid, 0) for b in before])
+        normal = normals.get(cid, 0)
         diff = spent - normal
         if diff > 5000 and diff > 0.2 * normal:
             found.append((diff, cid, cat))
@@ -299,20 +285,21 @@ def savings_rate(lg: Ledger, p: Period, ov: dict) -> list[dict]:
         if len(plist) < 2:
             return []
         income = sum(f.income for f in plist)
-        saved = sum(f.saved for f in plist)
+        saved = sum(f.built for f in plist)
         when = "Dit jaar"
         ident = f"savings_rate:{year}:{len(plist)}"
     else:
         if p.id not in complete:
             return []
-        income, saved = ov["income_cents"], ov["saved_cents"]
+        income, saved = ov["income_cents"], ov["built_cents"]
         when = f"In {period_month(p.id)}"
         ident = f"savings_rate:{p.id}"
     if income <= 0 or saved <= 0 or saved / income < 0.02:
         return []
-    return [make("savings_rate", ident, "good", "🐷",
-                 f"{when} {percent(saved / income)} van je inkomen gespaard",
-                 "goals", {}, saved)]
+    # the Vermogensopbouw (1.25): gespaard + belegd + afgelost
+    return [make("savings_rate", ident, "good", "🏗️",
+                 f"{when} {percent(saved / income)} van je inkomen naar vermogensopbouw",
+                 "trends", {}, saved)]
 
 
 def buffer(conn: sqlite3.Connection, lg: Ledger, p: Period, ov: dict) -> list[dict]:
@@ -341,8 +328,13 @@ def tempo(ov: dict) -> list[dict]:
     short = -t["avg_net_cents"]
     if short < 2500:
         return []
-    return [make("tempo", f"tempo:{t['since']}", "warn", "📉",
-                 f"{euro(short)} per maand tekort sinds {period_month(t['since'])}", "trends", {}, -short)]
+    if t.get("since"):      # an unbroken run of short months: since its first month, over that run
+        run = -t["run_avg_cents"]
+        return [make("tempo", f"tempo:{t['since']}", "warn", "📉",
+                     f"{euro(run)} per maand tekort sinds {period_month(t['since'])}", "trends", {}, -run)]
+    return [make("tempo", f"tempo:{t['from']}", "warn", "📉",
+                 f"{euro(short)} per maand tekort, gem. {period_month(t['from'])}–{period_month(t['to'])}",
+                 "trends", {}, -short)]
 
 
 def left_over(lg: Ledger, p: Period, ov: dict) -> list[dict]:
@@ -366,8 +358,9 @@ def left_over(lg: Ledger, p: Period, ov: dict) -> list[dict]:
     # a suggestion only on the current Overzicht, and never more than the hero's Nog te besteden
     free = ov.get("free")
     spare = 0
-    if ov["period"]["is_current"] and f.saved >= 0:
-        spare = min(over - f.saved, free["total_cents"]) if free else over - f.saved
+    put_aside = f.saved + f.invested + f.unlinked      # what already went to savings or investing
+    if ov["period"]["is_current"] and put_aside >= 0:
+        spare = min(over - put_aside, free["total_cents"]) if free else over - put_aside
     if spare >= 5000 and not ov.get("checking_warning"):
         title += f": {euro(spare)} naar een potje?"
     return [make("left_over", f"left_over:{target.id}", "good", "🎉", title, "goals", {}, over)]

@@ -101,14 +101,18 @@ def test_one_vaste_lasten_per_maand_and_one_percentage(demo):
     ov = get(demo, "/overview")
     rec = get(demo, "/recurring")
     h = ov["health"]
-    assert h["fixed"]["cents"] == rec["monthly_out_cents"] == ov["buffer"]["monthly_fixed_cents"]
+    assert rec["monthly_out_cents"] == ov["buffer"]["monthly_fixed_cents"]     # the list
     assert h["income_cents"] == rec["income_cents"]
-    assert h["fixed"]["share"] == rec["share_of_income"]
+    # Hoe staan we ervoor: what was really paid, gem. 12 volle maanden (1.25, H4)
     # the fixed_share insight (hidden on the Overzicht, used elsewhere) says the same
     from cents import db
     from cents.services import insights, ledger, summary
     conn = db.connect(demo.app.state.db_path)
     lg = ledger.get(conn)
+    from cents.services import health
+    win = health.window(lg)
+    assert h["fixed"]["cents"] == round(sum(lg.flows_for(q).fixed for q in win) / len(win))
+    assert h["housing"]["cents"] <= h["fixed"]["cents"]
     p = lg.current()
     found = {i["kind"]: i for i in insights.candidates(conn, lg, p, summary.build_overview(conn, lg, p))}
     pct = f"{round(h['fixed']['share'] * 100)}%"

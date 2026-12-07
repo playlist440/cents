@@ -74,8 +74,8 @@ def test_erbij_is_the_sum_of_the_linked_transfers(client, book, today):
     assert room["window"] == {"from": "2026-09-01", "to": "2026-11-30"}
     assert room["saved_cents"] == round((30000 - 5000 + 20000) / 3)
     assert room["accounts"] == [{"id": sav, "name": "Spaar", "iban": SAV}]
-    # Gespaard (the household) still counts the Sparen row without a link, from the bakje
-    assert client.get("/api/overview?period=2026-10").json()["saved_cents"] == 10000 - 15000 + 99900
+    # Gespaard counts only the linked transfers too (1.25): the Sparen row without a link is asked
+    assert client.get("/api/overview?period=2026-10").json()["saved_cents"] == 10000 - 15000
     # Bekijk overboekingen: every row linked to the account
     rows = client.get("/api/transactions", params={"transfer_account_id": sav}).json()
     assert rows["count"] == 4

@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.25.0 — 2026-12-07
+
+Vermogensopbouw
+- Gespaard heet op het Overzicht nu Vermogensopbouw: gespaard, belegd en afgelost, elk apart en samen. Ook in Inzichten (Maand en 12 mnd), de Terugblik, Hoe staan we ervoor en de meldingen.
+- Gespaard telt alleen overboekingen met het rekeningnummer van je spaar- of depositorekening, zonder rente. Naar je beleggingsrekening of in bakje Beleggen is Belegd; van spaarrekening naar beleggen verschuift van Gespaard naar Belegd.
+- Een Sparen-betaling zonder koppeling telt niet als gespaard; hij blijft in Beoordelen staan.
+- In de grafieken per maand heet het groene deel "Gespaard en belegd": de aflossing zit al in de vaste lasten.
+
+Eén betekenis per woord
+- Terugblik: het vermogen aan het begin en eind is dat van de eerste en laatste dag van die maand, met de datums erbij, ook als je maand niet op de 1e begint.
+- Rente op een spaarrekening telt niet meer als maand met gegevens: gemiddelden lopen vanaf je eerste maand op de betaalrekening.
+- Hoe staan we ervoor: woonlasten en vaste lasten zijn wat je echt betaalde, gemiddeld over 12 maanden. Woonlasten is nooit meer dan vaste lasten.
+- "€ X meer" bij een bakje vergelijkt met wat je normaal tot dezelfde dag uitgeeft, net als de melding.
+- "Tekort sinds …" alleen als elke maand sindsdien tekort was; anders "gem. sep–nov".
+- Kalender: huur rond de maandwissel staat weer rond de 1e, niet halverwege de maand.
+- Begint je maand niet op de 1e, dan toont de maandkiezer de datums als tip.
+- Uitleg: Maand, Per maand, Jaar, Normaal tot nu toe, Vermogensopbouw, Gespaard en Belegd.
+
 ## 1.24.0 — 2026-12-07
 
 Spaarrekening alleen via rekeningnummer

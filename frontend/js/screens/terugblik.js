@@ -17,9 +17,10 @@ import { html, useEffect, useRef, useState } from '../vendor/preact-htm.js';
 import { api } from '../api.js';
 import { useQuery, useStore, categoryById } from '../store.js';
 import { navigate } from '../router.js';
-import { euros, money, monthLabel, shiftPeriod, plural, capitalize, longDate, number, freqLabel, todayISO } from '../format.js';
+import { euros, money, monthLabel, shiftPeriod, plural, capitalize, longDate, shortDate, number, freqLabel, todayISO } from '../format.js';
 import { Screen, NavButton } from '../components/Screen.js';
 import { Card } from '../components/Card.js';
+import { OPBOUW, OpbouwLines, builtOf, asideOf } from '../components/Opbouw.js';
 import { EmojiTile } from '../components/EmojiTile.js';
 import { Skeleton, EmptyState, ProgressRing } from '../components/Feedback.js';
 import { TxRow } from '../components/TxRow.js';
@@ -189,7 +190,7 @@ const TOTALS = [
   { key: 'fixed_cents', label: 'Vaste lasten', color: 'var(--chart-fixed, var(--indigo))', more: 'meer', less: 'minder' },
   { key: 'daily_cents', label: 'Dagelijks', color: 'var(--chart-daily, var(--blue))', more: 'meer', less: 'minder' },
   { key: 'result_cents', label: 'Over', color: 'var(--label-2)', more: 'meer', less: 'minder' },
-  { key: 'saved_cents', label: 'Gespaard', color: 'var(--chart-saved, var(--teal))', more: 'meer', less: 'minder' },
+  { key: 'built_cents', label: 'Vermogensopbouw', color: 'var(--chart-saved, var(--teal))', more: 'meer', less: 'minder' },
 ];
 
 /** Over / tekort is the one result of the Overzicht too: income − fixed − daily. What went to
@@ -200,8 +201,8 @@ function Story({ r, q, desk }) {
   const cmp = r.complete && r.previous ? r.previous : null;
   // "dan september" / "dan 2024": the previous label without the year for a period.
   const vs = cmp ? (r.kind === 'year' ? cmp.label : cmp.label.replace(/\s\d{4}$/, '')) : '';
-  const t = { ...r.totals, result_cents: resultOf(r.totals) };
-  const prevT = cmp && { ...cmp, result_cents: resultOf(cmp) };
+  const t = { ...r.totals, result_cents: resultOf(r.totals), built_cents: builtOf(r.totals) };
+  const prevT = cmp && { ...cmp, result_cents: resultOf(cmp), built_cents: builtOf(cmp) };
   const over = t.result_cents >= 0;
   const spent = t.fixed_cents + t.daily_cents;
   const c = r.counts || {};
@@ -215,7 +216,7 @@ function Story({ r, q, desk }) {
       </div>
       <h1 class="rb-title">${capitalize(r.label)}</h1>
       <div class=${'rb-net rounded num' + (over ? '' : ' is-short')}>${euros(Math.abs(t.result_cents))} <span>${over ? 'over' : 'tekort'}</span></div>
-      <p class="rb-sub num">${euros(t.income_cents)} inkomen · ${euros(spent)} uitgegeven${t.saved_cents > 0 ? ` · ${euros(t.saved_cents)} gespaard` : ''}${t.repaid_cents > 0 ? ` · ${euros(t.repaid_cents)} afgelost` : ''}</p>
+      <p class="rb-sub num">${euros(t.income_cents)} inkomen · ${euros(spent)} uitgegeven${OPBOUW.filter(([k]) => t[k] > 0).map(([k, l]) => ` · ${euros(t[k])} ${l.toLowerCase()}`).join('')}</p>
       ${c.payments > 0 && html`<p class="rb-sub is-quiet num">${plural(c.payments, 'betaling', 'betalingen')} bij ${plural(c.merchants, 'winkel', 'winkels')}${c.days_without_spending > 0 ? ` · ${plural(c.days_without_spending, 'dag', 'dagen')} zonder uitgaven` : ''} · ${longDate(r.from)} – ${longDate(r.to)}</p>`}
     </header>
 
@@ -270,12 +271,12 @@ function Story({ r, q, desk }) {
 const SERIES = [
   { key: 'fixed_cents', name: 'Vaste lasten', color: 'var(--chart-fixed, var(--indigo))' },
   { key: 'daily_cents', name: 'Dagelijks', color: 'var(--chart-daily, var(--blue))' },
-  { key: 'saved_cents', name: 'Gespaard', color: 'var(--chart-saved, var(--teal))' },
+  { key: 'aside', name: 'Gespaard en belegd', color: 'var(--chart-saved, var(--teal))' },
 ];
 
 function YearChart({ months }) {
   const cur = useStore((st) => st.boot?.periods?.current);
-  const data = months.map((m) => ({ label: monthLabel(m.period), short: monthLabel(m.period, { short: true, year: false }), values: SERIES.map((s) => Math.max(0, m[s.key] || 0)), partial: m.period === cur }));
+  const data = months.map((m) => ({ label: monthLabel(m.period), short: monthLabel(m.period, { short: true, year: false }), values: SERIES.map((s) => Math.max(0, s.key === 'aside' ? asideOf(m) : m[s.key] || 0)), partial: m.period === cur }));
   return html`<section class="rb-card rb-sec rb-year" aria-labelledby="rb-yc">
     <div class="rb-sec-hrow">
       <h2 class="rb-sec-h" id="rb-yc">Per maand</h2>
@@ -285,7 +286,7 @@ function YearChart({ months }) {
       </div>
     </div>
     <${BarChart} data=${data} series=${SERIES} height=${240} line=${{ name: 'Inkomen', color: 'var(--green)', values: months.map((m) => m.income_cents) }}
-      label="Vast, dagelijks en gespaard per maand, met inkomen als lijn" />
+      label="Vast, dagelijks, gespaard en belegd per maand, met inkomen als lijn" />
   </section>`;
 }
 
@@ -397,12 +398,13 @@ function Savings({ s, income }) {
   if (!s) return null;
   const goals = s.goals || [];
   return html`<section class="rb-card rb-sec" aria-labelledby="rb-sav">
-    <div class="rb-sec-hrow"><h2 class="rb-sec-h" id="rb-sav">Sparen en potjes</h2><span class="rb-sec-val num">${euros(s.saved_cents)}</span></div>
+    <div class="rb-sec-hrow"><h2 class="rb-sec-h" id="rb-sav">Vermogensopbouw</h2><span class="rb-sec-val num">${euros(builtOf(s))}</span></div>
+    <p class="rb-opb c-2"><${OpbouwLines} x=${s} /></p>
     ${income > 0 && html`<div class="rb-rate">
       <span class="rb-rate-track" aria-hidden="true"><span style=${{ width: `${Math.max(0, Math.min(1, s.rate)) * 100}%` }}></span></span>
       <span class="rb-rate-label num">${Math.round(s.rate * 100)}% van je inkomen</span>
     </div>`}
-    ${goals.length > 0 && html`<ul class="rb-goals">
+    ${goals.length > 0 && html`<h3 class="rb-sub-h">Potjes</h3><ul class="rb-goals">
       ${goals.map((g) => {
         const p = g.target_cents > 0 ? Math.max(0, Math.min(1, g.saldo_cents / g.target_cents)) : 0;
         return html`<li class=${'rb-goal' + (g.reached ? ' is-reached' : '')} key=${g.id}>
@@ -423,9 +425,9 @@ function Networth({ nw }) {
   return html`<section class="rb-card rb-sec" aria-labelledby="rb-nw">
     <h2 class="rb-sec-h" id="rb-nw">Vermogen</h2>
     <div class="rb-nw">
-      <span class="rb-nw-col"><small>Begin</small><span class="num">${money(nw.start_cents, { whole: true, negative: true })}</span></span>
+      <span class="rb-nw-col"><small>${nw.start_date ? shortDate(nw.start_date) : 'Begin'}</small><span class="num">${money(nw.start_cents, { whole: true, negative: true })}</span></span>
       <${Icon} name="chevron-right" size=${16} stroke=${2.2} />
-      <span class="rb-nw-col"><small>Eind</small><span class="num rb-nw-end">${money(nw.end_cents, { whole: true, negative: true })}</span></span>
+      <span class="rb-nw-col"><small>${nw.end_date ? shortDate(nw.end_date) : 'Eind'}</small><span class="num rb-nw-end">${money(nw.end_cents, { whole: true, negative: true })}</span></span>
     </div>
     <p class=${'rb-nw-diff num' + (d > 0 ? ' is-income' : '')}>${d === 0 ? 'Gelijk gebleven' : `${euros(Math.abs(d))} ${d > 0 ? 'erbij' : 'minder'}`}</p>
   </section>`;

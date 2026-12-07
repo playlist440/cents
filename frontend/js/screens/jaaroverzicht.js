@@ -1,7 +1,7 @@
 // Inzichten (#/transacties/inzichten, 1.16.1; until 1.16 'Laatste 12 maanden' at #/jaaroverzicht;
 // DESIGN §3): Transacties per periode en per soort. Two modes, `?mode=12`:
 // - Maand (default, `?period=`): the kern of the month (Inkomen, Vaste lasten, Dagelijks,
-//   Gespaard, Over — /overview, the same figures as the Overzicht), the bakjes with share,
+//   Vermogensopbouw (gespaard · belegd · afgelost), Over — /overview, the same figures as the Overzicht), the bakjes with share,
 //   normaal (median) and a 12-month sparkline, parts of spread costs marked "deel van …",
 //   the largest single payments and top winkels (/recap, as the Terugblik).
 // - 12 mnd: twelve periods as stacked bars with income as a line, bakjes with sparklines,
@@ -15,6 +15,7 @@ import { navigate, replaceQuery } from '../router.js';
 import { euros, monthLabel, monthSmart, shiftPeriod, plural, capitalize, percent } from '../format.js';
 import { Screen } from '../components/Screen.js';
 import { Card } from '../components/Card.js';
+import { OpbouwLines, builtOf, asideOf } from '../components/Opbouw.js';
 import { Section, List, ListRow } from '../components/List.js';
 import { Skeleton, EmptyState } from '../components/Feedback.js';
 import { Segmented } from '../components/Controls.js';
@@ -36,8 +37,9 @@ import { Opvallend } from './_bespaar.js';
 const SERIES = [
   { key: 'fixed_cents', name: 'Vaste lasten', color: 'var(--chart-fixed)' },
   { key: 'daily_cents', name: 'Dagelijks', color: 'var(--chart-daily)' },
-  { key: 'saved_cents', name: 'Gespaard', color: 'var(--chart-saved)' },
+  { key: 'aside', name: 'Gespaard en belegd', color: 'var(--chart-saved)' },
 ];
+const seriesValue = (x, s) => (s.key === 'aside' ? asideOf(x) : x[s.key] || 0);
 const INCOME = { name: 'Inkomen', color: 'var(--green)' };
 const MODES = [['maand', 'Maand'], ['12', '12 mnd']];
 
@@ -168,7 +170,7 @@ function MonthCore({ o, period }) {
       <${Stat} color="var(--chart-fixed)" label="Vaste lasten" cents=${o.fixed_cents}
         sub=${o.repaid_cents > 0 ? `waarvan aflossing ${euros(o.repaid_cents)}` : null} />
       <${Stat} color="var(--chart-daily)" label="Dagelijks" cents=${o.daily_cents} />
-      <${Stat} color="var(--chart-saved)" label="Gespaard" cents=${o.saved_cents} />
+      <${Stat} color="var(--chart-saved)" label="Vermogensopbouw" cents=${builtOf(o)} sub=${html`<${OpbouwLines} x=${o} />`} />
     </div>
   </${Card}>`;
 }
@@ -245,15 +247,17 @@ function ChartCard({ periods, sel, setSel, desk = false }) {
   const p = sel != null ? periods[sel] : null;
   const sum = (k) => periods.reduce((s, x) => s + (x[k] || 0), 0);
   const v = p
-    ? { income: p.income_cents, spent: p.fixed_cents + p.daily_cents, fixed: p.fixed_cents, daily: p.daily_cents, saved: p.saved_cents, repaid: p.repaid_cents || 0 }
-    : { income: sum('income_cents'), spent: sum('fixed_cents') + sum('daily_cents'), fixed: sum('fixed_cents'), daily: sum('daily_cents'), saved: sum('saved_cents'), repaid: sum('repaid_cents') };
+    ? { income: p.income_cents, spent: p.fixed_cents + p.daily_cents, fixed: p.fixed_cents, daily: p.daily_cents, repaid: p.repaid_cents || 0,
+      opbouw: { saved_cents: p.saved_cents, invested_cents: p.invested_cents || 0, repaid_cents: p.repaid_cents || 0 } }
+    : { income: sum('income_cents'), spent: sum('fixed_cents') + sum('daily_cents'), fixed: sum('fixed_cents'), daily: sum('daily_cents'), repaid: sum('repaid_cents'),
+      opbouw: { saved_cents: sum('saved_cents'), invested_cents: sum('invested_cents'), repaid_cents: sum('repaid_cents') } };
   const title = p ? capitalize(monthSmart(p.period)) : `${capitalize(monthLabel(periods[0].period))} – ${monthLabel(periods[periods.length - 1].period)}`;
   // over / tekort: the same result as the Overzicht and the Terugblik (saving is not spending)
   const result = v.income - v.spent;
   const data = periods.map((x) => ({
     label: monthLabel(x.period),
     short: narrow ? monthLabel(x.period, { year: false }).slice(0, 1) : monthLabel(x.period, { short: true, year: false }),
-    values: SERIES.map((s) => Math.max(0, x[s.key] || 0)),
+    values: SERIES.map((s) => Math.max(0, seriesValue(x, s))),
     partial: !!x.partial,
   }));
   return html`<${Card} class="jo-chart">
@@ -270,11 +274,11 @@ function ChartCard({ periods, sel, setSel, desk = false }) {
       <${Stat} color="var(--chart-fixed)" label="Vaste lasten" cents=${v.fixed}
         sub=${v.repaid > 0 ? `waarvan aflossing ${euros(v.repaid)}` : null} />
       <${Stat} color="var(--chart-daily)" label="Dagelijks" cents=${v.daily} />
-      <${Stat} color="var(--chart-saved)" label="Gespaard" cents=${v.saved} />
+      <${Stat} color="var(--chart-saved)" label="Vermogensopbouw" cents=${builtOf(v.opbouw)} sub=${html`<${OpbouwLines} x=${v.opbouw} />`} />
     </div>
     <${BarChart} data=${data} series=${SERIES} height=${desk ? 360 : 200} selected=${sel} onSelect=${setSel}
       line=${{ ...INCOME, values: periods.map((x) => x.income_cents) }} highlight=${periods.length - 1}
-      label="Uitgaven, sparen en inkomen per maand" />
+      label="Uitgaven, gespaard en belegd, en inkomen per maand" />
   </${Card}>`;
 }
 
@@ -303,7 +307,7 @@ function LastYear({ periods, byId, sel, desk = false }) {
   const rows = [
     { label: 'Uitgegeven', now: spentNow, then: spentThen, color: 'var(--chart-daily)' },
     { label: 'Inkomen', now: p.income_cents, then: prev.income_cents, color: 'var(--green)' },
-    { label: 'Gespaard', now: Math.max(0, p.saved_cents), then: Math.max(0, prev.saved_cents), color: 'var(--chart-saved)' },
+    { label: 'Vermogensopbouw', now: Math.max(0, builtOf(p)), then: Math.max(0, builtOf(prev)), color: 'var(--chart-saved)' },
   ];
   const max = Math.max(1, ...rows.flatMap((r) => [r.now, r.then]));
   const grow = (el) => first.current && drawIn(el, [{ transform: 'scaleX(0)' }, {}], { duration: 800 });

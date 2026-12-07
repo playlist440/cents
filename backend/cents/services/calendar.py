@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import calendar as cal
 import sqlite3
-import statistics
 from datetime import date, timedelta
 
 from . import cache, ledger as ledger_mod, recurring
@@ -48,7 +47,9 @@ def schedule(item: dict, dates: list[date], lo: date, hi: date) -> list[date]:
     tol = timedelta(days=TOLERANCE[freq])
     out: list[date] = []
     if freq == "monthly":
-        usual = int(statistics.median([d.day for d in dates[-6:]]))
+        # the same usual day as Vaste lasten and Binnenkort: around the turn of the month (30,
+        # 1, 31) read circularly, never mid-month (H7 audit 2026-12)
+        usual = recurring._usual_day(dates)
         month = date(lo.year, lo.month, 1)
         while month <= hi:
             slot = date(month.year, month.month, min(usual, cal.monthrange(month.year, month.month)[1]))

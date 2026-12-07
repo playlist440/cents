@@ -116,6 +116,11 @@ def _anchored_points(conn: sqlite3.Connection, account_id: int, anchor_cents: in
 
 
 def compute(conn: sqlite3.Connection) -> dict:
+    return _compute_full(conn)[0]
+
+
+def _compute_full(conn: sqlite3.Connection) -> tuple[dict, object]:
+    """(GET /networth, a function day -> net worth at the end of that day)."""
     lg = ledger_mod.get(conn)
     today = lg.today.isoformat()
     accounts = db.rows(conn, "SELECT * FROM accounts ORDER BY sort, id")
@@ -198,6 +203,20 @@ def compute(conn: sqlite3.Connection) -> dict:
     excluded = [a["value_cents"] for a in asset_items
                 if a["kind"] == "pension" and not a["include"] and a["value_cents"] is not None]
 
+    def point_at(acc_day: str, end: str) -> dict:
+        point = {"checking_cents": 0, "savings_cents": 0, "investment_cents": 0, "credit_cents": 0}
+        for kind, fn in lines:
+            if kind in TYPES:
+                point[f"{kind}_cents"] += fn(acc_day) or 0
+        point["total_cents"] = sum(point[f"{k}_cents"] for k in TYPES)
+        if home and home["included"]:
+            point["home_cents"] = est.equity(end) or 0
+            point["total_cents"] += point["home_cents"]
+        if counted:
+            point["assets_cents"] = sum(it.signed(end) for it in counted)
+            point["total_cents"] += point["assets_cents"]
+        return point
+
     series = []
     if first_days:
         start = min(first_days)
@@ -208,29 +227,31 @@ def compute(conn: sqlite3.Connection) -> dict:
             # the current month uses the same values as the account list, including anything
             # dated after today (a card purchase booked ahead, a future-dated balance)
             acc_day = "9999-12-31" if (y, m) == (now.year, now.month) else end
-            point = {"month": f"{y:04d}-{m:02d}", "checking_cents": 0, "savings_cents": 0,
-                     "investment_cents": 0, "credit_cents": 0}
-            for kind, fn in lines:
-                if kind in TYPES:
-                    point[f"{kind}_cents"] += fn(acc_day) or 0
-            point["total_cents"] = sum(point[f"{k}_cents"] for k in TYPES)
-            if home and home["included"]:
-                point["home_cents"] = est.equity(end) or 0
-                point["total_cents"] += point["home_cents"]
-            if counted:
-                point["assets_cents"] = sum(it.signed(end) for it in counted)
-                point["total_cents"] += point["assets_cents"]
-            series.append(point)
+            series.append({"month": f"{y:04d}-{m:02d}", **point_at(acc_day, end)})
             y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    first_day = min(first_days) if first_days else None
+
+    def total_at(day: str) -> int | None:
+        return None if first_day is None or day < first_day else point_at(day, day)["total_cents"]
     for a in visible:
         a.pop("hidden", None)
-    return {"total_cents": total, "accounts": visible, "series": series, "home": home,
-            "assets": asset_items, "pension_excluded_cents": sum(excluded) if excluded else None}
+    return ({"total_cents": total, "accounts": visible, "series": series, "home": home,
+            "assets": asset_items, "pension_excluded_cents": sum(excluded) if excluded else None}, total_at)
+
+
+def _full(conn: sqlite3.Connection) -> tuple[dict, object]:
+    return cache.memo(conn, "networth", lambda: _compute_full(conn))
 
 
 def get(conn: sqlite3.Connection) -> dict:
     """GET /networth (cached; do not mutate)."""
-    return cache.memo(conn, "networth", lambda: compute(conn))
+    return _full(conn)[0]
+
+
+def total_on(conn: sqlite3.Connection, day: str) -> int | None:
+    """Net worth at the end of `day` (an ISO date), with the same parts as /networth; None
+    before the first known value. One definition for every "vermogen op <datum>" (H1 2026-12)."""
+    return _full(conn)[1](day)
 
 
 def balance_of_type(conn: sqlite3.Connection, kind: str) -> int | None:

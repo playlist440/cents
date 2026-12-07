@@ -22,8 +22,8 @@ Rules (SPEC 4.1 and 7):
   so a period with only parts is no imported month (`has_data`).
 
 All totals in `Flows` are positive magnitudes: `fixed` = money spent on fixed costs, `saved` =
-Gespaard (services/saving.py: from the savings accounts themselves, negative when more was
-withdrawn than saved).
+Gespaard, `invested` = Belegd, `repaid` = Afgelost; together the Vermogensopbouw (`built`,
+services/saving.py; Gespaard and Belegd are negative when more was taken out than put in).
 """
 
 from __future__ import annotations
@@ -51,7 +51,9 @@ class Flows:
     fixed: int = 0
     daily: int = 0
     saved: int = 0
-    repaid: int = 0                                            # part of `fixed`: mortgage + debt repaid
+    repaid: int = 0                                            # part of `fixed`: mortgage + debt repaid (Afgelost)
+    invested: int = 0                                          # Belegd (services/saving.py)
+    unlinked: int = 0                                          # bakje Sparen without a linked savings account
     spent: dict[int, int] = field(default_factory=dict)        # fixed + daily, per bakje
     counts: dict[int, int] = field(default_factory=dict)       # transactions per bakje
     income_by_cat: dict[int, int] = field(default_factory=dict)
@@ -66,7 +68,13 @@ class Flows:
 
     @property
     def net(self) -> int:
-        return self.income - self.fixed - self.daily - self.saved
+        """What is left after everything put aside (Gespaard, Belegd and Sparen without a link)."""
+        return self.income - self.fixed - self.daily - self.saved - self.invested - self.unlinked
+
+    @property
+    def built(self) -> int:
+        """Vermogensopbouw (1.25): Gespaard + Belegd + Afgelost."""
+        return self.saved + self.invested + self.repaid
 
     def daily_cumulative(self, days: int | None = None) -> list[int]:
         out, total = [], 0
@@ -161,6 +169,7 @@ _SELECT = """
     SELECT t.id, COALESCE(t.book_date, t.date) AS date, t.amount_cents, t.category_id, t.merchant_key, t.merchant_name,
            t.method, t.kind, t.account_id, t.transfer_account_id, t.manual, t.manual_sub_id, t.description,
            t.counterparty_iban, ta.name AS transfer_account_name, ta.role AS transfer_account_role,
+           ta.type AS transfer_account_type,
            a.type AS account_type, c.key AS category_key, c.grp AS grp
     FROM transactions t
     JOIN accounts a ON a.id = t.account_id
@@ -403,7 +412,10 @@ def build(conn: sqlite3.Connection) -> Ledger:
         grp, cat, value = b
         f.rows.append(r)
         part = r.get("part")
-        if (part is None or (part["kind"] == "spread" and part["index"] == 1)) and not r.get("manual_sub_id"):
+        # a month is known from its checking account rows: interest on a savings account whose
+        # file goes back further makes no month (H3 audit 2026-12)
+        if (part is None or (part["kind"] == "spread" and part["index"] == 1)) and not r.get("manual_sub_id") \
+                and r["account_type"] not in ("savings", "investment"):
             f.real += 1
         if part is not None:
             if grp == FIXED:

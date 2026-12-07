@@ -141,8 +141,12 @@ def start_day_of(conn: sqlite3.Connection) -> int:
 
 
 def data_range(conn: sqlite3.Connection) -> tuple[date | None, date | None]:
-    # card purchases Cents makes for a subscription entered by hand say nothing about the data
-    r = db.row(conn, "SELECT MIN(date) AS lo, MAX(date) AS hi FROM transactions WHERE manual_sub_id IS NULL")
+    """First and last day of the checking account data: what the months are read from. A savings
+    account file that goes back further (only interest) or card purchases Cents makes for a
+    subscription say nothing about which months are known (H3 audit 2026-12)."""
+    r = db.row(conn, """SELECT MIN(t.date) AS lo, MAX(t.date) AS hi FROM transactions t
+                        JOIN accounts a ON a.id = t.account_id
+                        WHERE t.manual_sub_id IS NULL AND a.type = 'checking'""")
     if not r or not r["lo"]:
         return None, None
     return date.fromisoformat(r["lo"]), date.fromisoformat(r["hi"])
@@ -187,6 +191,7 @@ def period_json(period: Period, start_day: int = 1, now: date | None = None,
     return {
         "id": period.id,
         "label": period.label,
+        "label_dates": label_with_dates(period, start_day),
         "from": period.start.isoformat(),
         "to": period.last.isoformat(),
         "is_current": period.id == current.id,
@@ -195,6 +200,30 @@ def period_json(period: Period, start_day: int = 1, now: date | None = None,
         "prev": prev_p.id if has_prev else None,
         "next": next_p.id if has_next else None,
     }
+
+
+MONTHS_SHORT = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"]
+
+
+def day_text(day: date) -> str:
+    """"25 okt"."""
+    return f"{day.day} {MONTHS_SHORT[day.month - 1]}"
+
+
+def range_text(first: date, last: date) -> str:
+    """"25 okt – 24 nov 2026" (both days inclusive); the year once at the end, twice when the
+    range crosses a year."""
+    if first.year != last.year:
+        return f"{day_text(first)} {first.year} – {day_text(last)} {last.year}"
+    return f"{day_text(first)} – {day_text(last)} {last.year}"
+
+
+def label_with_dates(period: Period, start_day: int = 1) -> str:
+    """The one way to name a month (woordenlijst 2026-12): "november 2026", and when the month
+    does not start on the 1st also its days: "november 2026 (25 okt – 24 nov)"."""
+    if start_day == 1:
+        return period.label
+    return f"{period.label} ({day_text(period.start)} – {day_text(period.last)})"
 
 
 def resolve(conn: sqlite3.Connection, period_id: str | None) -> Period:

@@ -1,20 +1,24 @@
-"""Gespaard: the one definition (1.15, SPEC 7), and the base of Potjes "erbij" (1.24).
+"""Vermogensopbouw (1.25, the user's choice 2026-12-07): three separate ways of building wealth,
+and their sum. Saving, investing and paying off a loan are different things.
 
-Gespaard in a period = what came onto the savings and investment accounts, net:
-- Savings accounts are read from their own bank rows: in from the checking account(s), in from
-  elsewhere (a partner, an employer), back to checking, out to elsewhere. Moves between two
-  savings accounts cancel out; interest is income, no saving. Transfers seen on the checking
-  side fill in what the savings account's bank file does not (yet) show: a checking row linked
-  to a savings account whose mirror (same amount, opposite sign, a few days apart) is missing on
-  the savings side. Only a row linked to the account (by its account number, 1.24) counts: a row
-  in bakje Sparen without that link is not the savings account.
-- Everything else put aside through a saving bakje (Beleggen, a savings account Cents does not
-  know, a Sparen row without the link) counts from the bakje.
-- What is taken out is taken out, also for a jaarpotje or a possession: Gespaard is how much
-  the savings grew (the user's choice, 1.15.1). A jaarpotje evens out over its year.
-Without a visible savings account the saving bakjes are the source (`source = "bakjes"`).
+- Gespaard: what came onto the savings and deposito accounts, net, by account number only (1.24):
+  in from the checking account(s), in from elsewhere (a partner, an employer), back to checking,
+  out to elsewhere (also to an investment account). Read from the savings accounts' own bank rows
+  when they are imported; a checking row linked to a savings account fills in what that file
+  does not (yet) show (its mirror: same amount, opposite sign, a few days apart). Moves between
+  two savings accounts cancel out. Interest is income, no saving. A row in bakje Sparen without
+  the link is not the savings account: it counts nowhere here (`unlinked`, asked in Beoordelen).
+  Without any savings account in Cents, bakje Sparen is the source (`source = "bakjes"`).
+  A saving bakje of the user's own (not Sparen, not Beleggen) counts as Gespaard.
+- Belegd: what went to the investment accounts, net: payments in bakje Beleggen or linked to an
+  investment account, and moves from a savings account to an investment account (Gespaard
+  −€ X, Belegd +€ X: the opbouw stays the same).
+- Afgelost: the repaid part of the mortgage and linked debts (`Flows.repaid`). It stays a fixed
+  cost for "over" (1.15); it counts here as wealth built.
+What is taken out is taken out, also for a jaarpotje or a possession: Gespaard is how much the
+savings grew (the user's choice, 1.15.1).
 
-Potjes "erbij" (goals.room_for) is the same account part for the potjes accounts only, with the
+Potjes "erbij" (goals.room_for) is the account part for the potjes accounts only, with the
 interest booked on them: how much the balance of the savings account(s) changed.
 """
 
@@ -62,7 +66,7 @@ def accounts_by_period(conn: sqlite3.Connection, start_day: int,
 
     def add(day: str, key: str, cents: int) -> None:
         pid = periods.period_for(date.fromisoformat(day), start_day).id
-        e = out.setdefault(pid, dict.fromkeys((*KEYS, "interest"), 0))
+        e = out.setdefault(pid, dict.fromkeys((*KEYS, "interest", "to_investment", "from_investment"), 0))
         e[key] += cents
 
     mirrors = []
@@ -75,6 +79,8 @@ def accounts_by_period(conn: sqlite3.Connection, start_day: int,
             continue
         r["_as"] = ("from_" if a > 0 else "to_") + ("checking" if r["other"] == "checking" else "elsewhere")
         add(r["d"], r["_as"], abs(a))
+        if r["other"] == "investment":     # part of to/from elsewhere: Belegd counts it (1.25)
+            add(r["d"], ("from_" if a > 0 else "to_") + "investment", abs(a))
         mirrors.append(r)
     counted = set()
     for c in checking:
@@ -95,22 +101,29 @@ def accounts_by_period(conn: sqlite3.Connection, start_day: int,
 
 
 def apply(conn: sqlite3.Connection, flows: dict, start_day: int, cat_ids: dict[str, int], saving_grp: str) -> None:
-    """Set `saved` and `saving` (the breakdown) on every period's Flows."""
+    """Set `saved` (Gespaard), `invested` (Belegd), `unlinked` and `saving` (the breakdown) on
+    every period's Flows. `repaid` (Afgelost) is set by the ledger."""
     acc = accounts_by_period(conn, start_day)
+    sparen, beleggen = cat_ids.get("sparen"), cat_ids.get("beleggen")
     for pid, f in flows.items():
-        rest_in = rest_out = 0
+        rest = invested = unlinked = 0
         for r in f.rows:
             b = r["bucket"]
             if b[0] != saving_grp or (acc is not None and r["id"] in acc[1]):
                 continue
-            if b[2] >= 0:
-                rest_in += b[2]
+            if b[1] == beleggen or r.get("transfer_account_type") == "investment":
+                invested += b[2]
+            elif b[1] == sparen and acc is not None:
+                unlinked += b[2]            # bakje Sparen, but not linked to a savings account
             else:
-                rest_out -= b[2]
-        s = dict.fromkeys(KEYS, 0)
+                rest += b[2]                # no savings account in Cents, or a saving bakje of one's own
+        s = dict.fromkeys((*KEYS, "to_investment", "from_investment"), 0)
         if acc is not None:
-            s.update({k: v for k, v in acc[0].get(pid, {}).items() if k in KEYS})
+            s.update({k: v for k, v in acc[0].get(pid, {}).items() if k in s})
         net = s["from_checking"] + s["from_elsewhere"] - s["to_checking"] - s["to_elsewhere"]
-        f.saved = net + rest_in - rest_out
-        f.saving = {**s, "net": net, "other": rest_in - rest_out,
+        f.saved = net + rest
+        f.invested = invested + s["to_investment"] - s["from_investment"]
+        f.unlinked = unlinked
+        f.saving = {**{k: s[k] for k in KEYS}, "net": net, "other": rest, "unlinked": unlinked,
+                    "to_investment": s["to_investment"], "from_investment": s["from_investment"],
                     "source": "accounts" if acc is not None else "bakjes"}
