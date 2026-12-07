@@ -755,3 +755,6 @@ A financial advisor and a UI designer reviewed Cents for simplification without 
   budget. Window stays three months (user's choice).
 - **Beleggen linked to an investment account** by a switch on that account: payments in bakje
   Beleggen without a known target count as its deposits (Vermogen). One account at a time.
+- **A fixed (locked) savings account holds no potjes (1.15.2, advisor).** Potjes' "erbij"
+  leaves it out (`saving.accounts_by_period(potjes_only=True)`), as the potjes balance already
+  did; a move between a potjes account and a fixed one counts as elsewhere. Gespaard keeps it.

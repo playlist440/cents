@@ -10,7 +10,7 @@ import { generate } from './data.js';
 import { mortgagePlan, annuity, isDeductible } from './mortgage-plan.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.15.1-mock';
+const VERSION = '1.15.2-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -434,10 +434,14 @@ function flows(pid) {
 // rows (checking-side transfers fill in a missing mirror) plus the rest of the saving bakjes:
 // how much the savings grew (no adding back of withdrawals, 1.15.1)
 const SAVING_KEYS = ['from_checking', 'from_elsewhere', 'to_checking', 'to_elsewhere'];
-function savingAccounts() {
-  return cached('saving:accounts', () => {
-    const accType = (id) => (id == null ? null : db.accounts.find((a) => a.id === id && !a.hidden)?.type ?? null);
-    if (!db.accounts.some((a) => a.type === 'savings' && !a.hidden)) return null;
+function savingAccounts(potjesOnly = false) {
+  return cached('saving:accounts:' + potjesOnly, () => {
+    // potjesOnly: without fixed (locked) accounts; a move to or from one is "elsewhere" (saving.py)
+    const accType = (id) => {
+      const a = id == null ? null : db.accounts.find((x) => x.id === id && !x.hidden);
+      return !a ? null : potjesOnly && a.type === 'savings' && a.locked ? 'fixed' : a.type;
+    };
+    if (!db.accounts.some((a) => a.type === 'savings' && !a.hidden && !(potjesOnly && a.locked))) return null;
     const sparen = catByKey('sparen')?.id;
     const day = (t) => t.book_date ?? t.date;
     const byDate = (a, b) => (day(a) < day(b) ? -1 : day(a) > day(b) ? 1 : a.id - b.id);
@@ -1784,10 +1788,13 @@ function goalsData() {
       const n = recent.length;
       const sumKind = (pred) => goals.filter(pred).reduce((t, g) => t + g.advice_cents, 0);
       const advice = sumKind((g) => g.kind !== 'pass');
-      const source = flows(recent[0]).saving?.source || 'bakjes';
+      // the potjes accounts only: a fixed (deposito) account holds no potjes
+      const potAcc = savingAccounts(true);
+      const source = potAcc ? 'accounts' : 'bakjes';
       const sparen = catByKey('sparen')?.id;
-      const saved = Math.round(recent.reduce((s, x) => s + (source === 'accounts' ? flows(x).saving?.net || 0 : flows(x).savedCats.get(sparen) || 0), 0) / n);
-      const flow = Object.fromEntries(SAVING_KEYS.map((k) => [k + '_cents', Math.round(recent.reduce((s, x) => s + (flows(x).saving?.[k] || 0), 0) / n)]));
+      const rowOf = (x) => ({ from_checking: 0, from_elsewhere: 0, to_checking: 0, to_elsewhere: 0, ...(potAcc?.out.get(x) || {}) });
+      const saved = Math.round(recent.reduce((s, x) => { const r = rowOf(x); return s + (potAcc ? r.from_checking + r.from_elsewhere - r.to_checking - r.to_elsewhere : flows(x).savedCats.get(sparen) || 0); }, 0) / n);
+      const flow = Object.fromEntries(SAVING_KEYS.map((k) => [k + '_cents', Math.round(recent.reduce((s, x) => s + rowOf(x)[k], 0) / n)]));
       // transfers to or from savings sorted in a spending or income bakje (goals.py misfiled_transfers)
       const accType = (id) => db.accounts.find((a) => a.id === id)?.type;
       const neutral = (id) => ['saving', 'internal'].includes(catById(id)?.grp);

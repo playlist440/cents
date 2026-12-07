@@ -604,12 +604,16 @@ def room_for(conn: sqlite3.Connection, lg: ledger_mod.Ledger, pots: list[dict]) 
         return None
     n = len(recent)
     advice = sum(g["advice_cents"] for g in pots if g["kind"] != "pass")
-    source = next((lg.flows_for(p).saving.get("source") for p in recent if lg.flows_for(p).saving), "bakjes")
     sparen = lg.cat_ids.get("sparen")
-    per = [lg.flows_for(p).saving.get("net", 0) if source == "accounts" else lg.flows_for(p).saved_by_cat.get(sparen, 0)
-           for p in recent]
+    # the potjes accounts only: a fixed (deposito) account holds no potjes (advisor 2026-12)
+    acc = saving.accounts_by_period(conn, lg.start_day, sparen, potjes_only=True)
+    source = "accounts" if acc is not None else "bakjes"
+    zero = dict.fromkeys(saving.KEYS, 0)
+    rows = [acc[0].get(p.id, zero) if acc is not None else zero for p in recent]
+    per = [r["from_checking"] + r["from_elsewhere"] - r["to_checking"] - r["to_elsewhere"] if acc is not None
+           else lg.flows_for(p).saved_by_cat.get(sparen, 0) for r, p in zip(rows, recent)]
     saved = int(round(sum(per) / n))
-    flow = {k + "_cents": int(round(sum(lg.flows_for(p).saving.get(k, 0) for p in recent) / n)) for k in saving.KEYS}
+    flow = {k + "_cents": int(round(sum(r[k] for r in rows) / n)) for k in saving.KEYS}
     since = min(p.start for p in recent).isoformat()
     return {"saved_cents": saved, "advice_cents": advice,
             "pass_cents": sum(g["advice_cents"] for g in pots if g["kind"] == "pass"),

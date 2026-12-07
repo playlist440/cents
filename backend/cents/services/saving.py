@@ -26,23 +26,29 @@ MIRROR_DAYS = 3        # the two sides of a transfer between own accounts: same 
 KEYS = ("from_checking", "from_elsewhere", "to_checking", "to_elsewhere")
 
 
-def accounts_by_period(conn: sqlite3.Connection, start_day: int, sparen: int | None) -> tuple[dict, set] | None:
+def accounts_by_period(conn: sqlite3.Connection, start_day: int, sparen: int | None,
+                       potjes_only: bool = False) -> tuple[dict, set] | None:
     """period id -> {from_checking, from_elsewhere, to_checking, to_elsewhere} from the savings
-    accounts, and the checking rows already counted that way. None without a savings account."""
-    if not db.value(conn, "SELECT 1 FROM accounts WHERE type = 'savings' AND hidden = 0 LIMIT 1"):
+    accounts, and the checking rows already counted that way. None without a savings account.
+    `potjes_only`: without fixed (locked, deposito) accounts, which hold no potjes; a move
+    between a potjes account and a fixed one is then money to or from elsewhere."""
+    lock = " AND a.locked = 0" if potjes_only else ""
+    if not db.value(conn, f"SELECT 1 FROM accounts a WHERE a.type = 'savings' AND a.hidden = 0{lock} LIMIT 1"):
         return None
-    side = db.rows(conn, """
-        SELECT t.id, t.account_id, t.amount_cents, t.method, COALESCE(t.book_date, t.date) AS d, ta.type AS other
+    side = db.rows(conn, f"""
+        SELECT t.id, t.account_id, t.amount_cents, t.method, COALESCE(t.book_date, t.date) AS d,
+               CASE WHEN ? AND ta.type = 'savings' AND ta.locked = 1 THEN 'elsewhere' ELSE ta.type END AS other
         FROM transactions t JOIN accounts a ON a.id = t.account_id
         LEFT JOIN accounts ta ON ta.id = t.transfer_account_id
-        WHERE a.type = 'savings' AND a.hidden = 0 ORDER BY d, t.id""")
+        WHERE a.type = 'savings' AND a.hidden = 0{lock} ORDER BY d, t.id""", (int(potjes_only),))
     checking = db.rows(conn, """
         SELECT t.id, s.id AS account_id, t.amount_cents, COALESCE(t.book_date, t.date) AS d
         FROM transactions t JOIN accounts a ON a.id = t.account_id
         LEFT JOIN accounts s ON s.id = t.transfer_account_id
         WHERE a.type = 'checking' AND a.hidden = 0
-          AND ((s.type = 'savings' AND s.hidden = 0) OR (t.transfer_account_id IS NULL AND t.category_id = ?))
-        ORDER BY d, t.id""", (sparen or -1,))
+          AND ((s.type = 'savings' AND s.hidden = 0 AND (? = 0 OR s.locked = 0))
+               OR (t.transfer_account_id IS NULL AND t.category_id = ?))
+        ORDER BY d, t.id""", (int(potjes_only), sparen or -1))
     out: dict[str, dict] = {}
 
     def add(day: str, key: str, cents: int) -> None:

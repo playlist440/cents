@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.15.2 — 2026-12-07
+
+Vaste rekening telt niet mee op Potjes
+- Een vaste spaarrekening (deposito) telde mee in "erbij" op Potjes, maar niet in het geld dat over je potjes wordt verdeeld. Een storting op een deposito liet Potjes daardoor veel te veel sparen zien. Potjes kijkt nu alleen naar de spaarrekeningen waar je potjes op staan. Bij Gespaard op Overzicht en Terugblik telt de deposito gewoon mee.
+
 ## 1.15.1 — 2026-12-07
 
 Potjes is je spaarrekening

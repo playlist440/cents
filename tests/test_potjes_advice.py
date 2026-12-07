@@ -383,3 +383,20 @@ def test_gespaard_reads_the_savings_account_and_finds_misfiled_transfers(client,
     assert room["misfiled_ids"] == []
     assert abs(client.get("/api/overview").json()["tempo"]["avg_net_cents"] - (over + 305000 / 3)) <= 1
     assert room["saved_cents"] == round((305000 + 90000 - 20000) / 3)   # Gespaard did not depend on the bakje
+
+
+def test_a_fixed_deposit_holds_no_potjes(client, book, today):
+    """A deposit into a fixed (locked) savings account is Gespaard, but not "erbij" on Potjes:
+    a fixed account holds no potjes (advisor 2026-12)."""
+    chk, sav = household(book, savings=1000000)
+    dep = book.account("Deposito", "savings", "NL09TEST0000000009")
+    for m in ("08", "09", "10"):
+        book.tx(chk, f"2026-{m}-20", -20000, "sparen", "Spaarrekening", kind="transfer", to=sav)
+        book.tx(sav, f"2026-{m}-20", 20000, "intern", "Betaalrekening", kind="transfer", to=chk)
+    book.tx(chk, "2026-09-01", -3000000, "sparen", "Deposito", kind="transfer", to=dep)
+    book.tx(dep, "2026-09-01", 3000000, "intern", "Betaalrekening", kind="transfer", to=chk)
+    book.commit()
+    today("2026-11-20")
+    client.patch(f"/api/accounts/{dep}", json={"locked": True})
+    assert client.get("/api/goals").json()["room"]["saved_cents"] == 20000
+    assert client.get("/api/overview?period=2026-09").json()["saved_cents"] == 20000 + 3000000
