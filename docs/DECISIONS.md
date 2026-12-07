@@ -760,6 +760,22 @@ A financial advisor and a UI designer reviewed Cents for simplification without 
   leaves it out (`saving.accounts_by_period(potjes_only=True)`), as the potjes balance already
   did; a move between a potjes account and a fixed one counts as elsewhere. Gespaard keeps it.
 
+## Rekeningrollen en potjes per rekening (2026-12-07, 1.18.0)
+
+- **One column `accounts.role`** (pots | fixed | other) instead of more flags; `locked` stays in
+  step for old clients (`PATCH {locked}` still works). Migration v22 turns locked into fixed.
+- **"Voor een ander" is no own money** (user): a transfer to it is spending (bakje Kinderen,
+  back from it Overig inkomen), so Beoordelen does not ask about it; interest on it is no income.
+  Vermogen lists it, the total only with the switch (default off). A deposito is own money:
+  a transfer to it in a spending bakje is still asked about.
+- **Potjes per rekening only from two potjes accounts**: with one, the old single-balance path
+  runs unchanged (a test compares). Own potjes first from their account; general potjes and
+  the buffer from what is left on all (the buffer is one household norm, not per account). The
+  room verdict stays on the total. Free per account: the general claim is taken account by
+  account in the order of the accounts, so the parts add up to the one vrij spaargeld.
+- **Potjes screen with two or more accounts** groups by account (Maand, Jaar, Doel within), plus
+  "Algemeen" and "Voorstellen"; the account picker in the potje sheet only shows then.
+
 ## Navigatie: Transacties met drie weergaven (2026-12-07, 1.16.0)
 
 - **Indeling (user):** Overzicht · Transacties · Potjes · Vermogen · Terugblik · Tags, onderaan

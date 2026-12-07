@@ -49,8 +49,8 @@ function rng(seed) {
 }
 
 const CITY = 'Amersfoort';
-const ACC = { checking: 1, savings: 2, invest: 3, credit: 4 };
-const IBAN = { checking: 'NL91ASNB0707070701', savings: 'NL38ASNB0707070702' };
+const ACC = { checking: 1, savings: 2, invest: 3, credit: 4, savings2: 6, kid: 7 };
+const IBAN = { checking: 'NL91ASNB0707070701', savings: 'NL38ASNB0707070702', savings2: 'NL65ASNB0707070703', kid: 'NL12ASNB0707070704' };
 
 function fakeIban(seedText) {
   let h = 7;
@@ -188,7 +188,7 @@ export function generate({ today = todayISO(), empty = false } = {}) {
     home_values: [],
     assets: [], // pension, debt, other possessions (SPEC §7.3): none by default, added via +
     asset_entries: [],
-    seq: { tx: 0, rule: 0, goal: 0, entry: 0, value: 0, import: 0, trade: 0, account: 5, category: categories.length, tag: TAGS.length },
+    seq: { tx: 0, rule: 0, goal: 0, entry: 0, value: 0, import: 0, trade: 0, account: 7, category: categories.length, tag: TAGS.length },
   };
   if (empty) return db;
 
@@ -198,6 +198,9 @@ export function generate({ today = todayISO(), empty = false } = {}) {
     { id: 3, iban: null, name: 'Beleggen', type: 'investment', match: ['meesman'], manual_balance_cents: null, manual_balance_date: null, hidden: 0, sort: 3, created_at: '2025-06-10' },
     { id: 4, iban: null, name: 'Creditcard', type: 'credit', match: ['international card services', 'ics'], manual_balance_cents: null, manual_balance_date: null, hidden: 0, sort: 4, created_at: '2025-06-10' },
     { id: 5, iban: null, name: 'DEGIRO', type: 'investment', match: ['degiro', 'flatex'], manual_balance_cents: null, manual_balance_date: null, hidden: 0, sort: 5, created_at: '2025-06-10' },
+    // 1.18: a second savings account with its own potje, and a child's account (money for someone else)
+    { id: 6, iban: IBAN.savings2, name: 'Extra spaarrekening', type: 'savings', role: 'pots', match: [], manual_balance_cents: 120000, manual_balance_date: addDays(today, -4), hidden: 0, sort: 6, created_at: '2025-09-01' },
+    { id: 7, iban: IBAN.kid, name: 'Kinderrekening', type: 'savings', role: 'other', in_networth: false, match: ['kinderrekening'], manual_balance_cents: 184000, manual_balance_date: addDays(today, -4), hidden: 0, sort: 7, created_at: '2025-05-02' },
   ];
 
   const nowPeriod = today.slice(0, 7);
@@ -317,6 +320,9 @@ export function generate({ today = todayISO(), empty = false } = {}) {
     if (off === -1) add({ date: dateIn(period, 19), amount: -20000, name: 'Spaarrekening', key: 'spaarrekening', cat: 'vakantie', method: 'internal', kind: 'transfer', transfer: ACC.savings, iban: IBAN.savings, description: 'Vakantie extra', counterparty: 'Spaarrekening', source: 'user' });
     if (off >= -5 && off % 2 === 0) add({ date: dateIn(period, 12), amount: -5000, name: 'Spaarrekening', key: 'spaarrekening', cat: 'sparen', method: 'internal', kind: 'transfer', transfer: ACC.savings, iban: IBAN.savings, description: 'Fiets', counterparty: 'Spaarrekening' });
 
+    // the child's account: € 25 a month, not own money (bakje Kinderen, 1.18)
+    add({ date: dateIn(period, 5), amount: -2500, name: 'Kinderrekening', key: 'kinderrekening', cat: 'kinderen', method: 'internal', kind: 'transfer', transfer: ACC.kid, iban: IBAN.kid, description: 'Sparen voor Sam', counterparty: 'Kinderrekening', source: 'heuristic' });
+
     // Credit card: manual purchases and the monthly settlement
     const ccPurchases = [];
     if (off >= -12) {
@@ -419,14 +425,14 @@ export function generate({ today = todayISO(), empty = false } = {}) {
   // from their bakje, savings goals with a date, and a buffer. Two balances typed over from the
   // bank app, so the transfers between potjes show.
   const goal = (g) => { db.goals.push({ id: ++db.seq.goal, archived: 0, sort: db.seq.goal, created_at: firstPeriod + '-15', kind: 'goal', category_id: null, monthly_cents: null, start_date: null, real_cents: null, real_date: null, ...g }); return db.seq.goal; };
-  const gVak = goal({ name: 'Vakantie', emoji: '✈️', color: 'cyan', kind: 'season', category_id: cat.vakantie, target_cents: 300000, target_date: null, repeat: 'none', real_cents: 140000, real_date: addDays(today, -3) });
+  const gVak = goal({ name: 'Vakantie', emoji: '✈️', color: 'cyan', kind: 'season', account_id: ACC.savings, category_id: cat.vakantie, target_cents: 300000, target_date: null, repeat: 'none', real_cents: 140000, real_date: addDays(today, -3) });
   const gBuf = goal({ name: 'Buffer', emoji: '🛟', color: 'teal', kind: 'buffer', target_cents: 930000, target_date: null, repeat: 'none' });
-  const gFiets = goal({ name: 'Nieuwe fiets', emoji: '🚲', color: 'orange', target_cents: 145000, target_date: '2027-03-01', repeat: 'none', start_date: `${shiftPeriod(nowPeriod, -6)}-01` });
-  const gKerst = goal({ name: 'Cadeaus', emoji: '🎁', color: 'red', kind: 'season', category_id: cat.cadeaus, target_cents: 60000, target_date: null, repeat: 'none', real_cents: 15000, real_date: addDays(today, -3) });
+  const gFiets = goal({ name: 'Nieuwe fiets', emoji: '🚲', color: 'orange', account_id: ACC.savings2, target_cents: 145000, target_date: '2027-03-01', repeat: 'none', start_date: `${shiftPeriod(nowPeriod, -6)}-01` });
+  const gKerst = goal({ name: 'Cadeaus', emoji: '🎁', color: 'red', kind: 'season', account_id: ACC.savings, category_id: cat.cadeaus, target_cents: 60000, target_date: null, repeat: 'none', real_cents: 15000, real_date: addDays(today, -3) });
   // A potje whose date passed before it was full (status "overdue").
   const gRij = goal({ name: 'Rijbewijs', emoji: '🚗', color: 'indigo', target_cents: 180000, target_date: `${shiftPeriod(nowPeriod, -1)}-01`, repeat: 'none' });
   // filled once a month, emptied every week: far under its € 600 halfway the month, and that is fine
-  goal({ name: 'Boodschappen', emoji: '🛒', color: 'green', kind: 'pass', category_id: cat.boodschappen, monthly_cents: 60000, target_cents: null, target_date: null, repeat: 'none', real_cents: 21000, real_date: addDays(today, -3) });
+  goal({ name: 'Boodschappen', emoji: '🛒', color: 'green', kind: 'pass', account_id: ACC.savings, category_id: cat.boodschappen, monthly_cents: 60000, target_cents: null, target_date: null, repeat: 'none', real_cents: 21000, real_date: addDays(today, -3) });
   const entry = (goal_id, date, amount_cents, kind, transaction_id = null, note = null) =>
     db.goal_entries.push({ id: ++db.seq.entry, goal_id, date, amount_cents, kind, note, transaction_id });
 

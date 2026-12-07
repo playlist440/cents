@@ -123,6 +123,8 @@ class AccountPatch(BaseModel):
     match: list[str] | None = None
     hidden: bool | None = None
     locked: bool | None = None
+    role: Literal["pots", "fixed", "other"] | None = None
+    in_networth: bool | None = None
     beleggen_link: bool | None = None
     sort: int | None = None
     manual_balance_cents: Money | None = None
@@ -183,6 +185,7 @@ class GoalCreate(BaseModel):
     repeat: Literal["none", "yearly"] = "none"
     kind: GoalKind | None = None
     category_id: int | None = None
+    account_id: int | None = None
     monthly_cents: PositiveMoney | None = None
     start_date: str | None = None
 
@@ -198,6 +201,7 @@ class GoalPatch(BaseModel):
     sort: int | None = None
     kind: GoalKind | None = None
     category_id: int | None = None
+    account_id: int | None = None
     monthly_cents: PositiveMoney | None = None
     start_date: str | None = None
 

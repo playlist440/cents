@@ -317,6 +317,13 @@ changes (source `user`). Tags work the same way with `tag_always=true`.
   only interest counts (as income).
 - Checking → savings: category `sparen`. Checking → investment account: `beleggen`.
   Checking → checking: `intern`.
+- **Role of a savings account (1.18, `accounts.role`):** `pots` (default) holds the potjes;
+  `fixed` (deposito, termijnrekening; the old `locked`, kept in step) is own money: Vermogen and
+  Gespaard, no potjes, not in the buffer or Nog te besteden; `other` is money held for someone
+  else (a child's account): not own money. Checking → `other` is `kinderen` (back from it:
+  `inkomen-overig`), so spending; its interest is no income; it is not in Gespaard, the buffer,
+  vrij spaargeld, potjes or Beoordelen, and it is no "own account" for recurring items. It is
+  listed in Vermogen and counts in the total only with `in_networth` (default off).
 - **Suggest accounts.** If transfers the bank labels `Sparen` go to an IBAN that is not an own
   account, `GET /api/bootstrap` returns a suggestion `{type:"savings", iban, name}`; if a
   library merchant with category `beleggen` appears, suggest an investment account with `match`
@@ -726,7 +733,15 @@ Tone: `good`, `warn`, `info`. Never moralise.
   (budget, in and out within the month: `pass_cents`). `difference_cents` = saved − advice.
   Nothing of the checking account. Also `savings_flow` (from checking / elsewhere, to checking /
   elsewhere), `source` and `misfiled_ids` (checking rows to or from a savings account sorted in
-  a spending or income bakje, same months).
+  a spending or income bakje, same months). Only the `pots` accounts, all together.
+- **Potjes per account (1.18):** `goals.account_id` (NULL = the savings in general, only `pots`
+  accounts). With one potjes account nothing changes. With two or more (`plan.accounts`): the
+  potjes on an account are divided over that account's own balance first (`allocate`); the
+  potjes without an account and the virtual buffer share what is left on all of them. Per
+  account: `balance_cents`, `pots_cents` (its own potjes) and `free_cents` (the general potjes
+  and the buffer taken from what is left, account by account); the free amounts add up to
+  `free_savings.free_cents`. A move between potjes on two accounts carries `from_account` and
+  `to_account` (a real transfer at the bank). The buffer is one household target.
 - `suggestions`: a buffer goal (the assumed buffer target above, rounded up to € 100, reason
   e.g. "3 maanden uitgaven") when no potje's name contains "buffer"; a "Jaarlijkse
   rekeningen" goal summing yearly recurring items ÷ 12; `irregular` goals (at most two) for

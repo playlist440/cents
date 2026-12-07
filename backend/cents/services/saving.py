@@ -30,25 +30,29 @@ def accounts_by_period(conn: sqlite3.Connection, start_day: int, sparen: int | N
                        potjes_only: bool = False) -> tuple[dict, set] | None:
     """period id -> {from_checking, from_elsewhere, to_checking, to_elsewhere} from the savings
     accounts, and the checking rows already counted that way. None without a savings account.
-    `potjes_only`: without fixed (locked, deposito) accounts, which hold no potjes; a move
-    between a potjes account and a fixed one is then money to or from elsewhere."""
-    lock = " AND a.locked = 0" if potjes_only else ""
-    if not db.value(conn, f"SELECT 1 FROM accounts a WHERE a.type = 'savings' AND a.hidden = 0{lock} LIMIT 1"):
+    Money held for someone else (role 'other', a child's account) is never own savings: a move
+    to or from it is money to or from elsewhere (1.18).
+    `potjes_only`: without fixed (deposito) accounts either, which hold no potjes; a move
+    between a potjes account and a fixed one is then money to or from elsewhere too."""
+    roles = ("pots",) if potjes_only else ("pots", "fixed")
+    lock = f" AND a.role IN ({db.placeholders(roles)})"
+    if not db.value(conn, f"SELECT 1 FROM accounts a WHERE a.type = 'savings' AND a.hidden = 0{lock} LIMIT 1", roles):
         return None
     side = db.rows(conn, f"""
         SELECT t.id, t.account_id, t.amount_cents, t.method, COALESCE(t.book_date, t.date) AS d,
-               CASE WHEN ? AND ta.type = 'savings' AND ta.locked = 1 THEN 'elsewhere' ELSE ta.type END AS other
+               CASE WHEN ta.type = 'savings' AND ta.role NOT IN ({db.placeholders(roles)}) THEN 'elsewhere'
+                    ELSE ta.type END AS other
         FROM transactions t JOIN accounts a ON a.id = t.account_id
         LEFT JOIN accounts ta ON ta.id = t.transfer_account_id
-        WHERE a.type = 'savings' AND a.hidden = 0{lock} ORDER BY d, t.id""", (int(potjes_only),))
-    checking = db.rows(conn, """
+        WHERE a.type = 'savings' AND a.hidden = 0{lock} ORDER BY d, t.id""", (*roles, *roles))
+    checking = db.rows(conn, f"""
         SELECT t.id, s.id AS account_id, t.amount_cents, COALESCE(t.book_date, t.date) AS d
         FROM transactions t JOIN accounts a ON a.id = t.account_id
         LEFT JOIN accounts s ON s.id = t.transfer_account_id
         WHERE a.type = 'checking' AND a.hidden = 0
-          AND ((s.type = 'savings' AND s.hidden = 0 AND (? = 0 OR s.locked = 0))
+          AND ((s.type = 'savings' AND s.hidden = 0 AND s.role IN ({db.placeholders(roles)}))
                OR (t.transfer_account_id IS NULL AND t.category_id = ?))
-        ORDER BY d, t.id""", (int(potjes_only), sparen or -1))
+        ORDER BY d, t.id""", (*roles, sparen or -1))
     out: dict[str, dict] = {}
 
     def add(day: str, key: str, cents: int) -> None:

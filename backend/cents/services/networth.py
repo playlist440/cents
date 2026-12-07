@@ -115,7 +115,9 @@ def compute(conn: sqlite3.Connection) -> dict:
     first_days: list[str] = []
     for a in accounts:
         item = {"id": a["id"], "name": a["name"], "type": a["type"], "iban": a["iban"],
-                "balance_cents": None, "as_of": None, "locked": bool(a["locked"])}
+                "balance_cents": None, "as_of": None, "locked": bool(a["locked"]),
+                "role": a["role"] if a["type"] == "savings" else "pots",
+                "in_networth": bool(a["in_networth"]) or a["type"] != "savings" or a["role"] != "other"}
         if a["type"] in ("checking", "savings"):
             points = _balance_points(conn, a["id"])
             if points:
@@ -176,8 +178,9 @@ def compute(conn: sqlite3.Connection) -> dict:
         out_accounts.append(item)
 
     visible = [a for a in out_accounts if not a["hidden"]]
-    total = sum(a["balance_cents"] or 0 for a in visible)
-    lines = [line for line, a in zip(timelines, out_accounts) if not a["hidden"]]
+    # money held for someone else counts only when switched on (1.18); it stays in the list
+    total = sum(a["balance_cents"] or 0 for a in visible if a["in_networth"])
+    lines = [line for line, a in zip(timelines, out_accounts) if not a["hidden"] and a["in_networth"]]
     home = mortgage.networth_part(conn, lg)
     est = home.pop("_estimator") if home else None
     if home and home["included"]:
@@ -223,7 +226,13 @@ def get(conn: sqlite3.Connection) -> dict:
 
 
 def balance_of_type(conn: sqlite3.Connection, kind: str) -> int | None:
-    """Sum of the known balances of visible, not fixed accounts of one type (None when none)."""
+    """Sum of the known balances of visible accounts of one type that hold potjes (not a fixed
+    account, not money for someone else; None when none)."""
     found = [a["balance_cents"] for a in get(conn)["accounts"]
-             if a["type"] == kind and a["balance_cents"] is not None and not a.get("locked")]
+             if a["type"] == kind and a["balance_cents"] is not None and a.get("role", "pots") == "pots"]
     return sum(found) if found else None
+
+
+def pots_accounts(conn: sqlite3.Connection) -> list[dict]:
+    """The visible savings accounts that hold potjes, with a known balance or not."""
+    return [a for a in get(conn)["accounts"] if a["type"] == "savings" and a.get("role", "pots") == "pots"]

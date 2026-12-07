@@ -33,6 +33,14 @@ def _category(conn: sqlite3.Connection, category_id: int | None) -> int | None:
     return category_id
 
 
+def _account(conn: sqlite3.Connection, account_id: int | None) -> int | None:
+    """A potje sits on a savings account that holds potjes (1.18); None = the savings in general."""
+    if account_id is not None and not db.value(
+            conn, "SELECT 1 FROM accounts WHERE id = ? AND type = 'savings' AND role = 'pots'", (account_id,)):
+        raise bad_request("Deze spaarrekening bestaat niet (meer).", "bad_account")
+    return account_id
+
+
 def _check(kind: str, target_cents: int | None) -> None:
     if kind == "goal" and not target_cents:
         raise bad_request("Vul een doelbedrag in.", "no_target")
@@ -51,6 +59,7 @@ def create_goal(body: GoalCreate, conn: sqlite3.Connection = Depends(get_conn)) 
         "repeat": "yearly" if kind == "season" and target_date else body.repeat,
         "archived": 0, "sort": sort, "created_at": db.now_iso(),
         "kind": kind, "category_id": _category(conn, body.category_id),
+        "account_id": _account(conn, body.account_id),
         "monthly_cents": body.monthly_cents,
         "start_date": iso_date(body.start_date) or periods.today().isoformat()})
     return goals.one_goal(conn, goal_id)
@@ -85,6 +94,8 @@ def patch_goal(goal_id: int, body: GoalPatch, conn: sqlite3.Connection = Depends
         updates["kind"] = body.kind
     if "category_id" in sent:
         updates["category_id"] = _category(conn, body.category_id)
+    if "account_id" in sent:
+        updates["account_id"] = _account(conn, body.account_id)
     if "monthly_cents" in sent:
         updates["monthly_cents"] = body.monthly_cents
     if "start_date" in sent:

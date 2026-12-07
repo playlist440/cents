@@ -123,6 +123,7 @@ def goal_json(goal: dict, entries: list[dict], lg: ledger_mod.Ledger) -> dict:
     return {
         "id": goal["id"], "name": goal["name"], "emoji": goal["emoji"], "color": goal["color"],
         "kind": goal.get("kind") or "goal", "category_id": goal.get("category_id"),
+        "account_id": goal.get("account_id"),
         "target_cents": goal["target_cents"], "target_date": goal["target_date"],
         "start_date": goal.get("start_date"), "monthly_set_cents": goal.get("monthly_cents"),
         "real_cents": goal.get("real_cents"), "real_date": goal.get("real_date"),
@@ -418,10 +419,58 @@ def _status(p: dict, today: date) -> None:
                          else p["monthly_cents"])
 
 
+def _shares(balance: int | None, pots: list[dict], wants: list[tuple[int, int]],
+            accounts: list[dict] | None) -> list[int | None]:
+    """Divide the savings over the wants (the potjes, then the virtual buffer if any). With two or
+    more potjes accounts (1.18) a potje on an account is first paid from that account's own
+    balance; the potjes without an account and the buffer share what is left on all of them."""
+    if balance is None:                    # without a known savings balance nothing is divided
+        return [None] * len(wants)
+    if not accounts:
+        return allocate(balance, wants)
+    out: list[int | None] = [None] * len(wants)
+    known = {a["id"]: a for a in accounts}
+    left = 0
+    for a in accounts:
+        idx = [i for i, p in enumerate(pots) if p.get("account_id") == a["id"]]
+        if a["balance_cents"] is None:     # balance unknown: its potjes follow their saldo
+            continue
+        got = allocate(a["balance_cents"], [wants[i] for i in idx])
+        for i, share in zip(idx, got):
+            out[i] = share
+        left += max(0, a["balance_cents"]) - sum(got)
+    rest = [i for i in range(len(wants)) if i >= len(pots) or pots[i].get("account_id") not in known]
+    for i, share in zip(rest, allocate(left, [wants[i] for i in rest])):
+        out[i] = share
+    return out
+
+
+def _by_account(accounts: list[dict], pots: list[dict], free: dict | None) -> list[dict]:
+    """Per potjes account: its balance, what its own potjes hold and what is free on it. The
+    potjes without an account and the buffer are taken from what is left, account by account
+    (in the order of the accounts), so the free amounts add up to the one vrij spaargeld."""
+    out = []
+    for a in accounts:
+        mine = [p for p in pots if p.get("account_id") == a["id"]]
+        room = max(0, a["balance_cents"] or 0)
+        own = min(room, sum(max(0, p["balance_cents"]) for p in mine))
+        out.append({"id": a["id"], "name": a["name"], "balance_cents": a["balance_cents"],
+                    "as_of": a.get("as_of"), "goal_ids": [p["id"] for p in mine],
+                    "pots_cents": own, "free_cents": room - own})
+    if free:
+        general = max(0, free["pots_cents"] + free["buffer_cents"] - sum(a["pots_cents"] for a in out))
+        for a in out:
+            take = min(general, a["free_cents"])
+            a["free_cents"] -= take
+            general -= take
+    return out
+
+
 def advise(conn: sqlite3.Connection, lg: ledger_mod.Ledger, pots: list[dict],
-           balance: int | None) -> dict:
+           balance: int | None, accounts: list[dict] | None = None) -> dict:
     """Add the advice to the active potjes (in place; each needs `_entries`) and return the
-    plan for the savings balance."""
+    plan for the savings balance. `accounts`: the potjes accounts when there are two or more
+    (None: one savings balance, as before 1.18)."""
     from . import outlook                  # local import: outlook reads the goals
     found: list[int] = []
 
@@ -440,7 +489,7 @@ def advise(conn: sqlite3.Connection, lg: ledger_mod.Ledger, pots: list[dict],
     if virtual:
         wants.append((TIER_BUFFER, virtual["target_cents"]))
     # without a known savings balance nothing is divided: the potjes follow their transfers
-    shares = allocate(balance, wants) if balance is not None else [None] * len(wants)
+    shares = _shares(balance, pots, wants, accounts)
     if virtual:
         virtual["allocated_cents"] = shares.pop() or 0
     for p, share in zip(pots, shares):
@@ -450,17 +499,29 @@ def advise(conn: sqlite3.Connection, lg: ledger_mod.Ledger, pots: list[dict],
 
     typed = [p for p in pots if p["real_cents"] is not None]
     dates = [p["real_date"] for p in typed if p["real_date"]]
-    movers = [{"id": p["id"], "name": p["name"], "emoji": p["emoji"], "real_cents": p["real_cents"],
+    movers = [{"id": p["id"], "name": p["name"], "emoji": p["emoji"], "account_id": p.get("account_id"),
+               "real_cents": p["real_cents"],
                "target_cents": p["allocated_cents"] if p["allocated_cents"] is not None else p["advised_cents"]}
               for p in typed]
     all_typed = bool(pots) and len(typed) == len(pots)
     if all_typed and balance is not None and balance - sum(p["real_cents"] for p in typed) >= 0:
         # savings in no potje at the bank: a source (or a destination) like a potje
-        movers.append({"id": None, "name": "Vrij", "emoji": None,
+        movers.append({"id": None, "name": "Vrij", "emoji": None, "account_id": None,
                        "real_cents": balance - sum(p["real_cents"] for p in typed),
                        "target_cents": balance - sum(p["allocated_cents"] for p in pots)})
+    planned = moves(movers)
+    if accounts:
+        # a move between potjes on two different accounts is a real transfer at the bank
+        names = {a["id"]: a["name"] for a in accounts}
+        by_id = {m["id"]: m.get("account_id") for m in movers}
+        for m in planned:
+            src, dst = by_id.get(m["from_id"]), by_id.get(m["to_id"])
+            if src in names and dst in names and src != dst:
+                m.update(from_account=names[src], to_account=names[dst])
+    free = _free(balance, pots, virtual)
     return {
         "balance_cents": balance,
+        "accounts": _by_account(accounts, pots, free) if accounts else None,
         "advised_cents": sum(p["advised_cents"] for p in pots) + (virtual["target_cents"] if virtual else 0),
         "allocated_cents": sum(p["allocated_cents"] or 0 for p in pots) + (virtual["allocated_cents"] if virtual else 0),
         "shortfall_cents": sum(p["shortfall_cents"] for p in pots)
@@ -471,8 +532,8 @@ def advise(conn: sqlite3.Connection, lg: ledger_mod.Ledger, pots: list[dict],
         # the typed balances against the real savings balance, once every potje has one
         "real_difference_cents": (sum(p["real_cents"] for p in typed) - balance)
                                  if all_typed and balance is not None else None,
-        "moves": moves(movers),
-        "free": _free(balance, pots, virtual),
+        "moves": planned,
+        "free": free,
     }
 
 
@@ -564,17 +625,18 @@ def misfiled_transfers(conn: sqlite3.Connection, since: str) -> list[int]:
     (in Sparen or Eigen rekeningen they count nowhere, which is right). Found two ways:
     recognised as a transfer to a savings account but sorted elsewhere (a bakje chosen by hand
     wins), and the mirror of a savings-account row (same amount, a few days apart) that was not
-    recognised as a transfer at all."""
+    recognised as a transfer at all. Money to an account held for someone else (role 'other')
+    is not own money: spending is right there (1.18); a deposito (role 'fixed') is own money."""
     neutral = {r["id"] for r in db.rows(conn, "SELECT id FROM categories WHERE grp IN ('saving', 'internal')")}
     found = {r["id"] for r in db.rows(conn, """
         SELECT t.id, t.category_id FROM transactions t
         JOIN accounts a ON a.id = t.account_id JOIN accounts s ON s.id = t.transfer_account_id
-        WHERE a.type = 'checking' AND a.hidden = 0 AND s.type = 'savings' AND t.manual = 0
+        WHERE a.type = 'checking' AND a.hidden = 0 AND s.type = 'savings' AND s.role != 'other' AND t.manual = 0
           AND COALESCE(t.book_date, t.date) >= ?""", (since,)) if r["category_id"] not in neutral}
     savings_side = db.rows(conn, """
         SELECT t.amount_cents, COALESCE(t.book_date, t.date) AS d, t.transfer_account_id AS other
         FROM transactions t JOIN accounts a ON a.id = t.account_id
-        WHERE a.type = 'savings' AND a.hidden = 0 AND t.method IS NOT 'interest'
+        WHERE a.type = 'savings' AND a.hidden = 0 AND a.role != 'other' AND t.method IS NOT 'interest'
           AND COALESCE(t.book_date, t.date) >= ?""", (since,))
     for r in savings_side:
         mirror = db.row(conn, """
@@ -635,7 +697,9 @@ def overview(conn: sqlite3.Connection, roll: bool = True) -> dict:
         for g in active:
             g["_entries"] = entries.get(g["id"], [])
         savings_balance = networth.balance_of_type(conn, "savings")
-        plan = advise(conn, lg, active, savings_balance)
+        accounts = networth.pots_accounts(conn)
+        # potjes per account only with two or more potjes accounts: with one, exactly as before
+        plan = advise(conn, lg, active, savings_balance, accounts if len(accounts) >= 2 else None)
         for g in active:
             del g["_entries"]
         free = plan.pop("free")
@@ -645,6 +709,7 @@ def overview(conn: sqlite3.Connection, roll: bool = True) -> dict:
             "savings_balance_cents": savings_balance,
             "plan": plan,
             "free_savings": free,
+            "pots_accounts": [{"id": a["id"], "name": a["name"]} for a in accounts],
             "unallocated_cents": free["free_cents"] if free else None,
             "suggestions": suggestions(conn, lg, active, plan),
             "archived_goals": [g for g in items if g["archived"]],

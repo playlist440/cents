@@ -101,7 +101,8 @@ export function Vermogen() {
 
 /** Aandelen van het vermogen per pijler (alleen positieve delen; vastgoed telt als het meetelt). */
 function pillarSplit(data, accounts) {
-  const sum = (types) => accounts.filter((a) => types.includes(a.type)).reduce((t, a) => t + (a.balance_cents || 0), 0);
+  // money held for someone else counts only when switched on (1.18)
+  const sum = (types) => accounts.filter((a) => types.includes(a.type) && a.in_networth !== false).reduce((t, a) => t + (a.balance_cents || 0), 0);
   const bank = sum(['checking', 'savings', 'credit']);
   const invest = sum(['investment']);
   const home = data.home?.equity_cents ?? null;
@@ -175,7 +176,9 @@ function BankPillar({ accounts, total, share }) {
   const of = (type) => accounts.filter((a) => a.type === type);
   const sum = (list) => list.reduce((t, a) => t + (a.balance_cents || 0), 0);
   const checking = of('checking'), credit = of('credit');
-  const savings = of('savings').filter((a) => !a.locked), fixed = of('savings').filter((a) => a.locked);
+  const role = (a) => a.role || (a.locked ? 'fixed' : 'pots');
+  const savings = of('savings').filter((a) => role(a) === 'pots'), fixed = of('savings').filter((a) => role(a) === 'fixed');
+  const others = of('savings').filter((a) => role(a) === 'other');
   const open = credit.reduce((t, a) => t + (a.outstanding_cents || 0), 0);
   return html`<section class="vm-pillar" aria-label="Bank">
     <${PillarHead} kind="bank" icon="wallet" title="Bank" cents=${total} share=${share} />
@@ -183,9 +186,10 @@ function BankPillar({ accounts, total, share }) {
       ${checking.length > 0 && html`<${Fact} label="Betaalrekening${checking.length > 1 ? 'en' : ''}" value=${money(sum(checking), { negative: true })} />`}
       ${savings.length > 0 && html`<${Fact} label="Sparen" value=${money(sum(savings), { negative: true })} />`}
       ${fixed.length > 0 && html`<${Fact} label="Vast (niet vrij)" value=${money(sum(fixed), { negative: true })} />`}
+      ${others.length > 0 && html`<${Fact} label=${others.some((a) => a.in_networth) ? 'Voor een ander' : 'Voor een ander (telt niet mee)'} value=${money(sum(others), { negative: true })} />`}
       ${credit.length > 0 && html`<${Fact} label="Creditcard open" value=${money(-open, { negative: true })} />`}
     </div>
-    <${PillarRows} list=${[...checking, ...savings, ...fixed, ...credit]} />
+    <${PillarRows} list=${[...checking, ...savings, ...fixed, ...credit, ...others]} />
   </section>`;
 }
 
@@ -439,11 +443,7 @@ export function AccountSheet({ close, account = null }) {
         ${TYPES.map((t) => html`<${ListRow} key=${t.type} icon=${t.icon} iconColor=${t.color} title=${t.label}
           selected=${type === t.type} onClick=${() => setType(t.type)} />`)}
       </${List}>
-      ${!isNew && type === 'savings' && html`<${List}>
-        <li class="field-row"><label class="field-label sa-grow" for="vm-locked">Vaste rekening</label>
-          <${Switch} id="vm-locked" checked=${!!(full?.locked ?? account.locked)} label="Vaste rekening"
-            onChange=${(on) => api.updateAccount(account.id, { locked: on }).then(() => invalidate(), apiFail)} /></li>
-      </${List}>`}
+      ${!isNew && type === 'savings' && html`<${RolePart} account=${account} full=${full} apiFail=${apiFail} />`}
       ${canBalance && html`<${List} header="Saldo" footer=${full?.manual_balance_date ? `Laatst ingevuld ${longDate(full.manual_balance_date)}` : null}>
         <${AmountField} label="Saldo nu" cents=${touched ? balance : (full?.manual_balance_cents ?? null)} onChange=${(c) => { setBalance(c); setTouched(true); }} />
       </${List}>`}
@@ -459,6 +459,32 @@ export function AccountSheet({ close, account = null }) {
       ${!isNew && !imported && html`<${List}><${ListRow} title="Verwijder rekening" destructive onClick=${remove} /></${List}>`}
     </div>
   </${Sheet}>`;
+}
+
+/* De rol van een spaarrekening (1.18): potjes, vast (deposito) of geld van een ander. */
+const ROLES = [
+  { role: 'pots', label: 'Sparen', icon: 'potjes', color: 'teal', note: 'Hier staan je potjes.' },
+  { role: 'fixed', label: 'Vast of deposito', icon: 'lock', color: 'indigo', note: 'Telt als gespaard, zonder potjes.' },
+  { role: 'other', label: 'Voor een ander', icon: 'person', color: 'pink', note: 'Geen eigen geld: overboekingen ernaartoe zijn uitgaven.' },
+];
+
+function RolePart({ account, full, apiFail }) {
+  const [role, setRole] = useState(full?.role || account.role || (account.locked ? 'fixed' : 'pots'));
+  const [counts, setCounts] = useState(full?.in_networth ?? account.in_networth ?? role !== 'other');
+  const pick = (r) => {
+    if (r === role) return;
+    setRole(r); setCounts(r !== 'other');
+    api.updateAccount(account.id, { role: r }).then(() => invalidate(), apiFail);
+  };
+  const toggle = (on) => { setCounts(on); api.updateAccount(account.id, { in_networth: on }).then(() => invalidate(), apiFail); };
+  return html`<${List} header="Gebruik" footer=${ROLES.find((r) => r.role === role)?.note}>
+      ${ROLES.map((r) => html`<${ListRow} key=${r.role} icon=${r.icon} iconColor=${r.color} title=${r.label}
+        selected=${role === r.role} onClick=${() => pick(r.role)} />`)}
+    </${List}>
+    ${role === 'other' && html`<${List}>
+      <li class="field-row"><label class="field-label sa-grow" for="vm-innet">Telt mee in vermogen</label>
+        <${Switch} id="vm-innet" checked=${!!counts} label="Telt mee in vermogen" onChange=${toggle} /></li>
+    </${List}>`}`;
 }
 
 function InvestmentValues({ account }) {

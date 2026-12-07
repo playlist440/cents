@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.18.0 — 2026-12-07
+
+Spaarrekeningen met een rol, en potjes per rekening
+- Bij een spaarrekening kies je onder Vermogen › Wijzig waarvoor hij is: Sparen (je potjes), Vast of deposito, of Voor een ander. Dit vervangt de schakelaar Vaste rekening.
+- Voor een ander, zoals een kinderrekening, is geen eigen geld. Wat je ernaartoe overmaakt telt als uitgave (bakje Kinderen). Het telt niet als gespaard en niet in potjes, buffer of vrij spaargeld, en Beoordelen vraagt er niet naar. In je vermogen staat hij apart en telt hij alleen mee als je dat aanzet.
+- Een deposito blijft eigen geld: hij telt als gespaard en in je vermogen, zonder potjes.
+- Heb je twee of meer spaarrekeningen met potjes, dan kies je per potje de rekening. Potjes staat dan per rekening, met het saldo en wat er vrij is. Een potje krijgt eerst geld van zijn eigen rekening; potjes zonder rekening en de buffer delen wat over is. Overboeken tussen twee rekeningen staat erbij als echte overboeking.
+- Met één spaarrekening verandert er niets.
+
 ## 1.17.0 — 2026-12-07
 
 Abonnementen en een controle van je vaste lasten

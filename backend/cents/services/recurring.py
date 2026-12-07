@@ -414,6 +414,11 @@ def public(item: dict) -> dict:
     return out
 
 
+def _own(row: dict) -> bool:
+    """To or from an own account whose money is the household's (not a child's account)."""
+    return bool(row.get("transfer_account_id")) and row.get("transfer_account_role") != "other"
+
+
 def detect_full(rows: list[dict], data_today: date, ignored: set[str] = frozenset()) -> list[dict]:
     """Recurring items with their private fields (`_ids`, `_group`)."""
     starts: dict[object, date] = {}
@@ -463,7 +468,8 @@ def detect_full(rows: list[dict], data_today: date, ignored: set[str] = frozense
                 item["_first"] = flat[0]["date"]
                 item["via_card"] = flat[-1].get("account_type") == "credit"
                 # to or from your own account (savings, potjes): never income, never a fixed cost
-                item["own_account"] = bool(flat[-1].get("transfer_account_id"))
+                # (money for someone else, a child's account, is a payment like any other, 1.18)
+                item["own_account"] = _own(flat[-1])
                 if dest and len(split.get((flat[-1]["merchant_key"], flat[-1]["amount_cents"] < 0), ())) > 1:
                     acc_part, _, what = dest.partition("|")
                     tail = (flat[-1].get("counterparty_iban") or acc_part)[-4:]
@@ -549,7 +555,7 @@ def _pinned_item(pin: dict, txs: list[dict], rows: list[dict], data_today: date)
         "day_of_month": _usual_day(dates) if freq == "monthly" else None,
         "status": status, "variable": False, "count": len(txs), "change": None,
         "price_suggestion": suggestion, "iban": pin["iban"],
-        "own_account": bool(last.get("transfer_account_id")), "via_card": last.get("account_type") == "credit",
+        "own_account": _own(last), "via_card": last.get("account_type") == "credit",
         "_ids": [t["id"] for t in txs], "_group": _group(last), "_first": txs[0]["date"],
     }
 

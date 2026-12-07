@@ -114,7 +114,7 @@ def test_migration_v20_adds_the_reviewed_table(tmp_path):
     for n, script in enumerate(db.MIGRATIONS[:19]):
         conn.executescript("BEGIN;" + script + f";PRAGMA user_version = {n + 1};COMMIT;")
     db.migrate(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 21
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 22
     assert conn.execute("SELECT COUNT(*) FROM reviewed").fetchone()[0] == 0
     conn.close()
 

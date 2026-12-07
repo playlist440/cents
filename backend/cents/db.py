@@ -461,10 +461,22 @@ CREATE TABLE checklist_absent (
 );
 """
 
+# v22 (1.18): the role of a savings account (`role`): 'pots' holds the potjes (the default),
+# 'fixed' is a deposito or other fixed account (own money: Vermogen and Gespaard, no potjes; the
+# old `locked` flag, kept in step), 'other' is money held for someone else (a child's account: not
+# in Gespaard, buffer or potjes; in Vermogen only with `in_networth`). A potje can sit on one
+# savings account (`goals.account_id`, NULL = the savings in general).
+SCHEMA_V22 = """
+ALTER TABLE accounts ADD COLUMN role TEXT NOT NULL DEFAULT 'pots';
+UPDATE accounts SET role = 'fixed' WHERE locked = 1;
+ALTER TABLE accounts ADD COLUMN in_networth INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE goals ADD COLUMN account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL;
+"""
+
 MIGRATIONS: list[str] = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8,
                          SCHEMA_V9, SCHEMA_V10, SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14,
                          SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18, SCHEMA_V19,
-                         SCHEMA_V20, SCHEMA_V21]
+                         SCHEMA_V20, SCHEMA_V21, SCHEMA_V22]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 DEFAULT_SETTINGS: dict[str, Any] = {"month_start_day": 1, "household_name": ""}

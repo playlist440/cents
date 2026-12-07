@@ -10,7 +10,7 @@ import { generate } from './data.js';
 import { mortgagePlan, annuity, isDeductible } from './mortgage-plan.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.17.0-mock';
+const VERSION = '1.18.0-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -51,6 +51,8 @@ const ok = (data, status = 200) => ({ status, data });
 const catById = (id) => db.categories.find((c) => c.id === id);
 const catByKey = (key) => db.categories.find((c) => c.key === key);
 const accById = (id) => db.accounts.find((a) => a.id === id);
+// the role of a savings account (db.SCHEMA_V22): pots | fixed (deposito) | other (for someone else)
+const roleOf = (a) => (a?.type === 'savings' ? a.role || (a.locked ? 'fixed' : 'pots') : 'pots');
 const tagIdsOf = (txId) => db.tx_tags.filter(([t]) => t === txId).map(([, g]) => g);
 
 function isCashflow(tx) {
@@ -448,7 +450,7 @@ function flows(pid) {
       const t = ep ? { ...t0, date: from } : (d === t0.date ? t0 : { ...t0, date: d });
       // interest on a savings or investment account is income (services/ledger.py bucket)
       const acc = accById(t.account_id);
-      if (acc && (acc.type === 'savings' || acc.type === 'investment') && !acc.hidden && t.method === 'interest' && t.amount_cents > 0) {
+      if (acc && (acc.type === 'savings' || acc.type === 'investment') && !acc.hidden && roleOf(acc) !== 'other' && t.method === 'interest' && t.amount_cents > 0) {
         const c = catById(t.category_id);
         const ic = c?.grp === 'income' ? c : catByKey('inkomen-overig');
         res.income += t.amount_cents; addCat(res.incomeCats, ic.id, t.amount_cents); res_(t.date, t.amount_cents);
@@ -491,12 +493,14 @@ function flows(pid) {
 const SAVING_KEYS = ['from_checking', 'from_elsewhere', 'to_checking', 'to_elsewhere'];
 function savingAccounts(potjesOnly = false) {
   return cached('saving:accounts:' + potjesOnly, () => {
-    // potjesOnly: without fixed (locked) accounts; a move to or from one is "elsewhere" (saving.py)
+    // never money for someone else; potjesOnly: without fixed accounts either; a move to or from
+    // one is "elsewhere" (saving.py)
+    const roles = potjesOnly ? ['pots'] : ['pots', 'fixed'];
     const accType = (id) => {
       const a = id == null ? null : db.accounts.find((x) => x.id === id && !x.hidden);
-      return !a ? null : potjesOnly && a.type === 'savings' && a.locked ? 'fixed' : a.type;
+      return !a ? null : a.type === 'savings' && !roles.includes(roleOf(a)) ? 'elsewhere' : a.type;
     };
-    if (!db.accounts.some((a) => a.type === 'savings' && !a.hidden && !(potjesOnly && a.locked))) return null;
+    if (!db.accounts.some((a) => a.type === 'savings' && !a.hidden && roles.includes(roleOf(a)))) return null;
     const sparen = catByKey('sparen')?.id;
     const day = (t) => t.book_date ?? t.date;
     const byDate = (a, b) => (day(a) < day(b) ? -1 : day(a) > day(b) ? 1 : a.id - b.id);
@@ -599,7 +603,7 @@ function recurringItems() {
       pinItems.push({ key: `pin:${pin.id}`, pin_id: pin.id, pinned: true, name: pin.name, merchant_key: pin.merchant_key, category_id: last.category_id,
         direction: pin.amount_cents < 0 ? 'out' : 'in', amount_cents: pin.amount_cents, frequency: 'monthly', per_month_cents: pin.amount_cents,
         per_year_cents: Math.abs(pin.amount_cents) * 12, last_date: last.date, next_date: addDays(last.date, 30), day_of_month: Number(last.date.slice(8, 10)),
-        status: 'active', variable: false, count: txs.length, change: null, iban: pin.iban, own_account: !!last.transfer_account_id, via_card: false,
+        status: 'active', variable: false, count: txs.length, change: null, iban: pin.iban, own_account: !!last.transfer_account_id && roleOf(accById(last.transfer_account_id)) !== 'other', via_card: false,
         price_suggestion: newer.length ? { to_cents: newer[newer.length - 1].amount_cents, date: newer[newer.length - 1].date, transaction_id: newer[newer.length - 1].id } : null,
         tx_ids: txs.map((t) => t.id) });
     }
@@ -684,7 +688,7 @@ function recurringItems() {
         if (db.recurring_ignored.includes(key)) continue;
         recTx.set(key, txs);
         items.push({
-          key, name: last.merchant_name, merchant_key: last.merchant_key, category_id: last.category_id, iban: last.counterparty_iban || null, own_account: !!last.transfer_account_id, tx_ids: txs.map((t) => t.id),
+          key, name: last.merchant_name, merchant_key: last.merchant_key, category_id: last.category_id, iban: last.counterparty_iban || null, own_account: !!last.transfer_account_id && roleOf(accById(last.transfer_account_id)) !== 'other', tx_ids: txs.map((t) => t.id),
           direction: last.amount_cents < 0 ? 'out' : 'in', amount_cents: last.amount_cents, frequency: win[0],
           day_of_month: win[0] === 'monthly' ? usualDay(txs.map((t) => t.date)) : null, via_card: accById(last.account_id)?.type === 'credit',
           per_month_cents: Math.round(Math.abs(variable ? typical : last.amount_cents) * win[3]) * Math.sign(last.amount_cents),
@@ -1022,7 +1026,7 @@ function outlook() {
   // savings are both left out (services/outlook.py pot_categories)
   const potCats = new Set(goalsData().goals.filter((g) => g.category_id && catById(g.category_id)?.grp === 'daily').map((g) => g.category_id));
   const ownMoves = (from, to) => rec.filter((it) => it.own_account && !(potCats.size && it.amount_cents > 0)).flatMap((it) => occurrences(it, from, to).map((d) => [it, d]));
-  const accs = db.accounts.filter((x) => !x.hidden && (x.type === 'checking' || x.type === 'savings'))
+  const accs = db.accounts.filter((x) => !x.hidden && (x.type === 'checking' || (x.type === 'savings' && roleOf(x) === 'pots')))
     .map((x) => ({ ...x, ...accountBalance(x) })).filter((x) => x.balance_cents != null);
   const hist = previousComplete(currentPeriod(), 12);
   const net = (pid) => { const f = flows(pid); return f.income - f.fixed - f.daily; };
@@ -1242,7 +1246,7 @@ function preventAdvice(f, periods, skip, proj) {
 function dueUntilPayday() {
   const rec = recurringItems();
   const grp = (it) => catById(it.category_id)?.grp;
-  const accs = db.accounts.filter((x) => !x.hidden && (x.type === 'checking' || x.type === 'savings'))
+  const accs = db.accounts.filter((x) => !x.hidden && (x.type === 'checking' || (x.type === 'savings' && roleOf(x) === 'pots')))
     .map((x) => ({ ...x, ...accountBalance(x) })).filter((x) => x.balance_cents != null);
   const chk = accs.filter((x) => x.type === 'checking')
     .sort((x, y) => db.transactions.filter((t) => t.account_id === y.id).length - db.transactions.filter((t) => t.account_id === x.id).length)[0];
@@ -1628,8 +1632,10 @@ function trends(n) {
 function misfiledTransfers(since) {
   const accType = (id) => accById(id)?.type;
   const neutral = (id) => ['saving', 'internal'].includes(catById(id)?.grp);
+  // money for someone else is no own money: spending is right for it (1.18)
   return db.transactions.filter((t) => accType(t.account_id) === 'checking' && t.transfer_account_id != null && !t.manual
-    && accType(t.transfer_account_id) === 'savings' && !neutral(t.category_id) && t.date >= since).map((t) => t.id);
+    && accType(t.transfer_account_id) === 'savings' && roleOf(accById(t.transfer_account_id)) !== 'other'
+    && !neutral(t.category_id) && t.date >= since).map((t) => t.id);
 }
 
 const reviewCandidates = () => recurringItems().filter((i) => i.direction === 'out' && i.status !== 'ended' && !i.own_account && !i.pinned && !i.manual);
@@ -1830,7 +1836,7 @@ function goalsData() {
       const avg = Math.round(entries.filter((e) => last3.includes(periodOf(e.date)) && e.kind !== 'adjust').reduce((s, e) => s + e.amount_cents, 0) / 3);
       const target = g.target_cents || 0;
       return {
-        id: g.id, name: g.name, emoji: g.emoji, color: g.color, kind: g.kind || 'goal', category_id: g.category_id ?? null,
+        id: g.id, name: g.name, emoji: g.emoji, color: g.color, kind: g.kind || 'goal', category_id: g.category_id ?? null, account_id: g.account_id ?? null,
         target_cents: g.target_cents ?? null, target_date: g.target_date, start_date: g.start_date || null,
         monthly_set_cents: g.monthly_cents ?? null, real_cents: g.real_cents ?? null, real_date: g.real_date ?? null,
         repeat: g.repeat, saldo_cents: saldo,
@@ -1888,12 +1894,32 @@ function goalsData() {
         Object.assign(p, { advised_cents: target || bufferTarget(), monthly_cents: p.monthly_set_cents || 0, tier: 2 });
       }
     }
-    const savingsAccs = db.accounts.filter((a) => a.type === 'savings' && !a.hidden);
-    const savings_balance_cents = savingsAccs.length ? savingsAccs.reduce((s, a) => s + (accountBalance(a).balance_cents || 0), 0) : null;
+    // the savings accounts that hold potjes (not a deposito, not money for someone else)
+    const savingsAccs = db.accounts.filter((a) => a.type === 'savings' && !a.hidden && roleOf(a) === 'pots')
+      .map((a) => ({ id: a.id, name: a.name, ...accountBalance(a) }));
+    const savings_balance_cents = savingsAccs.length ? savingsAccs.reduce((s, a) => s + (a.balance_cents || 0), 0) : null;
+    // potjes per account only with two or more potjes accounts (goals.py _shares)
+    const perAcc = savingsAccs.length >= 2 ? savingsAccs : null;
     const virtual = goals.some((p) => p.kind === 'buffer') ? null : { target_cents: bufferTarget() };
     const wants = goals.map((p) => [p.tier, p.advised_cents]);
     if (virtual) wants.push([2, virtual.target_cents]);
-    const shares = savings_balance_cents != null ? allocatePots(savings_balance_cents, wants) : wants.map(() => null);
+    let shares;
+    if (savings_balance_cents == null) shares = wants.map(() => null);
+    else if (!perAcc) shares = allocatePots(savings_balance_cents, wants);
+    else {
+      shares = wants.map(() => null);
+      let left = 0;
+      for (const a of perAcc) {
+        const idx = goals.map((p, i) => i).filter((i) => goals[i].account_id === a.id);
+        if (a.balance_cents == null) continue;
+        const got = allocatePots(a.balance_cents, idx.map((i) => wants[i]));
+        idx.forEach((i, k) => { shares[i] = got[k]; });
+        left += Math.max(0, a.balance_cents) - got.reduce((x, y) => x + y, 0);
+      }
+      const rest = wants.map((w, i) => i).filter((i) => i >= goals.length || !perAcc.some((a) => a.id === goals[i].account_id));
+      const got = allocatePots(left, rest.map((i) => wants[i]));
+      rest.forEach((i, k) => { shares[i] = got[k]; });
+    }
     if (virtual) virtual.allocated_cents = shares.pop() || 0;
     goals.forEach((p, i) => {
       const share = shares[i];
@@ -1953,12 +1979,20 @@ function goalsData() {
       real_difference_cents: goals.length && typed.length === goals.length && savings_balance_cents != null ? sum(typed, (p) => p.real_cents) - savings_balance_cents : null,
       moves: null,
     };
-    const movers = typed.map((p) => ({ id: p.id, name: p.name, emoji: p.emoji, real_cents: p.real_cents, target_cents: p.allocated_cents ?? p.advised_cents }));
+    const movers = typed.map((p) => ({ id: p.id, name: p.name, emoji: p.emoji, account_id: p.account_id, real_cents: p.real_cents, target_cents: p.allocated_cents ?? p.advised_cents }));
     if (plan.real_difference_cents != null && plan.real_difference_cents <= 0) {
       // savings in no potje at the bank: a source (or a destination) like a potje
       movers.push({ id: null, name: 'Vrij', emoji: null, real_cents: -plan.real_difference_cents, target_cents: savings_balance_cents - sum(goals, (p) => p.allocated_cents) });
     }
     plan.moves = potMoves(movers);
+    if (perAcc) {
+      // a move between potjes on two different accounts is a real transfer at the bank
+      const accOf = new Map(movers.map((m) => [m.id, m.account_id]));
+      for (const m of plan.moves) {
+        const [src, dst] = [perAcc.find((a) => a.id === accOf.get(m.from_id)), perAcc.find((a) => a.id === accOf.get(m.to_id))];
+        if (src && dst && src.id !== dst.id) Object.assign(m, { from_account: src.name, to_account: dst.name });
+      }
+    }
     // the one vrij spaargeld (goals.py free_savings)
     let free_savings = null;
     if (savings_balance_cents != null) {
@@ -1968,6 +2002,20 @@ function goalsData() {
       buffer = Math.min(buffer, room - potsCents);
       const bt = virtual ? virtual.target_cents : sum(goals.filter((p) => p.kind === 'buffer'), (p) => p.advised_cents);
       free_savings = { balance_cents: savings_balance_cents, pots_cents: potsCents, buffer_cents: buffer, buffer_target_cents: bt, free_cents: room - potsCents - buffer };
+    }
+    // per potjes account: balance, its own potjes, free on it (goals.py _by_account)
+    plan.accounts = null;
+    if (perAcc) {
+      plan.accounts = perAcc.map((a) => {
+        const mine = goals.filter((p) => p.account_id === a.id);
+        const room = Math.max(0, a.balance_cents || 0);
+        const own = Math.min(room, sum(mine, (p) => Math.max(0, p.balance_cents)));
+        return { id: a.id, name: a.name, balance_cents: a.balance_cents, as_of: a.as_of ?? null, goal_ids: mine.map((p) => p.id), pots_cents: own, free_cents: room - own };
+      });
+      if (free_savings) {
+        let general = Math.max(0, free_savings.pots_cents + free_savings.buffer_cents - sum(plan.accounts, (a) => a.pots_cents));
+        for (const a of plan.accounts) { const take = Math.min(general, a.free_cents); a.free_cents -= take; general -= take; }
+      }
     }
 
     // room (goals.py room_for, 1.15.1): the savings account(s) only, against all saving advice but Maandpotjes
@@ -2016,6 +2064,7 @@ function goalsData() {
       suggestions.push({ kind: 'yearly_bills', pot_kind: 'season', name: 'Jaarlijkse rekeningen', emoji: '📅', target_cents: total, target_date: null, per_month_cents: Math.round(total / 12) });
     }
     return { goals, archived_goals, room, savings_balance_cents, plan, free_savings,
+      pots_accounts: savingsAccs.map((a) => ({ id: a.id, name: a.name })),
       unallocated_cents: free_savings ? free_savings.free_cents : null, suggestions };
   });
 }
@@ -2061,8 +2110,11 @@ function accountBalance(a) {
 }
 
 function networth() {
-  const accounts = db.accounts.filter((a) => !a.hidden).map((a) => ({ id: a.id, name: a.name, type: a.type, iban: a.iban, locked: !!a.locked, ...accountBalance(a) }));
-  const total_cents = accounts.reduce((s, a) => s + (a.balance_cents || 0), 0);
+  const inNet = (a) => roleOf(a) !== 'other' || a.in_networth === true;
+  const accounts = db.accounts.filter((a) => !a.hidden).map((a) => ({ id: a.id, name: a.name, type: a.type, iban: a.iban, locked: roleOf(a) === 'fixed',
+    role: roleOf(a), in_networth: inNet(a), ...accountBalance(a) }));
+  // money held for someone else counts only when switched on (1.18); it stays in the list
+  const total_cents = accounts.reduce((s, a) => s + (a.in_networth ? a.balance_cents || 0 : 0), 0);
   const home = homeOut();
   const counted = db.assets.filter((a) => a.include);
   const series = [];
@@ -2072,7 +2124,7 @@ function networth() {
     const end = p === cur ? db.today : addDays(`${shiftPeriod(p, 1)}-01`, -1);
     const row = { month: p, checking_cents: 0, savings_cents: 0, investment_cents: 0, credit_cents: 0, total_cents: 0 };
     for (const a of db.accounts) {
-      if (a.hidden) continue; // like the backend: hidden accounts are not in the series either
+      if (a.hidden || !inNet(a)) continue; // like the backend: hidden accounts are not in the series either
       let v = 0;
       if (a.type === 'credit') {
         // the current month uses the same value as the account list (backend: acc_day 9999-12-31);
@@ -2790,7 +2842,7 @@ const ROUTES = [
   /* Extra read endpoints the backend offers (docs/DECISIONS.md, backend core) */
   ['GET', /^\/categories$/, () => ok(db.categories.map((c) => ({ ...c })))],
   ['GET', /^\/tags$/, () => ok(db.tags.map((t) => ({ ...t, count: db.tx_tags.filter(([, g]) => g === t.id).length })))],
-  ['GET', /^\/accounts$/, () => ok(db.accounts.map((a) => { const own = db.transactions.filter((t) => t.account_id === a.id); return { ...a, n_transactions: own.length, n_imported: own.filter((t) => !t.manual).length }; }))],
+  ['GET', /^\/accounts$/, () => ok(db.accounts.map((a) => { const own = db.transactions.filter((t) => t.account_id === a.id); return { ...a, role: roleOf(a), locked: roleOf(a) === 'fixed', in_networth: roleOf(a) !== 'other' || a.in_networth === true, n_transactions: own.length, n_imported: own.filter((t) => !t.manual).length }; }))],
   ['GET', /^\/accounts\/(\d+)\/values$/, ({ params: [id] }) => ok(db.account_values.filter((v) => v.account_id === id).map(({ account_id, ...v }) => v))],
 
   /* Import */
@@ -3164,7 +3216,7 @@ const ROUTES = [
     if (!body.name || (kind === 'goal' && !body.target_cents)) fail(400, 'no_target', 'Vul een doelbedrag in.');
     const g = { id: ++db.seq.goal, name: body.name, emoji: body.emoji || '🎯', color: body.color || 'teal', target_cents: body.target_cents ?? null, target_date: body.target_date || null,
       repeat: kind === 'season' && body.target_date ? 'yearly' : body.repeat || 'none', archived: 0, sort: db.seq.goal, created_at: db.today,
-      kind, category_id: body.category_id ?? null, monthly_cents: body.monthly_cents ?? null, start_date: body.start_date || db.today, real_cents: null, real_date: null };
+      kind, category_id: body.category_id ?? null, account_id: body.account_id ?? null, monthly_cents: body.monthly_cents ?? null, start_date: body.start_date || db.today, real_cents: null, real_date: null };
     db.goals.push(g);
     touch();
     return ok(goalsData().goals.find((x) => x.id === g.id), 201);
@@ -3181,7 +3233,7 @@ const ROUTES = [
   }],
   ['PATCH', /^\/goals\/(\d+)$/, ({ params: [id], body }) => {
     const g = need(db.goals.find((x) => x.id === id));
-    for (const k of ['name', 'emoji', 'color', 'target_cents', 'target_date', 'repeat', 'archived', 'sort', 'kind', 'category_id', 'monthly_cents', 'start_date']) if (body[k] !== undefined) g[k] = body[k];
+    for (const k of ['name', 'emoji', 'color', 'target_cents', 'target_date', 'repeat', 'archived', 'sort', 'kind', 'category_id', 'account_id', 'monthly_cents', 'start_date']) if (body[k] !== undefined) g[k] = body[k];
     if (g.kind === 'goal' && !g.target_cents) fail(400, 'no_target', 'Vul een doelbedrag in.');
     if (g.kind === 'season' && g.target_date) g.repeat = 'yearly';
     touch();
@@ -3437,9 +3489,25 @@ const ROUTES = [
   }],
   ['PATCH', /^\/accounts\/(\d+)$/, ({ params: [id], body }) => {
     const a = need(accById(id));
-    for (const k of ['name', 'type', 'match', 'manual_balance_cents', 'manual_balance_date', 'hidden', 'locked', 'beleggen_link', 'sort', 'iban']) if (body[k] !== undefined) a[k] = body[k];
+    for (const k of ['name', 'type', 'match', 'manual_balance_cents', 'manual_balance_date', 'hidden', 'beleggen_link', 'sort', 'iban', 'in_networth']) if (body[k] !== undefined) a[k] = body[k];
     if (body.beleggen_link) for (const o of db.accounts) if (o.id !== a.id) o.beleggen_link = false;
-    return ok({ ...a });
+    const role = body.role || (body.locked !== undefined ? (body.locked ? 'fixed' : 'pots') : null);
+    if (role) {
+      if (!['pots', 'fixed', 'other'].includes(role)) fail(422, 'invalid', 'Onbekende rol.');
+      const was = roleOf(a);
+      a.role = role; a.locked = role === 'fixed';
+      if (body.in_networth === undefined) a.in_networth = role !== 'other';
+      // transfers to it are sorted again (engine.classify_all): someone else's money is spending
+      if ((was === 'other') !== (role === 'other')) {
+        for (const t of db.transactions) {
+          if (t.transfer_account_id !== a.id || accById(t.account_id)?.type !== 'checking' || t.category_source === 'user') continue;
+          t.category_id = catByKey(role === 'other' ? (t.amount_cents < 0 ? 'kinderen' : 'inkomen-overig') : 'sparen').id;
+        }
+      }
+      for (const g of db.goals) if (g.account_id === a.id && role !== 'pots') g.account_id = null;
+    }
+    touch();
+    return ok({ ...a, role: roleOf(a), in_networth: roleOf(a) !== 'other' || a.in_networth === true });
   }],
   ['DELETE', /^\/accounts\/(\d+)$/, ({ params: [id], query }) => {
     need(accById(id));

@@ -21,7 +21,7 @@ CATEGORY_BY_TARGET = {"savings": "sparen", "investment": "beleggen", "checking":
 
 def load_accounts(conn: sqlite3.Connection) -> list[dict]:
     out = []
-    for a in db.rows(conn, "SELECT id, iban, name, type, match FROM accounts"):
+    for a in db.rows(conn, "SELECT id, iban, name, type, match, role FROM accounts"):
         try:
             a["match"] = [m for m in json.loads(a["match"] or "[]") if isinstance(m, str)]
         except ValueError:
@@ -53,5 +53,9 @@ def transfer_result(tx: dict, target: dict, accounts: list[dict]) -> tuple[str, 
     kind = "settlement" if target["type"] == "credit" else "transfer"
     source = next((a for a in accounts if a["id"] == tx.get("account_id")), None)
     if source is None or source["type"] == "checking":
+        if target.get("role") == "other":
+            # money for someone else (a child's account): not own money, so spending (or, back
+            # from it, income) like any payment to another person (1.18)
+            return kind, "kinderen" if (tx.get("amount_cents") or 0) < 0 else "inkomen-overig"
         return kind, CATEGORY_BY_TARGET.get(target["type"], "intern")
     return kind, "intern"

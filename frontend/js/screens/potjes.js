@@ -126,7 +126,7 @@ export function Potjes() {
     ${!empty && html`<${Moves} plan=${data.plan} goals=${goals} />`}
     ${empty && !suggestions.length && html`<${EmptyState} emoji="🐷" title="Nog geen potjes"
       action=${{ label: 'Nieuw potje', onClick: () => add() }} />`}
-    ${GROUPS.map((gr) => {
+    ${data.plan?.accounts ? html`<${ByAccount} data=${data} goals=${goals} suggestions=${suggestions} add=${add} />` : GROUPS.map((gr) => {
       const mine = goals.filter((g) => gr.kinds.includes(g.kind));
       const sugg = suggestions.filter((x) => gr.kinds.includes(x.pot_kind || 'goal'));
       if (!mine.length && !sugg.length) return null;
@@ -142,6 +142,33 @@ export function Potjes() {
     })}
     <${Archived} goals=${archived} />
   </${Screen}>`;
+}
+
+/** Two or more potjes accounts (1.18): the potjes per account, with its balance and what is free
+ *  on it; potjes on no account share what is left ("Algemeen"). Within an account: Maand, Jaar,
+ *  Doelen. */
+function ByAccount({ data, goals, suggestions, add }) {
+  const order = (g) => ['pass', 'season', 'goal', 'buffer'].indexOf(g.kind);
+  const sorted = (list) => [...list].sort((a, b) => order(a) - order(b));
+  const accounts = data.plan.accounts;
+  const known = new Set(accounts.map((a) => a.id));
+  const general = goals.filter((g) => !known.has(g.account_id));
+  const section = (key, title, list, trailing, prefill) => html`<${Section} key=${key} title=${title} class="pj-group" trailing=${trailing}>
+    <div class="pj-grid" role="list">
+      ${sorted(list).map((g) => html`<${GoalCard} key=${g.id} g=${g} />`)}
+      <${GhostCard} key="new" onClick=${() => add(prefill)} />
+    </div>
+  </${Section}>`;
+  return html`
+    ${accounts.map((a) => section('a' + a.id, a.name, goals.filter((g) => g.account_id === a.id),
+      html`<span class="pj-group-total num">${a.balance_cents == null ? '' : `${euros(a.balance_cents)} · vrij ${euros(a.free_cents)}`}</span>`,
+      { account_id: a.id }))}
+    ${general.length > 0 && section('general', 'Algemeen', general, null, {})}
+    ${suggestions.length > 0 && html`<${Section} key="sugg" title="Voorstellen" class="pj-group">
+      <div class="pj-grid" role="list">
+        ${suggestions.map((x) => html`<${SuggestionCard} key=${'s' + x.kind + (x.category_id || '')} s=${x} onClick=${() => add(fromSuggestion(x))} />`)}
+      </div>
+    </${Section}>`}`;
 }
 
 /* ---------- Header: savings and how they are divided; the monthly saving ---------- */
@@ -169,7 +196,7 @@ function Summary({ data, goals }) {
         <button type="button" class="section-link pj-real-btn" onClick=${() => openSheet(BalancesSheet, { goals, plan })}>Saldi invoeren</button>
       </span>
     </div>
-    ${room ? html`<${MonthCard} room=${room} />`
+    ${room ? html`<${MonthCard} room=${room} plural=${!!plan.accounts} />`
       : monthly > 0 && html`<div class="pj-month card"><div class="pj-month-stats">
           <${Stat} label="Advies" value=${monthly} sub="per maand" />
         </div></div>`}
@@ -186,12 +213,12 @@ function Stat({ label, value, sub, tone }) {
 
 /** Sparen we genoeg (services/goals.py room_for): Potjes are the savings account(s). One verdict,
  *  what came onto them against the advice of everything saved there; the figures on a tap. */
-function MonthCard({ room }) {
+function MonthCard({ room, plural = false }) {
   const MARGIN = 2500;                          // € 25: no verdict on small differences
   const [open, setOpen] = useState(false);
   const saved = room.saved_cents;
   const advice = room.advice_cents;
-  const where = room.source === 'accounts' ? 'spaarrekening' : 'Sparen';
+  const where = room.source === 'accounts' ? (plural ? 'spaarrekeningen' : 'spaarrekening') : 'Sparen';
   const grew = `${money(saved, { signed: true, negative: true, whole: true })} per maand op je ${where}`;
   const verdict = advice <= 0 ? { ok: saved >= 0, text: grew }
     : saved >= advice - MARGIN ? { ok: true, text: `Op koers: ${grew}, advies ${euros(advice)}` }
@@ -265,6 +292,7 @@ function Moves({ plan, goals }) {
   return html`<${Section} title="Overboeken" class="pj-moves">
     <${List} footer="Overgeboekt in je bank-app? Tik om de saldi bij te werken.">
       ${list.map((m) => html`<${ListRow} key=${m.from_id + '-' + m.to_id} chevron onClick=${() => open(m)}
+        subtitle=${m.from_account ? `Overboeking ${m.from_account} → ${m.to_account}` : null}
         title=${html`<span class="pj-move">${emoji(m.from_id, m.from_emoji)} ${m.from_name} <${Icon} name="arrow" size=${14} stroke=${2.4} /> ${emoji(m.to_id, m.to_emoji)} ${m.to_name}</span>`}
         value=${html`<span class="num">${euros(m.cents)}</span>`} />`)}
     </${List}>
@@ -430,6 +458,10 @@ export function GoalSheet({ close, goal = null, prefill = null, used = [] }) {
   const [start, setStart] = useState(src.start_date || null);
   const [yearly, setYearly] = useState(src.repeat === 'yearly');
   const [catId, setCatId] = useState(src.category_id ?? null);
+  // the savings account it sits on: only asked with two or more potjes accounts (1.18)
+  const { data: all } = useQuery('goals', goalsQuery);
+  const accounts = all?.pots_accounts || [];
+  const [accId, setAccId] = useState(src.account_id ?? null);
   const [color, setColor] = useState(goal?.color || COLORS.find((c) => !used.includes(c)) || 'teal');
   const [busy, setBusy] = useState(false);
   const cat = catId != null ? categoryById(catId) : null;
@@ -452,6 +484,7 @@ export function GoalSheet({ close, goal = null, prefill = null, used = [] }) {
       repeat: kind === 'goal' && date && yearly ? 'yearly' : kind === 'season' && date ? 'yearly' : 'none',
       category_id: kind === 'pass' || kind === 'season' ? catId : null,
     };
+    if (accounts.length >= 2) body.account_id = accounts.some((a) => a.id === accId) ? accId : null;
     if (kind === 'goal' && start) body.start_date = start;
     try {
       if (edit) {
@@ -514,6 +547,13 @@ export function GoalSheet({ close, goal = null, prefill = null, used = [] }) {
       </${List}>`}
       ${kind === 'buffer' && html`<${List}>
         <${AmountField} label="Doelbedrag" cents=${target} onChange=${setTarget} placeholder="auto" />
+      </${List}>`}
+      ${accounts.length >= 2 && html`<${List}>
+        <${ListRow} title="Rekening" value=${accounts.find((a) => a.id === accId)?.name || 'Algemeen'} chevron
+          onClick=${(e) => openMenu(e.currentTarget, [
+            ...accounts.map((a) => ({ label: a.name, icon: accId === a.id ? 'check' : undefined, onSelect: () => setAccId(a.id) })),
+            { label: 'Algemeen', icon: !accounts.some((a) => a.id === accId) ? 'check' : undefined, onSelect: () => setAccId(null) },
+          ])} />
       </${List}>`}
       ${edit && html`<${List} header="Kleur"><li class="field-row is-block"><${ColorPicker} value=${color} onChange=${setColor} /></li></${List}>`}
     </div>

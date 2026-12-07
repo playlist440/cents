@@ -27,7 +27,8 @@ def account_json(conn: sqlite3.Connection, row: dict) -> dict:
             "match": json.loads(row["match"] or "[]"),
             "manual_balance_cents": row["manual_balance_cents"],
             "manual_balance_date": row["manual_balance_date"], "hidden": bool(row["hidden"]),
-            "locked": bool(row["locked"]), "beleggen_link": bool(row["beleggen_link"]),
+            "locked": bool(row["locked"]), "role": row["role"], "in_networth": bool(row["in_networth"]),
+            "beleggen_link": bool(row["beleggen_link"]),
             "sort": row["sort"], "created_at": row["created_at"],
             "type_source": row["type_source"], "name_source": row["name_source"],
             "n_transactions": counts["n"], "n_imported": counts["imported"]}
@@ -85,8 +86,20 @@ def patch_account(account_id: int, body: AccountPatch, conn: sqlite3.Connection 
         updates["match"] = json.dumps(_clean_match(body.match or []))
     if "hidden" in sent and body.hidden is not None:
         updates["hidden"] = int(body.hidden)
-    if "locked" in sent and body.locked is not None:
-        updates["locked"] = int(body.locked)
+    role = body.role if "role" in sent and body.role else None
+    if role is None and "locked" in sent and body.locked is not None:
+        role = "fixed" if body.locked else "pots"          # the old switch (before 1.18)
+    if role is not None:
+        updates["role"] = role
+        updates["locked"] = int(role == "fixed")             # kept in step
+        if role == "other" and "in_networth" not in sent:
+            updates["in_networth"] = 0                       # someone else's money: off by default
+        elif role != "other":
+            updates["in_networth"] = 1
+    if "in_networth" in sent and body.in_networth is not None:
+        updates["in_networth"] = int(body.in_networth)
+    if updates.get("type", "savings") != "savings":       # a role belongs to a savings account
+        updates.update(role="pots", locked=0, in_networth=1)
     if "beleggen_link" in sent and body.beleggen_link is not None:
         if body.beleggen_link:                   # one account claims bakje Beleggen
             conn.execute("UPDATE accounts SET beleggen_link = 0 WHERE id != ?", (account_id,))
@@ -98,7 +111,7 @@ def patch_account(account_id: int, body: AccountPatch, conn: sqlite3.Connection 
     if "manual_balance_date" in sent:
         updates["manual_balance_date"] = iso_date(body.manual_balance_date)
     db.update(conn, "accounts", account_id, updates)
-    if {"type", "iban", "match"} & updates.keys():
+    if {"type", "iban", "match", "role"} & updates.keys():
         engine.classify_all(conn)
     return account_json(conn, load_account(conn, account_id))
 
