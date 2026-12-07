@@ -990,6 +990,9 @@ network) unless the request arrived over HTTPS; run as a non-root user in the co
 ## 12. Frontend
 
 See `docs/DESIGN.md` for the full design system and screen designs (authoritative for the UI).
+Glass (1.21): only the navigation layer is translucent (`css/glass.css`), at most three blur layers
+at once; it honours reduced transparency, reduced motion and increased contrast. In a Safari tab on
+the iPhone the tab bar sits right above Safari's own bar and slides away when Safari folds it.
 
 ## 13. Adjustable assumptions (added later; additive to §6, §9, §10)
 

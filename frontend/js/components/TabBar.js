@@ -3,18 +3,20 @@
 //
 //   html`<${TabBar} />`
 
-import { html } from '../vendor/preact-htm.js';
+import { html, useEffect } from '../vendor/preact-htm.js';
 import { Icon } from '../icons.js';
 import { useRoute } from '../router.js';
 import { tabs } from '../routes.js';
 import { activeTab, goTab } from '../shell/tabs.js';
 import { useStore } from '../store.js';
+import { showChrome } from '../shell/chrome.js';
 
 export function TabBar() {
   const route = useRoute();
   const active = activeTab(route);
   // the one tab badge: open questions in Beoordelen (DECISIONS 1.16, an exception to "no badges")
   const review = useStore((s) => s.boot?.review_count || 0);
+  useEffect(showChrome, [route]);   // a new screen starts with the bar in view
   return html`<nav class="tabbar" aria-label="Hoofdmenu">
     <div class="tabbar-inner">
       ${tabs.map((t) => {

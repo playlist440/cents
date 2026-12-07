@@ -26,6 +26,7 @@ export const isWide = () => matchMedia('(min-width: 1000px)').matches;
 export const canHover = () => matchMedia('(hover: hover) and (pointer: fine)').matches;
 export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const isStandalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+export const isIPhone = () => /iPhone|iPod/.test(navigator.userAgent);
 
 /** Page context: { key, active, route, params, query } for the screen being rendered. */
 export function usePage() {

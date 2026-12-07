@@ -6,7 +6,8 @@ import { setState, getState, invalidate } from './store.js';
 import { initRouter } from './router.js';
 import { routes } from './routes.js';
 import { App } from './shell/app.js';
-import { isStandalone } from './hooks.js';
+import { isStandalone, isIPhone } from './hooks.js';
+import { installChrome } from './shell/chrome.js';
 
 const params = new URLSearchParams(location.search);
 
@@ -28,6 +29,10 @@ async function chooseTransport() {
 function environment() {
   const root = document.documentElement;
   root.dataset.standalone = String(isStandalone());
+  // Safari on the iPhone has its own glass bar at the bottom; the tab bar sits right above it
+  // (glass.css). ?ios=1 in the demo shows the iPhone-only bits (the home-screen hint) elsewhere.
+  root.dataset.ios = String(isIPhone() || (params.has('mock') && params.get('ios') === '1'));
+  installChrome();
   // iOS only fires :active on elements when a touch listener exists (the CSP blocks the
   // inline ontouchstart attribute in index.html, so register one here).
   document.addEventListener('touchstart', () => {}, { passive: true });

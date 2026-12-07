@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.21.0 — 2026-12-07
+
+Uiterlijk
+- Glas zoals in iOS 26, alleen op de navigatie: tabbalk, bovenbalk bij scrollen, sheets, menu's, meldingen en zwevende knoppen. Kaarten en lijsten blijven effen en goed leesbaar.
+- Staat "Verminder transparantie" aan, dan zijn alle balken dekkend. Bij "Verhoog contrast" is het glas bijna dekkend.
+
+iPhone
+- De tabbalk is een zwevende capsule. In Safari staat hij net boven de balk van Safari, in dezelfde vormtaal. Scrol je omlaag en klapt Safari zijn balk in, dan schuift de tabbalk mee weg; omhoog scrollen brengt hem terug.
+- Als app op het beginscherm zweeft de capsule boven het streepje onderin.
+- Een sheet die half open staat, zweeft als glas. Helemaal open is hij effen.
+- Selecteren in Transacties: de knoppen Bakje en Tag zweven als capsule boven de tabbalk.
+- In Safari staat bovenaan Meer één rij "Zet Cents op je beginscherm", met de drie stappen. Weg te klikken.
+- Transacties scrolt soepeler: de dagkopjes en de zoekbalk zijn niet meer doorschijnend.
+
+Mac
+- De zijbalk zweeft als paneel met afgeronde hoeken. De werkbalk wordt pas glas als er inhoud onder schuift.
+
 ## 1.20.1 — 2026-12-07
 
 Creditcard

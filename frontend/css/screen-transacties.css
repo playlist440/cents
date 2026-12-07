@@ -14,12 +14,11 @@
   background: var(--bg-grouped);
 }
 .tx-bar::before {
+  /* solid, no blur: the nav bar above it is the one glass layer at the top (1.21 blur budget) */
   content: "";
   position: absolute;
   inset: 0;
-  background: var(--mat-bar);
-  -webkit-backdrop-filter: var(--mat-blur);
-  backdrop-filter: var(--mat-blur);
+  background: var(--bg-grouped);
   box-shadow: 0 var(--hair) 0 var(--sep);
   opacity: 0;
   transition: opacity var(--d-fast) linear;
@@ -129,9 +128,7 @@
   gap: 12px;
   margin: 0 calc(-1 * var(--pad-r)) 0 calc(-1 * var(--pad-l));
   padding: 12px calc(var(--pad-r) + 4px) 7px calc(var(--pad-l) + 4px);
-  background: color-mix(in srgb, var(--bg-grouped) 86%, transparent);
-  -webkit-backdrop-filter: var(--mat-blur);
-  backdrop-filter: var(--mat-blur);
+  background: var(--bg-grouped);   /* solid, no blur: up to 9 at once (1.21 blur budget) */
   font: 600 var(--fs-subhead)/1.25 var(--font);
   letter-spacing: -.016em;
 }

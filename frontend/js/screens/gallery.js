@@ -1,6 +1,7 @@
 // #/_gallery — every component and chart, for visual QA in light and dark. Dev only.
 
-import { html, useState } from '../vendor/preact-htm.js';
+import { html, useState, useEffect } from '../vendor/preact-htm.js';
+import { usePage } from '../hooks.js';
 import { Screen } from '../components/Screen.js';
 import { Section, List, ListRow } from '../components/List.js';
 import { Button, Chip, Segmented, Switch, SearchField } from '../components/Controls.js';
@@ -74,7 +75,9 @@ export function Gallery() {
     else document.documentElement.dataset.theme = t;
   };
 
+  const page = usePage();
   return html`<${Screen} title="Componenten" class="gallery">
+    ${page.query?.vp === '1' && html`<${ViewportProbe} />`}
     <${Segmented} value=${theme} onChange=${applyTheme} label="Weergave"
       options=${[['system', 'Auto'], ['light', 'Licht'], ['dark', 'Donker']]} />
 
@@ -230,4 +233,62 @@ export function Gallery() {
       <${Card} class="g-icons">${iconNames.map((n) => html`<span class="g-icon" title=${n}><${Icon} name=${n} size=${26} /><small>${n}</small></span>`)}</${Card}>
     </${Section}>
   </${Screen}>`;
+}
+
+// #/_gallery?vp=1 — where the bottom of the screen really is (1.21, glass-motion-plan §4.3).
+// A fixed read-out with the numbers that decide the tab bar's place next to Safari's bar, a red
+// line on bottom: 0 and a green one on bottom: env(safe-area-inset-bottom).
+function ViewportProbe() {
+  const [m, setM] = useState({});
+  useEffect(() => {
+    const px = (el) => Math.round(el.getBoundingClientRect().height);
+    const measure = () => {
+      const vv = window.visualViewport;
+      const probe = document.querySelector('.vp-probe');
+      const bar = document.querySelector('.tabbar-inner');
+      const r = bar?.getBoundingClientRect();
+      setM({
+        mode: matchMedia('(display-mode: standalone)').matches ? 'standalone' : 'browser',
+        navStandalone: String(navigator.standalone),
+        ios: document.documentElement.dataset.ios,
+        chromeMin: document.documentElement.classList.contains('is-chrome-min') ? 'ja' : 'nee',
+        innerHeight: window.innerHeight,
+        vvHeight: vv ? Math.round(vv.height) : '–',
+        vvTop: vv ? Math.round(vv.offsetTop) : '–',
+        sab: probe ? parseFloat(getComputedStyle(probe.querySelector('.vp-sab')).paddingBottom) : '–',
+        vh: probe ? px(probe.querySelector('.vp-vh')) : '–',
+        svh: probe ? px(probe.querySelector('.vp-svh')) : '–',
+        dvh: probe ? px(probe.querySelector('.vp-dvh')) : '–',
+        lvh: probe ? px(probe.querySelector('.vp-lvh')) : '–',
+        barGap: r ? Math.round(window.innerHeight - r.bottom) : '–',
+        scrollY: Math.round(window.scrollY),
+      });
+    };
+    measure();
+    const vv = window.visualViewport;
+    const on = () => requestAnimationFrame(measure);
+    window.addEventListener('resize', on);
+    window.addEventListener('scroll', on, { passive: true });
+    vv?.addEventListener('resize', on);
+    vv?.addEventListener('scroll', on);
+    const t = setInterval(measure, 500);
+    return () => {
+      window.removeEventListener('resize', on);
+      window.removeEventListener('scroll', on);
+      vv?.removeEventListener('resize', on);
+      vv?.removeEventListener('scroll', on);
+      clearInterval(t);
+    };
+  }, []);
+  const rows = [
+    ['display-mode', m.mode], ['navigator.standalone', m.navStandalone], ['iPhone', m.ios], ['Safari-balk ingeklapt', m.chromeMin],
+    ['innerHeight', m.innerHeight], ['visualViewport.height', m.vvHeight], ['visualViewport.offsetTop', m.vvTop],
+    ['safe-area-inset-bottom', m.sab], ['100vh', m.vh], ['100svh', m.svh], ['100dvh', m.dvh], ['100lvh', m.lvh],
+    ['tabbalk tot onderkant', m.barGap], ['scrollY', m.scrollY],
+  ];
+  return html`<div class="vp-probe" aria-hidden="true">
+    <div class="vp-sab"></div><div class="vp-vh"></div><div class="vp-svh"></div><div class="vp-dvh"></div><div class="vp-lvh"></div>
+    <div class="vp-line is-zero"></div><div class="vp-line is-safe"></div>
+    <dl class="vp-readout">${rows.map(([k, v]) => html`<dt>${k}</dt><dd class="num">${v ?? '–'}</dd>`)}</dl>
+  </div>`;
 }

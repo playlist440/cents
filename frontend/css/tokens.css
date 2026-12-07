@@ -71,6 +71,19 @@
   --mat-toast: rgba(255, 255, 255, .82);
   --mat-blur: saturate(180%) blur(20px);
   --mat-thick-blur: saturate(180%) blur(30px);
+  /* Liquid glass (1.21, glass.css): only the navigation layer. Tints have floors for legible text
+     (DECISIONS 1.21): .62 under one word or icon, .78 under running text. */
+  --glass-blur: blur(16px) saturate(180%) brightness(1.04);
+  --glass-blur-thick: blur(24px) saturate(190%) brightness(1.06);
+  --glass-tint: rgba(255, 255, 255, .62);
+  --glass-tint-strong: rgba(250, 250, 252, .78);
+  --glass-tint-clear: rgba(255, 255, 255, .22);
+  --glass-fill-active: rgba(0, 0, 0, .06);
+  --glass-rim: inset 0 1px 0 rgba(255, 255, 255, .85), inset 0 -1px 0 rgba(255, 255, 255, .25), inset 0 0 0 .5px rgba(0, 0, 0, .06);
+  --glass-specular: linear-gradient(180deg, rgba(255, 255, 255, .55) 0%, rgba(255, 255, 255, 0) 42%);
+  --glass-shadow: 0 8px 24px rgba(0, 0, 0, .10), 0 1px 3px rgba(0, 0, 0, .06);
+  --glass-shadow-soft: 0 4px 16px rgba(0, 0, 0, .08);
+  --glass-shadow-lift: 0 18px 48px rgba(0, 0, 0, .16), 0 2px 6px rgba(0, 0, 0, .06);
   --scrim: rgba(0, 0, 0, .30);
   --dim: rgba(0, 0, 0, .10);
   --card-shadow: 0 0 0 .5px rgba(0, 0, 0, .03), 0 1px 3px rgba(0, 0, 0, .04);
@@ -118,7 +131,13 @@
   --sal: env(safe-area-inset-left, 0px);
   --sar: env(safe-area-inset-right, 0px);
   --kb: 0px;               /* keyboard height, set from visualViewport */
-  --chrome-bottom: calc(var(--tab-h) + var(--sab));
+  /* Floating tab bar (1.21): a glass capsule. App (home screen): 62 px over the home indicator.
+     Safari tab: 50 px right above Safari's own bar (bottom: 0 already ends above it; no safe area
+     added, or the gap doubles). --browser-gap-fix tunes that gap after measuring (#/_gallery?vp=1). */
+  --tabbar-h: 62px;
+  --tabbar-bottom: max(10px, calc(var(--sab) - 14px));
+  --browser-gap-fix: 0px;
+  --chrome-bottom: calc(var(--tabbar-h) + var(--tabbar-bottom) + 12px);
 
   /* Motion */
   --ease-ios: cubic-bezier(.32, .72, 0, 1);
@@ -162,6 +181,13 @@
     --fill-3: rgba(120, 120, 128, .24); --fill-4: rgba(120, 120, 128, .18);
     --mat-bar: rgba(22, 22, 24, .78); --mat-sidebar: rgba(28, 28, 30, .80);
     --mat-pop: rgba(44, 44, 46, .82); --mat-toast: rgba(44, 44, 46, .86);
+    --glass-tint: rgba(30, 30, 32, .58); --glass-tint-strong: rgba(36, 36, 38, .76);
+    --glass-tint-clear: rgba(255, 255, 255, .08); --glass-fill-active: rgba(255, 255, 255, .12);
+    --glass-rim: inset 0 1px 0 rgba(255, 255, 255, .16), inset 0 -1px 0 rgba(255, 255, 255, .04), inset 0 0 0 .5px rgba(255, 255, 255, .10);
+    --glass-specular: linear-gradient(180deg, rgba(255, 255, 255, .10) 0%, rgba(255, 255, 255, 0) 40%);
+    --glass-shadow: 0 8px 28px rgba(0, 0, 0, .45); --glass-shadow-soft: 0 4px 16px rgba(0, 0, 0, .35);
+    --glass-shadow-lift: 0 18px 56px rgba(0, 0, 0, .6);
+    --glass-blur: blur(16px) saturate(170%) brightness(.92); --glass-blur-thick: blur(24px) saturate(180%) brightness(.88);
     --scrim: rgba(0, 0, 0, .52); --dim: rgba(0, 0, 0, .35);
     --card-shadow: none; --sheet-shadow: 0 -1px 0 rgba(255, 255, 255, .06);
     --pop-shadow: 0 12px 44px rgba(0, 0, 0, .6), 0 0 0 .5px rgba(255, 255, 255, .1);
@@ -192,6 +218,13 @@
   --fill-3: rgba(120, 120, 128, .24); --fill-4: rgba(120, 120, 128, .18);
   --mat-bar: rgba(22, 22, 24, .78); --mat-sidebar: rgba(28, 28, 30, .80);
   --mat-pop: rgba(44, 44, 46, .82); --mat-toast: rgba(44, 44, 46, .86);
+  --glass-tint: rgba(30, 30, 32, .58); --glass-tint-strong: rgba(36, 36, 38, .76);
+  --glass-tint-clear: rgba(255, 255, 255, .08); --glass-fill-active: rgba(255, 255, 255, .12);
+  --glass-rim: inset 0 1px 0 rgba(255, 255, 255, .16), inset 0 -1px 0 rgba(255, 255, 255, .04), inset 0 0 0 .5px rgba(255, 255, 255, .10);
+  --glass-specular: linear-gradient(180deg, rgba(255, 255, 255, .10) 0%, rgba(255, 255, 255, 0) 40%);
+  --glass-shadow: 0 8px 28px rgba(0, 0, 0, .45); --glass-shadow-soft: 0 4px 16px rgba(0, 0, 0, .35);
+  --glass-shadow-lift: 0 18px 56px rgba(0, 0, 0, .6);
+  --glass-blur: blur(16px) saturate(170%) brightness(.92); --glass-blur-thick: blur(24px) saturate(180%) brightness(.88);
   --scrim: rgba(0, 0, 0, .52); --dim: rgba(0, 0, 0, .35);
   --card-shadow: none; --sheet-shadow: 0 -1px 0 rgba(255, 255, 255, .06);
   --pop-shadow: 0 12px 44px rgba(0, 0, 0, .6), 0 0 0 .5px rgba(255, 255, 255, .1);

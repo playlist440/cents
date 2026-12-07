@@ -1,0 +1,190 @@
+/* Liquid glass (1.21). Glass belongs to the navigation layer only: tab bar, nav/tool bar (when
+   content scrolls under it), sheets that float, menus, toasts, floating buttons. Cards, lists and
+   sheet rows stay solid. Rules (DECISIONS 1.21):
+   - at most 3 blur layers on screen: the top bar, the tab bar, one floating thing;
+   - no glass in glass: buttons inside a glass bar get "clear glass" (fill + rim, no blur);
+   - never animate backdrop-filter; tints never below the floors in tokens.css.
+   Linked after components.css and before desktop.css. */
+
+/* ---------- The recipe ---------- */
+.glass, .tabbar-inner, .toast, .menu:not(.is-popover), .navbar .monthswitch, .has-tabbar .tx-bulk,
+.sheet-layer:not(.is-desk) .sheet.is-float, .sheet-layer.is-desk .sheet {
+  background: var(--glass-specular), var(--glass-tint);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-rim), var(--glass-shadow);
+}
+.glass.is-thick, .toast, .menu:not(.is-popover), .sheet-layer:not(.is-desk) .sheet.is-float {
+  background: var(--glass-specular), var(--glass-tint-strong);
+  -webkit-backdrop-filter: var(--glass-blur-thick);
+  backdrop-filter: var(--glass-blur-thick);
+}
+.glass.is-clear {
+  background: var(--glass-tint-clear);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: var(--glass-rim);
+}
+
+/* ---------- Tab bar: a floating capsule ---------- */
+/* App (home screen) keeps the token defaults (62 px over the home indicator). In a Safari tab
+   the bar is lower and sits right above Safari's own glass bar; elsewhere (Android, a narrow
+   desktop window) it floats 10 px over the edge. */
+:root[data-standalone="false"] { --tabbar-h: 50px; --tabbar-bottom: 10px; }
+:root[data-standalone="false"][data-ios="true"] { --tabbar-bottom: var(--browser-gap-fix); }
+
+.tabbar {
+  left: max(16px, var(--sal));
+  right: max(16px, var(--sar));
+  bottom: var(--tabbar-bottom);
+  max-width: 440px;
+  margin: 0 auto;
+  padding: 0;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  pointer-events: none;          /* the container is see-through; only the capsule catches taps */
+  transition: transform 380ms var(--spring-lin), opacity 200ms linear;
+}
+.tabbar-inner {
+  pointer-events: auto;
+  height: var(--tabbar-h);
+  max-width: none;
+  padding: 4px;
+  border-radius: 999px;
+  gap: 0;
+}
+:root[data-standalone="false"] .tabbar-inner { box-shadow: var(--glass-rim), var(--glass-shadow-soft); }
+.tab {
+  justify-content: center;
+  gap: 2px;
+  padding: 0;
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--label) 62%, transparent);   /* no --gray on thin glass (contrast) */
+}
+.tab.is-active { color: var(--tint-text); background: var(--glass-fill-active); }
+.tab-icon { height: 26px; }
+.tab-icon svg { width: 24px; height: 24px; }
+.tab-label { font: 600 .625rem/1.2 var(--font); }
+:root[data-standalone="false"] .tab-icon { height: 23px; }
+:root[data-standalone="false"] .tab-icon svg { width: 22px; height: 22px; }
+.tab-badge { top: -4px; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .tab { color: color-mix(in srgb, var(--label) 70%, transparent); } }
+:root[data-theme="dark"] .tab { color: color-mix(in srgb, var(--label) 70%, transparent); }
+:root .tab.is-active { color: var(--tint-text); }
+
+/* Safari tab on the iPhone: when Safari folds its bar into the small address pill (scrolling
+   down), ours slides away with it and comes back on scrolling up (shell/chrome.js). */
+html.is-chrome-min .tabbar { transform: translateY(calc(100% + 24px + var(--sab))); opacity: 0; }
+html.is-chrome-min .has-tabbar .toast-host { bottom: calc(var(--sab) + 16px); }
+
+/* ---------- Nav bar (iPhone): the scroll-edge effect of iOS 26 ---------- */
+@media (max-width: 999px) {
+  .navbar::before {
+    inset: 0 0 -16px 0;
+    background: linear-gradient(to bottom, var(--glass-tint-strong) 0%, var(--glass-tint) 60%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent);
+    mask-image: linear-gradient(to bottom, #000 60%, transparent);
+    box-shadow: none;
+  }
+  /* icon buttons in the bar: clear glass circles, legible over content (no blur of their own) */
+  .navbar .navbtn:not(.is-text), .navbar .backbtn {
+    background: var(--glass-tint-clear);
+    box-shadow: var(--glass-rim);
+  }
+  .navbar .backbtn { border-radius: 999px; padding-right: 12px; }
+}
+.navbar .monthswitch { background: var(--glass-specular), var(--glass-tint); }
+
+/* ---------- Floating things ---------- */
+/* toasts float 10 px over the capsule (and over the bulk capsule when that shows) */
+.has-tabbar .toast-host { bottom: calc(var(--tabbar-h) + var(--tabbar-bottom) + 10px); }
+.has-tabbar:has(.tx-bulk) .toast-host { bottom: calc(var(--tabbar-h) + var(--tabbar-bottom) + 72px); }
+.has-tabbar:has(.sheet-layer:not(.is-closing)) .toast-host { bottom: calc(var(--sab) + 12px); }
+.toast { border-radius: 999px; box-shadow: var(--glass-rim), var(--glass-shadow-lift); }
+.toast-action { background: color-mix(in srgb, var(--tint) 14%, transparent); }
+.menu:not(.is-popover) { border-radius: 22px; box-shadow: var(--glass-rim), var(--glass-shadow-lift); }
+
+/* Bulk actions in Transacties (iPhone): a capsule floating over the tab bar, not a ruled strip */
+.has-tabbar .tx-bulk {
+  left: max(16px, var(--sal));
+  right: max(16px, var(--sar));
+  bottom: calc(var(--tabbar-h) + var(--tabbar-bottom) + 8px);
+  padding: 8px 8px 8px 18px;
+  border-radius: 999px;
+  box-shadow: var(--glass-rim), var(--glass-shadow-lift);
+}
+
+/* ---------- Sheets ---------- */
+/* iPhone: at 'fit' and 'medium' the sheet floats as glass; at 'large' it runs edge to edge and is
+   solid (forms; iOS makes a full sheet opaque too). Sheet.js sets .is-float. */
+.sheet-layer:not(.is-desk) .sheet.is-float {
+  left: 8px;
+  right: 8px;
+  bottom: calc(8px + var(--kb));
+  max-height: calc(100dvh - var(--sat) - 18px - var(--kb));
+  padding-bottom: max(calc(var(--sab) - 8px), 12px);
+  border-radius: 32px;
+  box-shadow: var(--glass-rim), var(--glass-shadow-lift);
+}
+.sheet-layer:not(.is-desk) .sheet.is-float.has-detents { height: calc(100dvh - var(--sat) - 18px - var(--kb)); }
+.sheet-layer:not(.is-desk) .sheet:not(.is-float) { border-radius: 32px 32px 0 0; }
+.sheet.is-float .sheet-close { background: var(--glass-tint-clear); box-shadow: var(--glass-rim); }
+/* Mac and tablet: a centred glass card; tint at least .84, there are forms on it */
+.sheet-layer.is-desk .sheet {
+  background: var(--glass-specular), color-mix(in srgb, var(--sheet-bg) 86%, transparent);
+  -webkit-backdrop-filter: var(--glass-blur-thick);
+  backdrop-filter: var(--glass-blur-thick);
+  border-radius: 26px;
+  box-shadow: var(--glass-rim), var(--glass-shadow-lift);
+}
+
+/* ---------- Blur budget (max 3 on screen) ---------- */
+/* Under an open sheet the bars lie under the scrim: no blur there, a solid backing instead, so
+   the content under them does not show through crisp. */
+.shell:has(.sheet-layer:not(.is-closing)) .tabbar-inner,
+.shell:has(.sheet-layer:not(.is-closing)) .navbar .monthswitch {
+  background: var(--bg-elevated);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.shell:has(.sheet-layer:not(.is-closing)) .navbar::before {
+  background: var(--bg-grouped);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/* The page leaving in a push/pop is frozen: its bar does not blur. */
+.page.is-frozen .navbar::before, .page.is-frozen .navbar .monthswitch {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* ---------- Fallbacks ---------- */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-tint: var(--bg-elevated); --glass-tint-strong: var(--bg-elevated);
+    --glass-tint-clear: var(--fill-3); --glass-specular: linear-gradient(transparent, transparent);
+  }
+  .glass, .tabbar-inner, .toast, .menu, .navbar::before, .navbar .monthswitch, .tx-bulk, .sheet {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  .navbar::before { background: var(--bg-grouped); -webkit-mask-image: none; mask-image: none; box-shadow: 0 var(--hair) 0 var(--sep); inset: 0; }
+  .sheet-layer.is-desk .sheet { background: var(--sheet-bg); }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --glass-tint: color-mix(in srgb, var(--bg-elevated) 96%, transparent);
+    --glass-tint-strong: var(--bg-elevated);
+  }
+  .navbar::before { background: var(--bg-grouped); -webkit-mask-image: none; mask-image: none; box-shadow: 0 var(--hair) 0 var(--sep); inset: 0; }
+}
+@media (prefers-contrast: more) {
+  :root {
+    --glass-tint: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
+    --glass-tint-strong: color-mix(in srgb, var(--bg-elevated) 94%, transparent);
+    --glass-specular: linear-gradient(transparent, transparent);
+    --glass-rim: inset 0 0 0 1px var(--sep-opaque);
+  }
+}

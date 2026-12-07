@@ -33,12 +33,12 @@ Hash routes (`#/overzicht`, `#/transacties`, `#/potjes`, `#/vermogen`, `#/meer`,
 screens and sheets add a history entry so the back gesture/button closes them. The document
 scrolls (not an inner div); only sheets scroll internally.
 
-- **iPhone (< 700 px):** translucent bottom tab bar with five tabs: **Overzicht · Transacties ·
+- **iPhone (< 700 px):** floating glass tab bar (a capsule, 1.21; in a Safari tab right above Safari's own bar, see DECISIONS 1.21) with five tabs: **Overzicht · Transacties ·
   Potjes · Vermogen · Meer**. Large title that collapses into a translucent nav bar on scroll.
   Detail screens push in from the right with a back chevron and an edge-swipe back gesture.
   Sheets rise from the bottom with a grabber, medium and large detents, drag to dismiss.
 - **700–999 px:** same tab bar, content in a centred column (max 720 px).
-- **≥ 1000 px (iPad landscape, Mac):** translucent sidebar (260 px): Overzicht, Transacties,
+- **≥ 1000 px (iPad landscape, Mac):** sidebar as a floating panel (240 px, 1.21): Overzicht, Transacties,
   Potjes, Vermogen, Vaste lasten, Jaaroverzicht, Tags, then at the bottom Importeren (button)
   and Instellingen. Sheets become centred cards (max 560 px). Transacties is a split view
   (list + detail). Dropping a file anywhere on the window starts an import.

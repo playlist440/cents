@@ -46,11 +46,20 @@
   /* ======================================================================================
      2. Sidebar (240 px, translucent)
      ====================================================================================== */
+  /* A floating panel as in macOS 26 (1.21). Nothing scrolls under it, so it has the glass tint,
+     rim and shadow but no blur: that would cost a layer and show nothing. */
   .sidebar {
-    width: var(--sidebar-w);
-    padding: calc(var(--sat) + 14px) 10px calc(var(--sab) + 12px) max(10px, var(--sal));
+    top: 8px; bottom: 8px; left: 8px;
+    width: calc(var(--sidebar-w) - 8px);
+    padding: calc(var(--sat) + 12px) 10px calc(var(--sab) + 10px) max(10px, var(--sal));
     gap: 0;
+    border-radius: 18px;
+    background: var(--glass-specular), var(--glass-tint-strong);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: var(--glass-rim), var(--glass-shadow);
   }
+  @media (prefers-reduced-transparency: reduce) { .sidebar { background: var(--bg-elevated); } }
   .side-head { gap: 9px; padding: 2px 8px 18px; }
   .side-logo { width: 26px; height: 26px; border-radius: 6px; }
   .side-title { font: 700 .9375rem/1.15 var(--font); letter-spacing: -.01em; }
@@ -80,8 +89,20 @@
     height: calc(var(--nav-h) + var(--sat));
     padding: var(--sat) 0 0;
   }
-  .navbar.toolbar::before { opacity: 1; background: color-mix(in srgb, var(--bg-grouped) 80%, transparent); box-shadow: none; }
-  .navbar.toolbar[data-collapsed]::before { background: var(--mat-bar); box-shadow: 0 var(--hair) 0 var(--sep); }
+  /* at rest see-through; once content runs under it, the scroll-edge glass of macOS 26 (1.21) */
+  .navbar.toolbar::before { opacity: 0; background: transparent; box-shadow: none; }
+  .navbar.toolbar[data-collapsed]::before {
+    opacity: 1;
+    inset: 0 0 -10px 0;
+    background: linear-gradient(to bottom, var(--glass-tint-strong) 0%, var(--glass-tint) 70%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent);
+    mask-image: linear-gradient(to bottom, #000 70%, transparent);
+    box-shadow: none;
+  }
+  .menu:not(.is-popover) { border-radius: 12px; }
+  @media (prefers-reduced-transparency: reduce) {
+    .navbar.toolbar[data-collapsed]::before { background: var(--bg-grouped); -webkit-mask-image: none; mask-image: none; box-shadow: 0 var(--hair) 0 var(--sep); inset: 0; }
+  }
   .toolbar-inner {
     position: relative;
     display: flex;
