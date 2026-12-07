@@ -21,7 +21,9 @@ HISTORY = 6
 
 
 def _period_json(lg: Ledger, p: Period) -> dict:
-    return period_json(p, lg.start_day, now=lg.today, first=lg.first, last=lg.last)
+    # `data_until`: "t/m" in the running month is the newest imported day, not today (L8, 1.29)
+    return {**period_json(p, lg.start_day, now=lg.today, first=lg.first, last=lg.last),
+            "data_until": min(p.last, lg.data_today).isoformat()}
 
 
 def _mean(values: list[int]) -> int:

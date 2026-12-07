@@ -28,6 +28,8 @@ const WORDS = [
   ['Vaste lasten', 'Wat elke maand of elk jaar terugkomt en lastig te schrappen is: wonen, energie, verzekeringen, abonnementen. De hele hypotheekbetaling hoort erbij, ook de aflossing: dat geld gaat echt van je rekening af.'],
   ['Dagelijks', 'Uitgaven die je zelf kiest en die wisselen: boodschappen, uit eten, kleding. Het onregelmatige deel (vakantie, kleding, cadeaus, huis & tuin) komt een paar keer per jaar.'],
   ['Normaal', 'Wat een bakje in een gewone maand kost: het middelste bedrag van de afgelopen zes volle maanden.'],
+  ['Meer dan normaal', 'Minstens € 25 en 20% boven normaal. Kleinere verschillen noemt Cents niet.'],
+  ['Recent', 'Een prijswijziging of nieuwe vaste last is recent als hij in de laatste drie volle maanden of in deze maand viel.'],
   ['Normaal tot nu toe', 'Halverwege de maand: het middelste bedrag van die zes maanden tot dezelfde dag. Meer of minder dan normaal en het streepje bij Dagelijks rekenen hiermee.'],
   ['Over of tekort', 'Inkomen min vaste lasten en dagelijkse uitgaven: het geld dat echt overblijft. Wat je spaart is geen uitgave: dat zit in wat er over is.'],
   ['Nog te besteden', 'Wat er op de betaalrekening overblijft tot je salaris, als je in je normale tempo uitgeeft. Is het negatief, dan heet het Tekort. Het is een bestedingsbudget: creditcardaankopen tellen al mee, ook als ze pas na je salaris worden afgeschreven.'],

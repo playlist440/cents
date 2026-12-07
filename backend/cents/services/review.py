@@ -34,13 +34,12 @@ import sqlite3
 from datetime import timedelta
 
 from .. import db
-from . import goals, ledger as ledger_mod, recurring
+from . import goals, ledger as ledger_mod, periods, recurring
 from .imports import unsorted_merchant_count
 from .txquery import UNLINKED_WHERE
 
 BASELINE = "_review_baseline"
 OWN_DAYS = 365
-PRICE_DAYS = 92             # a price rise older than about three months is not asked
 KINDS = ("own", "pots", "card", "unlinked", "recurring", "once", "price")
 ONCE_MIN = 100000           # € 1.000
 ONCE_TIMES = 3              # more than 3× the normal month
@@ -200,7 +199,7 @@ def once_candidates(lg: ledger_mod.Ledger) -> list[dict]:
 
 
 def _prices(lg: ledger_mod.Ledger, full: list[dict], done: set[str]) -> list[dict]:
-    recent = (lg.today - timedelta(days=PRICE_DAYS)).isoformat()
+    recent = periods.recent_since(lg.start_day, lg.today).isoformat()   # older is no news
     out = []
     for i in full:
         if i["direction"] != "out" or i["status"] == "ended":

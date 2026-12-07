@@ -64,7 +64,7 @@ def test_frequencies_and_yearly_pair():
     items = {i["merchant_key"]: i for i in recurring.detect(weekly + quarterly + yearly, date(2026, 4, 20))}
     assert items["oppas"]["frequency"] == "weekly"
     assert items["oppas"]["per_month_cents"] == round(-3000 * 52 / 12)
-    assert items["mrb"]["frequency"] == "quarterly" and items["mrb"]["next_date"] == "2026-04-17"
+    assert items["mrb"]["frequency"] == "quarterly" and items["mrb"]["next_date"] == "2026-04-15"
     assert items["anwb"]["frequency"] == "yearly" and items["anwb"]["per_month_cents"] == round(-9450 / 12)
 
 

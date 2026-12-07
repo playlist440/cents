@@ -172,7 +172,7 @@ def test_demo_household_as_of_june(tmp_path, real_library, frozen):
         p = lg.current()
         found = {i["kind"]: i for i in insights.candidates(conn, lg, p, summary.build_overview(conn, lg, p))}
         conn.close()
-        assert found["ended_recurring"]["title"] == "Spotify is sinds april niet meer betaald"
+        assert found["ended_recurring"]["title"] == "Spotify: laatst betaald op 14 april"
         assert found["price_change"]["title"] == "Netflix is € 2 duurder geworden"
     finally:
         client.__exit__(None, None, None)

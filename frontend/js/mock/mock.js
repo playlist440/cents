@@ -10,7 +10,7 @@ import { generate } from './data.js';
 import { mortgagePlan, annuity, isDeductible } from './mortgage-plan.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.28.0-mock';
+const VERSION = '1.29.0-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -245,6 +245,8 @@ function periodOf(date) {
   const startMonth = day >= sd ? date.slice(0, 7) : shiftPeriod(date.slice(0, 7), -1);
   return sd <= 15 ? startMonth : shiftPeriod(startMonth, 1);
 }
+/** periods.recent_since (1.29): the running month and the 3 full months before it. */
+function recentSince() { return periodStart(shiftPeriod(currentPeriod(), -3)); }
 function periodBounds(id) {
   const from = periodStart(id);
   const to = addDays(periodStart(shiftPeriod(id, 1)), -1);
@@ -285,6 +287,7 @@ function periodObj(id) {
   const first = firstPeriod();
   return {
     id, label: monthLabel(id), label_dates: labelWithDates(id), from, to, is_current, day_index, days_total,
+    data_until: dataToday() < to ? dataToday() : to,      // summary._period_json (L8, 1.29)
     prev: id > first ? shiftPeriod(id, -1) : null,
     next: id < cur ? shiftPeriod(id, 1) : null,
   };
@@ -889,6 +892,7 @@ function recurringItems() {
         if (status === 'ended' && sinceLast > mg * 1.6 + 92) continue;
         let next = addDays(last.date, Math.round(mg));
         if (win[0] === 'monthly') next = nextMonthly(txs.map((t) => t.date));
+        else if (OCC_STEP_MONTHS[win[0]]) next = addMonthsKeep(last.date, OCC_STEP_MONTHS[win[0]]);   // recurring.add_months (L11)
         // services/recurring.py _change: the run at the latest price against the three before it
         let change = null;
         if (!variable && chain.length > 1) {
@@ -1267,7 +1271,14 @@ function yearOverview(year) {
 
 /* ---------- Nog te besteden, tempo, buffer, betaalrekening (SPEC §9, services/outlook.py) ---------- */
 
-const OCC_STEP_DAYS = { weekly: 7, '2-weekly': 14, '4-weekly': 28, quarterly: 91, 'half-year': 182, yearly: 365 };
+const OCC_STEP_DAYS = { weekly: 7, '2-weekly': 14, '4-weekly': 28 };
+const OCC_STEP_MONTHS = { monthly: 1, quarterly: 3, 'half-year': 6, yearly: 12 };   // recurring.STEP_MONTHS = calendar (L11, 1.29)
+
+/** `d` n calendar months on, same day of the month (the 31st becomes the last day). */
+function addMonthsKeep(d, n, usual) {
+  const k = +d.slice(0, 4) * 12 + (+d.slice(5, 7) - 1) + n;
+  return dayInMonth(`${Math.floor(k / 12)}-${String((k % 12) + 1).padStart(2, '0')}`, usual || Number(d.slice(8)));
+}
 
 /** Expected dates of a live recurring item in [from, to) (ISO strings). */
 function occurrences(it, from, to) {
@@ -1276,11 +1287,8 @@ function occurrences(it, from, to) {
   let d = it.next_date;
   while (d < to && out.length < 10) {
     if (d >= from) out.push(d);
-    if (it.frequency === 'monthly') {
-      const np = shiftPeriod(d.slice(0, 7), 1);
-      const dim = new Date(Date.UTC(+np.slice(0, 4), +np.slice(5), 0)).getUTCDate();
-      d = `${np}-${String(Math.min(Number(it.next_date.slice(8)), dim)).padStart(2, '0')}`;
-    } else d = addDays(d, OCC_STEP_DAYS[it.frequency] || 30);
+    if (OCC_STEP_MONTHS[it.frequency]) d = addMonthsKeep(d, OCC_STEP_MONTHS[it.frequency], it.day_of_month || Number(it.next_date.slice(8)));
+    else d = addDays(d, OCC_STEP_DAYS[it.frequency] || 30);
   }
   return out;
 }
@@ -1804,14 +1812,14 @@ function insights(o, prev) {
     const normal = p.is_current ? c.normal_so_far_cents || 0 : c.avg_cents;
     const diff = (typ(p.id).cats.get(c.category_id)?.cents || 0) - normal;     // a one-off is no spike (1.27)
     if (cat(c.category_id).key === 'unsorted') continue;
-    if (normal > 0 && diff > 5000 && diff > normal * 0.2 && prev.length >= 3) {
+    if (normal > 0 && diff >= 2500 && diff > normal * 0.2 && prev.length >= 3) {   // insights.more_than_normal
       spikes++;
       out.push({ id: 'spike-' + c.category_id, kind: 'category_spike', tone: 'info', emoji: cat(c.category_id).emoji, title: `${cat(c.category_id).name}: ${euros(diff)} meer dan normaal ${p.is_current ? 'tot nu toe deze maand' : 'in ' + MONTHS[Number(p.id.slice(5)) - 1]}`, value_cents: Math.round(diff), link: `/overzicht/bakje/${c.category_id}?period=${p.id}`, rank: diff / 100 });
     }
   }
   const rec = recurringItems();
   for (const it of rec) {
-    if (it.change && it.direction === 'out' && daysBetween(it.change.date, db.today) < 100 && it.status !== 'ended') {
+    if (it.change && it.direction === 'out' && it.change.date >= recentSince() && it.status !== 'ended') {
       const d = Math.abs(it.change.to_cents) - Math.abs(it.change.from_cents);
       out.push({ id: 'price-' + it.key, kind: 'price_change', tone: 'info', emoji: '🏷️', title: d > 0 ? `${it.name} is ${euros(d)} duurder geworden` : `${it.name} is ${euros(-d)} goedkoper geworden`, value_cents: d, link: '/transacties/vaste-lasten', rank: 60 + Math.abs(d) / 100 });
     }
@@ -1819,7 +1827,7 @@ function insights(o, prev) {
       out.push({ id: 'new-' + it.key, kind: 'new_recurring', tone: 'info', emoji: '✨', title: `Nieuw: ${it.name}, ${euros(-it.per_month_cents)} per maand`, value_cents: -it.per_month_cents, link: '/transacties/vaste-lasten', rank: 55 });
     }
     if (it.status === 'ended' && it.direction === 'out') {
-      out.push({ id: 'ended-' + it.key, kind: 'ended_recurring', tone: 'info', emoji: '⏸️', title: `${it.name} is gestopt`, link: '/transacties/vaste-lasten', rank: 30 });
+      out.push({ id: 'ended-' + it.key, kind: 'ended_recurring', tone: 'info', emoji: '⏸️', title: `${it.name}: laatst betaald op ${Number(it.last_date.slice(8))} ${MONTHS[Number(it.last_date.slice(5, 7)) - 1]}`, link: '/transacties/vaste-lasten', rank: 30 });
     }
     if (it.frequency === 'yearly' && it.direction === 'out' && p.is_current) {
       const d = daysBetween(db.today, it.next_date);
@@ -1856,10 +1864,16 @@ function insights(o, prev) {
     if (when && income > 0 && built > 0 && built / income >= 0.02) out.push({ id: 'rate-' + rid, kind: 'savings_rate', tone: 'good', emoji: '🏗️', title: `${when} ${Math.round((built / income) * 100)}% van je inkomen naar vermogensopbouw`, value_cents: built, link: '/transacties/inzichten', rank: 35 });
   }
   const g = goalsData();
-  for (const goal of g.goals) {
-    if (goal.status === 'behind') out.push({ id: 'goal-' + goal.id, kind: 'goal_behind', tone: 'warn', emoji: goal.emoji, title: `${goal.name} loopt achter`, link: `/potjes/${goal.id}`, rank: 45 });
-    if (goal.status === 'reached') out.push({ id: 'goal-' + goal.id, kind: 'goal_reached', tone: 'good', emoji: goal.emoji, title: `${goal.name} is gehaald`, link: `/potjes/${goal.id}`, rank: 42 });
+  // insights.goal_news (L13, 1.29): only on the running month, at most two
+  const goalOut = [];
+  const recentGoal = addDays(db.today, -60);
+  for (const goal of p.is_current ? g.goals : []) {
+    const emoji = goal.emoji || '🎯', bal = goal.balance_cents ?? goal.saldo_cents;
+    if (goal.status === 'overdue') { const rest = Math.max(0, (goal.target_cents || 0) - bal); goalOut.push({ id: `goal-${goal.id}-${goal.target_date}`, kind: 'goal_behind', tone: 'info', emoji, title: `${goal.name}: datum voorbij, nog ${euros(rest)}`, value_cents: rest, link: `/potjes/${goal.id}`, rank: 58 }); }
+    else if (goal.status === 'behind') goalOut.push({ id: 'goal-' + goal.id, kind: 'goal_behind', tone: 'warn', emoji, title: `${goal.name} loopt achter: ${euros(goal.catch_up_cents || 0)} per maand nodig`, value_cents: goal.catch_up_cents, link: `/potjes/${goal.id}`, rank: 58 });
+    else if (goal.status === 'reached' && goal.entries?.[0]?.date >= recentGoal) goalOut.push({ id: 'goal-' + goal.id, kind: 'goal_reached', tone: 'good', emoji, title: `${goal.name} is gehaald`, value_cents: bal, link: `/potjes/${goal.id}`, rank: 56 });
   }
+  out.push(...goalOut.slice(0, 2));
   // achteraf betalen, a debt (services/insights.py later, 1.16)
   const later = p.is_current ? laterPayments() : [];
   if (later.length) {
@@ -1880,7 +1894,10 @@ function insights(o, prev) {
   if (p.is_current && Number(db.today.slice(5, 7)) === 4 && pensionStale()) {
     out.push({ id: `pension:${db.today.slice(0, 4)}`, kind: 'pension', tone: 'info', emoji: '🧓', title: 'Pensioenoverzicht bijwerken?', link: '/vermogen', rank: 29 });
   }
-  const stale = daysBetween(db.transactions.reduce((m, t) => (t.date > m ? t.date : m), db.today), db.today);
+  // insights.stale (L2, 1.29): days since the import itself; without one, the newest payment
+  const lastImportAt = db.imports.reduce((m, i) => (i.imported_at && i.imported_at.slice(0, 10) > m ? i.imported_at.slice(0, 10) : m), '');
+  const staleDays = lastImportAt ? daysBetween(lastImportAt, db.today) : daysBetween(dataToday(), db.today);
+  const stale = daysBetween(dataToday(), db.today) > 10 ? staleDays : 0;
   // a checking account below zero, said plainly (services/insights.py overdrawn)
   if (p.is_current) {
     for (const a of db.accounts.filter((x) => x.type === 'checking' && !x.hidden)) {
@@ -1888,7 +1905,7 @@ function insights(o, prev) {
       if (b.balance_cents != null && b.balance_cents < 0) out.push({ id: `overdrawn:${a.id}:${b.as_of}`, kind: 'overdrawn', tone: 'warn', emoji: '🔻', title: `${a.name} staat ${euros(-b.balance_cents)} rood${b.as_of ? ` (saldo ${Number(b.as_of.slice(8))} ${MONTHS_SHORT_NL[Number(b.as_of.slice(5, 7)) - 1]})` : ''}`, value_cents: -b.balance_cents, link: '/vermogen', rank: 95 });
     }
   }
-  if (stale > 10) out.push({ id: 'stale', kind: 'stale', tone: 'warn', emoji: '⏳', title: `Laatste import ${stale} dagen geleden`, link: '/import', rank: 90 });
+  if (stale > 10) out.push({ id: 'stale', kind: 'stale', tone: 'warn', emoji: '⏳', title: lastImportAt ? `Laatste import ${stale} dagen geleden` : `Nieuwste betaling is ${stale} dagen oud`, link: '/import', rank: 90 });
   // Dismissed ids and muted kinds are left out before ranking (DECISIONS, Insight preferences).
   const dismissed = new Set(db.settings._dismissed_insights || []);
   const muted = new Set(db.settings.muted_insight_kinds || []);
@@ -1908,12 +1925,13 @@ function linkObject(href) {
 
 function trends(n) {
   const cur = currentPeriod();
+  const completeSet = new Set(previousComplete(cur, 10000));   // summary.trends: partial = not complete (L13, 1.29)
   const periods = [];
   for (let i = n - 1; i >= 0; i--) {
     const pid = shiftPeriod(cur, -i);
     if (pid < firstPeriod()) continue;
     const f = flows(pid);
-    periods.push({ period: pid, label: monthLabel(pid), income_cents: f.income, fixed_cents: f.fixed, daily_cents: f.daily, saved_cents: f.saved, invested_cents: f.invested, repaid_cents: f.repaid, built_cents: builtOf(f), net_cents: netOf(f), result_cents: f.income - f.fixed - f.daily, partial: pid === cur || pid === firstPeriod(), once_cents: f.once, once_built_cents: f.onceBuilt });
+    periods.push({ period: pid, label: monthLabel(pid), income_cents: f.income, fixed_cents: f.fixed, daily_cents: f.daily, saved_cents: f.saved, invested_cents: f.invested, repaid_cents: f.repaid, built_cents: builtOf(f), net_cents: netOf(f), result_cents: f.income - f.fixed - f.daily, partial: !completeSet.has(pid), once_cents: f.once, once_built_cents: f.onceBuilt });
   }
   // like services/summary.py trends: Creditcard (the unexplained part) and Nog te sorteren count too
   const catIds = db.categories.filter((c) => ['fixed', 'daily'].includes(c.grp) || ['creditcard', 'unsorted'].includes(c.key)).map((c) => c.id);
@@ -2015,7 +2033,7 @@ function reviewQueue() {
       continue;
     }
     const ch = i.change;
-    if (ch && Math.abs(ch.to_cents) > Math.abs(ch.from_cents) && ch.date >= addDays(db.today, -92)) {   // older is no news (review.PRICE_DAYS)
+    if (ch && Math.abs(ch.to_cents) > Math.abs(ch.from_cents) && ch.date >= recentSince()) {   // older is no news (periods.recent_since)
       const key = `price:${i.key}|${ch.to_cents}`;
       if (!done[key]) price.push({ ...base, key, pin_id: null, from_cents: Math.abs(ch.from_cents), to_cents: Math.abs(ch.to_cents), to_amount_cents: ch.to_cents,
         since: ch.date, extra_per_year_cents: (Math.abs(ch.to_cents) - Math.abs(ch.from_cents)) * per });
@@ -3425,7 +3443,7 @@ const ROUTES = [
       accounts: db.accounts.map((a) => ({ ...a })),
       categories: db.categories.map((c) => ({ ...c })),
       tags: db.tags.map((t) => ({ ...t })),
-      periods: { first: has ? firstPeriod() : cur, last: cur, current: cur },
+      periods: { first: has ? firstPeriod() : cur, last: cur, current: cur, recent_since: recentSince() },
       has_data: has,
       unsorted_merchants: sortQueue().length,
       review_count: has ? reviewQueue().total : 0,

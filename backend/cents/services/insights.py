@@ -22,7 +22,7 @@ from datetime import date, timedelta
 
 from .. import db
 from . import goals as goals_mod
-from . import recurring
+from . import periods, recurring
 from .ledger import DAILY, FIXED, SAVING, Ledger
 from .periods import Period
 from .text import day_month, euro, month_name, one_decimal, percent, period_month
@@ -117,6 +117,14 @@ def overdrawn(conn: sqlite3.Connection, lg: Ledger, p: Period, ov: dict) -> list
     return out
 
 
+MORE_MIN, MORE_SHARE = 2500, 0.2     # "meer dan normaal": at least € 25 and 20 % (one rule, 1.29)
+
+
+def more_than_normal(spent: int, normal: int) -> bool:
+    diff = spent - normal
+    return diff >= MORE_MIN and diff > MORE_SHARE * normal
+
+
 def category_spike(lg: Ledger, p: Period, ov: dict, by_tx: dict[int, dict]) -> list[dict]:
     history = lg.complete_before(p, 6)
     if len(history) < 3:
@@ -136,7 +144,7 @@ def category_spike(lg: Ledger, p: Period, ov: dict, by_tx: dict[int, dict]) -> l
             continue
         normal = normals.get(cid, 0)
         diff = spent - normal
-        if diff > 5000 and diff > 0.2 * normal:
+        if more_than_normal(spent, normal):
             found.append((diff, cid, cat))
     found.sort(key=lambda x: -x[0])
     # "normaal" here is a normal month up to the same day, so say so for the running month
@@ -153,7 +161,7 @@ def recurring_news(lg: Ledger, p: Period, ov: dict, items: list[dict]) -> list[d
     if not ov["period"]["is_current"]:
         return []
     out = []
-    recent = lg.shift(p, -3).start.isoformat()
+    recent = periods.recent_since(lg.start_day, lg.today).isoformat()
     for item in items:
         group = _group(lg, item)
         if item["direction"] != "out" or group in (SAVING, "internal"):
@@ -175,7 +183,7 @@ def recurring_news(lg: Ledger, p: Period, ov: dict, items: list[dict]) -> list[d
         if group == FIXED and item["status"] == "ended":
             out.append(make("ended_recurring", f"ended_recurring:{item['key']}:{item['last_date']}",
                             "info", "⏸️",
-                            f"{item['name']} is sinds {month_name(item['last_date'])} niet meer betaald",
+                            f"{item['name']}: laatst betaald op {day_month(item['last_date'])}",
                             "recurring", params, abs(item["amount_cents"]),
                             detail="Opgezegd, of nog niet afgeschreven?"))
         if item["frequency"] == "yearly" and item["status"] != "ended":
@@ -217,6 +225,9 @@ def duplicates(lg: Ledger, p: Period, ov: dict) -> list[dict]:
     if not groups:
         return []
     groups.sort(key=lambda g: (-(len(g) - 1) * -g[0]["amount_cents"], g[0]["date"]))
+    def inside(g: list[dict]) -> bool:     # the running month looks back 45 days: past the period start
+        return p.start.isoformat() <= g[0]["date"] and g[-1]["date"] <= p.last.isoformat()
+
     out = []
     shown = groups[:1] if len(groups) > 2 else groups
     for g in shown:
@@ -226,13 +237,16 @@ def duplicates(lg: Ledger, p: Period, ov: dict) -> list[dict]:
         times = COUNT_WORDS.get(len(g), str(len(g)))
         out.append(make("duplicate", f"duplicate:{first['merchant_key']}:{first['date']}", "warn", "👀",
                         f"{times} keer {euro(-first['amount_cents'])} bij {first['merchant_name']} {when}",
-                        "transactions", {"merchant_key": first["merchant_key"], "period": p.id},
+                        "transactions", {"merchant_key": first["merchant_key"],
+                                         **({"period": p.id} if inside(g) else {})},
                         -first["amount_cents"] * (len(g) - 1), detail="Klopt dat?"))
     if len(groups) > 2:
         rest = groups[1:]
         out.append(make("duplicate", f"duplicate:rest:{rest[0][0]['merchant_key']}:{rest[0][0]['date']}",
                         "warn", "👀", f"{len(rest)} andere betalingen staan er dubbel in",
-                        "transactions", {"period": p.id},
+                        "transactions", {"period": periods.period_for(
+                            date.fromisoformat(rest[-1][-1]["date"]), lg.start_day).id}
+                        if not all(inside(g) for g in rest) else {"period": p.id},
                         sum(-g[0]["amount_cents"] * (len(g) - 1) for g in rest), bonus=-1))
     return out
 
@@ -390,10 +404,14 @@ def stale(lg: Ledger, p: Period, ov: dict) -> list[dict]:
     days = (lg.today - lg.last_imported).days
     if days <= 10:
         return []
-    if lg.last_import_at is not None and (lg.today - lg.last_import_at).days <= 10:
-        return []
-    return [make("stale", f"stale:{lg.last_imported.isoformat()}", "warn", "⏳",
-                 f"Laatste import {days} dagen geleden", "import", {})]
+    if lg.last_import_at is not None:
+        since_import = (lg.today - lg.last_import_at).days
+        if since_import <= 10:
+            return []
+        title = f"Laatste import {since_import} dagen geleden"     # the import itself (L2, 1.29)
+    else:
+        title = f"Nieuwste betaling is {days} dagen oud"
+    return [make("stale", f"stale:{lg.last_imported.isoformat()}", "warn", "⏳", title, "import", {})]
 
 
 def fixed_share(lg: Ledger, p: Period, ov: dict) -> list[dict]:
@@ -488,8 +506,10 @@ def fx_cost(r: dict) -> int:
 
 
 def _this_year(lg: Ledger) -> tuple[str, str, str]:
-    year = str(lg.today.year)
-    return year, f"{year}-01-01", lg.today.isoformat()
+    """"Dit jaar" (1.29, one meaning): the months of this year by "Maand begint op", the same as
+    Dit jaar gespaard and the Terugblik: from the start of month 01 up to today."""
+    year = lg.current().id[:4]
+    return year, lg.period(f"{year}-01").start.isoformat(), lg.today.isoformat()
 
 
 def bank_fees(lg: Ledger, p: Period, ov: dict) -> list[dict]:

@@ -737,12 +737,16 @@ Overzicht shows only actionable kinds: `fixed_share`, `last_year`, `savings_rate
 `buffer`, `goal_reached`, `bank_fees`, `fx_costs` are left out there (`OVERZICHT_HIDDEN`).
 1. `pace` — daily spending at this point vs typical ("Dagelijkse uitgaven € 85 boven normaal
    tot nu toe" / "op koers").
-2. `category_spike` — a bakje > 20 % and > €50 above normal (median of the previous six
+2. `category_spike` — a bakje ≥ € 25 and > 20 % above normal (`insights.more_than_normal`, also
+   Jaaroverzicht, 1.29) (median of the previous six
    periods); at most two per period. The word in the UI is "normaal", never "gemiddelde".
-3. `price_change` — a recurring item changed price ("Netflix is € 2 duurder geworden").
+3. `price_change` — a recurring item changed price ("Netflix is € 2 duurder geworden"), on or after
+   `periods.recent_since` (the last 3 full periods and the running one; also Beoordelen, the
+   Vaste lasten badge and the mock, 1.29).
 4. `new_recurring` — a new subscription appeared.
-5. `ended_recurring` — a fixed payment stopped (possible missed payment or cancelled).
-6. `duplicate` — same merchant and amount twice within three days (debit or card).
+5. `ended_recurring` — a fixed payment stopped ("Spotify: laatst betaald op 14 november").
+6. `duplicate` — same merchant and amount twice within three days (debit or card). The running
+   period looks back 45 days; a group that starts before the period links without `period`.
 7. `large` — an unusually large single expense (> 3× the merchant's or bakje's typical amount
    and > €150).
 8. `savings_rate` — the Vermogensopbouw as a share of income, a finished period or this year's
@@ -755,8 +759,8 @@ Overzicht shows only actionable kinds: `fixed_share`, `last_year`, `savings_rate
 12. `yearly_bill` — a yearly payment is due within 60 days ("Wegenbelasting € 412 komt eraan
     in maart").
 13. `goal_behind` / `goal_reached`.
-14. `stale` — the latest transaction is more than 10 days old ("Laatste import 12 dagen
-    geleden"), links to import.
+14. `stale` — the last import is more than 10 days ago ("Laatste import 12 dagen geleden");
+    without import records the newest payment ("Nieuwste betaling is 12 dagen oud"). Links to import.
 15. `fixed_share` — fixed costs as a share of income; info below 50 %, warn above 60 %.
 16. `last_year` — this period's daily spending vs the same period last year ("… meer aan
     dagelijkse uitgaven dan …"; needs 13 periods).

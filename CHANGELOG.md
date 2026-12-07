@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.29.0 — 2026-12-07
+
+Eén betekenis per woord (audit, de kleine punten)
+- Recent is overal de laatste drie volle maanden plus deze maand: prijswijzigingen in Inzichten, Beoordelen, het label bij Vaste lasten en de testmodus.
+- Dit jaar is overal de twaalf maanden met dat jaartal.
+- Meer dan normaal is overal minstens € 25 en 20% erboven, ook in het Jaaroverzicht.
+- Waar het heen ging t/m … loopt tot je laatste import, niet tot vandaag.
+- Een gestopte vaste last: "Spotify: laatst betaald op 14 november".
+- Laatste import N dagen geleden telt echt vanaf je laatste import.
+- Het tempo noemt de maanden ("sep–nov") in plaats van een aantal.
+- Jaaroverzicht: de kolom heet Uitgegeven. Prijsgeschiedenis: "sinds eerste" en "Eerste in Cents".
+- Dubbele afschrijving: de link toont de dubbele betalingen, ook als ze vóór deze maand vielen.
+- Kwartaal-, halfjaar- en jaarbetalingen schuiven per kalendermaand, net als in de kalender (15 jan → 15 apr, niet 16 apr).
+- Controle: Geen betalingen in … telt in jouw maanden (Maand begint op), niet in kalendermaanden.
+
+Testmodus
+- Inzichten (trends, potjes die achterlopen) rekenen zoals de backend. tools/mock_parity.py: 0 verschillen.
+
 ## 1.28.0 — 2026-12-07
 
 Checklist

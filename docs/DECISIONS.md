@@ -1122,3 +1122,13 @@ Audit "getallen, tijdvensters en woorden", de M-punten, volgens de woordenlijst 
 - 2026-12-07 · **mock_parity (1.28).** The loader imports the mock's `manual_subs` (and their
   prices) before transactions, so card purchases for a subscription find their row; the snippet
   starts the mock when the page has not; the checklist is compared (status, count, sum per post).
+- 2026-12-07 · **Audit L-punten (1.29).** `periods.RECENT_MONTHS = 3` and `recent_since()` (start
+  of the period 3 before the running one) is the one "recent" window: review/insights price
+  changes, the Vaste lasten badge (via bootstrap `periods.recent_since`) and the mock. "Dit jaar"
+  = the 12 periods with the id-year. `insights.more_than_normal` (≥ € 25 and > 20 %) for spikes
+  and the Jaaroverzicht. `summary._period_json` adds `data_until` (min(last day, data_today)).
+  Quarterly/half-year/yearly items step in calendar months (`recurring.STEP_MONTHS`,
+  `add_months`), the same as `calendar.STEP_MONTHS`; next_date too. `checks` missing months are
+  period ids. Duplicate links drop `period` when the group starts before it (no from/to filter in
+  the UI; the merchant alone finds the pair). Mock: trends `partial` = not a complete period,
+  goal_news mirrors the backend (overdue, catch-up amount, ranks, max two).

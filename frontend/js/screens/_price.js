@@ -7,15 +7,22 @@
 import { html } from '../vendor/preact-htm.js';
 import { money, euros, shortDate, monthLabel, todayISO, addDays } from '../format.js';
 import { List, ListRow } from '../components/List.js';
+import { getState } from '../store.js';
 
 const pct = (p) => `${p > 0 ? '+' : p < 0 ? '−' : ''}${Math.abs(p).toLocaleString('nl-NL', { maximumFractionDigits: 1 })}%`;
 
-/** The last price change when it was within the last 92 days (the list shows "↑ +x%"). */
+/** Start of "recent" (bootstrap periods.recent_since, 1.29): the running month and the 3 full
+ *  months before it, one window for every price change (Beoordelen, meldingen, the badges). */
+export function recentSince() {
+  return getState().boot?.periods?.recent_since || addDays(todayISO(), -92);
+}
+
+/** The last price change when it was recent (the list shows "↑ +x%"). */
 export function recentChange(ph) {
   const s = ph?.steps;
   if (!s || s.length < 2) return null;
   const last = s[s.length - 1];
-  return last.change_pct != null && last.from_date >= addDays(todayISO(), -92) ? last : null;
+  return last.change_pct != null && last.from_date >= recentSince() ? last : null;
 }
 
 /** Small chip for a list row: ↑ +18% / ↓ −10%. */
@@ -52,15 +59,15 @@ export function PriceHistory({ ph }) {
     ${changed && html`<div class="card ph-card">
       <div class="ph-head num">
         <span><b>${money(ph.current_cents)}</b> nu</span>
-        <span class=${'ph-change' + (ph.change_pct > 0 ? ' is-up' : '')}>${pct(ph.change_pct)} sinds start</span>
+        <span class=${'ph-change' + (ph.change_pct > 0 ? ' is-up' : '')}>${pct(ph.change_pct)} sinds eerste</span>
       </div>
       <${Steps} steps=${steps} />
     </div>`}
     <${List} header="Prijsverloop">
       ${[...steps].reverse().map((s, i) => html`<${ListRow} key=${s.from_date}
-        title=${i === steps.length - 1 ? `Start · ${shortDate(s.from_date)}` : shortDate(s.from_date)}
+        title=${i === steps.length - 1 ? `Eerste in Cents · ${shortDate(s.from_date)}` : shortDate(s.from_date)}
         value=${html`<span class="num">${money(s.amount_cents)}</span>${s.change_pct != null ? html` <span class=${'ph-step' + (s.change_pct > 0 ? ' is-up' : '')}>${pct(s.change_pct)}</span>` : ''}`} />`)}
-      ${since && ph.paid_cents > 0 && html`<${ListRow} title=${`Totaal betaald sinds ${since}`} value=${html`<span class="num">${euros(ph.paid_cents)}</span>`} />`}
+      ${since && ph.paid_cents > 0 && html`<${ListRow} title=${`Betaald sinds ${since}`} value=${html`<span class="num">${euros(ph.paid_cents)}</span>`} />`}
     </${List}>
   </div>`;
 }

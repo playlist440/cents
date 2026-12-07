@@ -59,7 +59,7 @@ def test_current_period_rules(client, book):
     assert found["price_change"]["link"] == {"screen": "recurring", "params": {"key": "netflix|out|monthly"}}
     assert found["price_change"]["href"] == "/transacties/vaste-lasten"
     assert found["new_recurring"]["title"] == f"Nieuw abonnement: Disney+, {E}11 per maand"
-    assert found["ended_recurring"]["title"] == "Spotify is sinds november niet meer betaald"
+    assert found["ended_recurring"]["title"] == "Spotify: laatst betaald op 14 november"
     assert found["yearly_bill"]["title"] == f"ANWB {E}95 komt eraan in maart"
     spike = found["category_spike"]
     # up to day 12 (data until 12 March + 3 days = day 15): 2 x 10000 normally, 60000 + 9436 now
@@ -106,7 +106,7 @@ def test_stale_and_left_over_early_in_period(client, book, today):
     book.commit()
     today("2026-04-06")
     found, _ = candidates(book)
-    assert found["stale"]["title"] == "Laatste import 12 dagen geleden"
+    assert found["stale"]["title"] == "Nieuwste betaling is 12 dagen oud"
     assert found["stale"]["link"] == {"screen": "import", "params": {}}
     net = 300000 - 100000 - 1599 - 1099 - (60000 + 9436 + 2500)
     assert found["left_over"]["title"] == f"{euro(net)} over in maart: {euro(net)} naar een potje?"

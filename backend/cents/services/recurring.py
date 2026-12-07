@@ -264,7 +264,9 @@ def analyse_series(segments: list[list[dict]], data_today: date,
     sign = -1 if last["amount_cents"] < 0 else 1
     typical = int(round(_median(last6)))
     amount = sign * typical if variable else last["amount_cents"]
-    next_date = _next_monthly(dates) if freq == "monthly" else dates[-1] + timedelta(days=round(mg))
+    next_date = (_next_monthly(dates) if freq == "monthly"
+                 else add_months(dates[-1], STEP_MONTHS[freq]) if freq in STEP_MONTHS
+                 else dates[-1] + timedelta(days=round(mg)))
     change = None
     if not variable:
         if len(segments) > 1:
@@ -542,7 +544,9 @@ def _pinned_item(pin: dict, txs: list[dict], rows: list[dict], data_today: date)
         FREQUENCIES, key=lambda f: abs(((FREQUENCIES[f][0] + FREQUENCIES[f][1]) / 2) - _median(gaps))))
     last = txs[-1]
     mg = _median(gaps) if gaps else 30
-    nxt = _next_monthly(dates) if freq == "monthly" else dates[-1] + timedelta(days=FREQUENCIES[freq][3] or int(mg))
+    nxt = (_next_monthly(dates) if freq == "monthly"
+           else add_months(dates[-1], STEP_MONTHS[freq]) if freq in STEP_MONTHS
+           else dates[-1] + timedelta(days=FREQUENCIES[freq][3] or int(mg)))
     status = "ended" if (data_today - dates[-1]).days > ENDED_FACTOR * max(mg, 7) else "active"
     amount = pin["amount_cents"]
     # a payment like it but at another amount, after the last one: a new price? (asked, never taken over)
@@ -756,6 +760,15 @@ def for_merchant(conn: sqlite3.Connection, merchant_key: str) -> dict | None:
     return dict(found[0])
 
 
+STEP_MONTHS = {"monthly": 1, "quarterly": 3, "half-year": 6, "yearly": 12}   # as calendar.STEP_MONTHS (L11, 1.29)
+
+
+def add_months(day: date, n: int, usual: int | None = None) -> date:
+    """`day` n months on, on the same day of the month (the 31st becomes the last day)."""
+    y, m = divmod(day.year * 12 + day.month - 1 + n, 12)
+    return date(y, m + 1, min(usual or day.day, calendar.monthrange(y, m + 1)[1]))
+
+
 def occurrences(item: dict, start: date, end: date) -> list[date]:
     """Expected payment dates of a (not ended) item in [start, end), from next_date on."""
     if item["status"] == "ended":
@@ -767,9 +780,9 @@ def occurrences(item: dict, start: date, end: date) -> list[date]:
     while day < end and len(out) < 10:
         if day >= start:
             out.append(day)
-        if item["frequency"] == "monthly":
-            y, m = (day.year + 1, 1) if day.month == 12 else (day.year, day.month + 1)
-            day = date(y, m, min(usual, calendar.monthrange(y, m)[1]))
+        n = STEP_MONTHS.get(item["frequency"])
+        if n:
+            day = add_months(day, n, usual)
         else:
             day = day + timedelta(days=step_days[item["frequency"]])
     return out

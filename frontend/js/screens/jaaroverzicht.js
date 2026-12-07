@@ -182,7 +182,7 @@ function MonthCore({ o, period }) {
 const IZ_COLS = [
   { key: 'name', label: 'Bakje', value: (r) => (r.cat || { name: 'Onbekend' }).name },
   { key: 'trend', label: '12 mnd', value: (r) => (r.values ? trendOf(r.values) : 0), num: true, text: () => '' },
-  { key: 'spent', label: 'Deze maand', value: (r) => r.c.spent_cents, num: true, text: (r) => euros(r.c.spent_cents) },
+  { key: 'spent', label: 'Uitgegeven', value: (r) => r.c.spent_cents, num: true, text: (r) => euros(r.c.spent_cents) },
   { key: 'share', label: 'Aandeel', value: (r) => r.share, num: true, text: (r) => percent(r.share) },
   { key: 'avg', label: 'Normaal', value: (r) => r.c.avg_cents, num: true, text: (r) => euros(r.c.avg_cents) },
 ];
@@ -208,7 +208,7 @@ function MonthBakjes({ rows, period, spent, desk }) {
         <div class="dt-head" role="row">${IZ_COLS.map((col) => html`<${SortHead} t=${t} col=${col} />`)}</div>
         ${sorted.map(({ c, cat, share, values }) => {
           const k = cat || { name: 'Onbekend', emoji: '❔', color: 'gray', key: 'unsorted' };
-          const over = c.avg_cents > 0 && c.spent_cents > c.avg_cents * 1.1 && c.spent_cents - c.avg_cents >= 2500;
+          const over = c.avg_cents > 0 && c.spent_cents - c.avg_cents >= 2500 && c.spent_cents > c.avg_cents * 1.2;
           const todo = k.key === 'unsorted';
           return html`<button class="dt-row" role="row" key=${c.category_id}
               onClick=${() => (todo ? review() : open(c.category_id))} aria-label=${`${k.name}, ${euros(c.spent_cents)}, normaal ${euros(c.avg_cents)}`}>
@@ -228,7 +228,7 @@ function MonthBakjes({ rows, period, spent, desk }) {
     <${List}>
       ${shown.map(({ c, cat, share, values }) => {
         const k = cat || { name: 'Onbekend', emoji: '❔', color: 'gray', key: 'unsorted' };
-        const over = c.avg_cents > 0 && c.spent_cents > c.avg_cents * 1.1 && c.spent_cents - c.avg_cents >= 2500;
+        const over = c.avg_cents > 0 && c.spent_cents - c.avg_cents >= 2500 && c.spent_cents > c.avg_cents * 1.2;
         const todo = k.key === 'unsorted';
         const sub = todo ? 'Beoordelen' : [`normaal ${euros(c.avg_cents)}`, partsNote(c)].filter(Boolean).join(' · ');
         return html`<${ListRow} key=${c.category_id} emoji=${k.key === 'unsorted' ? null : k.emoji} color=${k.color}

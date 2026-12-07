@@ -94,6 +94,16 @@ def period_by_id(period_id: str, start_day: int = 1) -> Period:
     return _from_start_month(sy, sm, start_day)
 
 
+RECENT_MONTHS = 3       # "recent" (a price change, news): the last 3 full months and the running one
+
+
+def recent_since(start_day: int, now: date | None = None) -> date:
+    """Start of the "recent" window: the running month and the 3 full months before it (one
+    window for every price change, 1.29: Beoordelen, meldingen, the badges)."""
+    p = period_for(now or today(), start_day)
+    return shift(p, -RECENT_MONTHS, start_day).start
+
+
 def shift(period: Period, n: int, start_day: int = 1) -> Period:
     """The period n steps later (negative = earlier)."""
     year, month = (int(x) for x in period.id.split("-"))

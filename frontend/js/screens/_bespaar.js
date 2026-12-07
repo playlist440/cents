@@ -31,7 +31,7 @@ export function ContractsList({ skip = new Set() }) {
   if (!items.length) return null;
   return html`<${List} header="Contracten · langer dan een jaar">
     ${items.map((it) => html`<${ListRow} key=${it.key} emoji=${emojiOf(it.category_id)} color=${colorOf(it.category_id)} title=${it.name}
-      subtitle=${`sinds ${monthLabel(it.since.slice(0, 7))}`} value=${perYear(it.per_year_cents)} chevron onClick=${() => recurring(it)} />`)}
+      subtitle=${`in Cents sinds ${monthLabel(it.since.slice(0, 7))}`} value=${perYear(it.per_year_cents)} chevron onClick=${() => recurring(it)} />`)}
   </${List}>`;
 }
 

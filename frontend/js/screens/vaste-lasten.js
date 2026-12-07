@@ -44,7 +44,7 @@ import { Icon } from '../icons.js';
 import { openSubscription } from './_subs.js';
 import { TxViews, txTitle } from './_txnav.js';
 import { AboView, ChecklistView } from './_abo.js';
-import { PriceHistory } from './_price.js';
+import { PriceHistory, recentSince } from './_price.js';
 import { NavButton } from '../components/Screen.js';
 
 /** A new view starts at its top (C5). */
@@ -297,7 +297,7 @@ function badges(it) {
   const out = [];
   if (it.status === 'new') out.push({ text: 'Nieuw', tone: 'good' });
   if (it.status === 'ended') out.push({ text: 'Gestopt?', tone: 'info' });
-  if (it.change && it.status !== 'ended') {
+  if (it.change && it.status !== 'ended' && it.change.date >= recentSince()) {
     const d = Math.abs(it.change.to_cents) - Math.abs(it.change.from_cents);
     const more = it.direction === 'out' ? d > 0 : d < 0;
     if (Math.abs(d) >= 50) out.push({ text: `${Math.abs(d) >= 1000 ? euros(Math.abs(d)) : money(Math.abs(d))} ${d > 0 ? (it.direction === 'out' ? 'duurder' : 'meer') : (it.direction === 'out' ? 'goedkoper' : 'minder')}`, tone: more ? 'warn' : 'good' });

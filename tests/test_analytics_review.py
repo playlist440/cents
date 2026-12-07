@@ -151,7 +151,7 @@ def test_manual_or_future_rows_do_not_move_data_today(client, book, today):
     assert lg.data_today == date(2026, 2, 27)
     found = {i["kind"]: i for i in candidates(book)}
     assert "pace" not in found
-    assert found["stale"]["title"] == "Laatste import 24 dagen geleden"
+    assert found["stale"]["title"] == "Nieuwste betaling is 24 dagen oud"
 
 
 def test_recent_import_is_not_stale(client, book, today):

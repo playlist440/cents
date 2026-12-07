@@ -32,6 +32,8 @@ def bootstrap(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
             "first": periods.period_for(first, start_day).id if first else None,
             "last": periods.period_for(last, start_day).id if last else None,
             "current": periods.period_for(today, start_day).id,
+            # one window for "recent" price changes (1.29)
+            "recent_since": periods.recent_since(start_day, today).isoformat(),
         },
         "has_data": first is not None,
         "unsorted_merchants": unsorted_merchant_count(conn),

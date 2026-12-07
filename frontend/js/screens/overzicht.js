@@ -250,7 +250,7 @@ function Tempo({ o, desk = false }) {
   return html`<button class=${'tempo card is-pressable' + (desk ? ' dk-card' : '')} onClick=${() => navigate('/transacties/inzichten')}
       aria-label=${`Gemiddeld ${over ? 'over' : 'tekort'} per maand, laatste ${t.periods} maanden: ${euros(Math.abs(t.avg_net_cents))}. Open laatste 12 maanden`}>
     <span class="tempo-main" aria-hidden="true">
-      <span class="tempo-label">Gem. ${over ? 'over' : 'tekort'} per maand · ${t.periods} mnd</span>
+      <span class="tempo-label">Gem. ${over ? 'over' : 'tekort'} per maand · ${t.from && t.to ? `${monthLabel(t.from, { year: false, short: true })}–${monthLabel(t.to, { year: false, short: true })}` : `${t.periods} mnd`}</span>
       <span class=${'tempo-value num' + (over ? '' : ' is-warn')}>${text}</span>
     </span>
     <${NetBars} months=${t.months} />
@@ -644,9 +644,9 @@ function chipFor(c, cat, p) {
   return { text: `${euros(-diff)} minder`, tone: 'less' };
 }
 
-/** "in november" / "in 2026" / "t/m 5 dec" (this month: up to today; "meer" is against a normal
- *  month up to the same day). */
-const whereWhen = (p) => (p.kind === 'year' ? `in ${p.id}` : p.is_current ? `t/m ${shortDate(todayISO())}` : `in ${monthLabel(p.id, { year: false })}`);
+/** "in november" / "in 2026" / "t/m 5 dec" (this month: up to the newest imported day; "meer" is
+ *  against a normal month up to the same day). */
+const whereWhen = (p) => (p.kind === 'year' ? `in ${p.id}` : p.is_current ? `t/m ${shortDate(p.data_until || todayISO())}` : `in ${monthLabel(p.id, { year: false })}`);
 
 function WhereItWent({ o }) {
   const [all, setAll] = useState(false);

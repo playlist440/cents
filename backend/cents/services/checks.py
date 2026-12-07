@@ -19,7 +19,7 @@ import sqlite3
 from datetime import date, timedelta
 
 from .. import db
-from . import cache, ledger as ledger_mod
+from . import cache, ledger as ledger_mod, periods
 from .ledger import DAILY, FIXED
 
 MONTHS = 12
@@ -53,12 +53,14 @@ def coverage(lg: ledger_mod.Ledger) -> dict | None:
             "unknown": sorted(unknown, key=lambda u: -u["cents"])}
 
 
-def _months_between(first: str, last: str) -> list[str]:
-    y, m = int(first[:4]), int(first[5:7])
+def _months_between(first: str, last: str, start_day: int = 1) -> list[str]:
+    """Period ids (a "maand" is a period, L12 1.29) from the one holding `first` to `last`'s."""
+    p = periods.period_for(date.fromisoformat(first), start_day)
+    end = periods.period_for(date.fromisoformat(last), start_day).id
     out = []
-    while f"{y:04d}-{m:02d}" <= last[:7]:
-        out.append(f"{y:04d}-{m:02d}")
-        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    while p.id <= end:
+        out.append(p.id)
+        p = periods.shift(p, 1, start_day)
     return out
 
 
@@ -92,7 +94,7 @@ def _balance_breaks(rows: list[dict]) -> list[dict]:
     return breaks
 
 
-def accounts(conn: sqlite3.Connection, today: date) -> list[dict]:
+def accounts(conn: sqlite3.Connection, today: date, start_day: int = 1) -> list[dict]:
     out = []
     for a in db.rows(conn, "SELECT id, name, type, iban FROM accounts WHERE hidden = 0 "
                            "AND type IN ('checking', 'savings', 'credit') ORDER BY sort, id"):
@@ -107,8 +109,8 @@ def accounts(conn: sqlite3.Connection, today: date) -> list[dict]:
                 "days_since": (today - date.fromisoformat(rows[-1]["date"])).days if rows else None,
                 "missing_months": [], "breaks": [], "breaks_count": 0}
         if rows and a["type"] == "checking":
-            seen = {r["date"][:7] for r in rows}
-            item["missing_months"] = [m for m in _months_between(rows[0]["date"], rows[-1]["date"])
+            seen = {periods.period_for(date.fromisoformat(r["date"]), start_day).id for r in rows}
+            item["missing_months"] = [m for m in _months_between(rows[0]["date"], rows[-1]["date"], start_day)
                                       if m not in seen]
         if rows and a["type"] in ("checking", "savings"):
             breaks = _balance_breaks(rows)
@@ -148,7 +150,7 @@ def compute(conn: sqlite3.Connection) -> dict:
 
 def _compute(conn: sqlite3.Connection) -> dict:
     lg = ledger_mod.get(conn)
-    accs = accounts(conn, lg.today)
+    accs = accounts(conn, lg.today, lg.start_day)
     tr = transfers(conn, accs)
     issues = (sum(a["breaks_count"] + len(a["missing_months"]) for a in accs) + tr["count"])
     return {"coverage": coverage(lg), "accounts": accs, "transfers": tr, "issues": issues}
