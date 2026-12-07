@@ -117,7 +117,7 @@ export function Sorteren() {
       toast({ text: err.message, icon: 'warning' });
       setS((cur) => ({ ...cur, queue: [...cur.queue.slice(0, cur.i), it, ...cur.queue.slice(cur.i)], done: cur.done - 1, history: cur.history.filter((h) => h.item !== it) }));
     });
-    toast({ emoji: act.emoji, icon: act.emoji ? undefined : 'check', text: act.done, action: { label: 'Herstel', onClick: () => undoItem(it) }, duration: 6000 });
+    toast({ emoji: act.emoji, icon: act.emoji ? undefined : 'check', text: act.done, action: act.undo ? { label: 'Herstel', onClick: () => undoItem(it) } : undefined, duration: act.undo ? 6000 : 2400 });
   };
 
   const skip = (dir = -1) => {
@@ -130,7 +130,7 @@ export function Sorteren() {
   function undo() {
     const cur = st.current;
     const last = cur.history[cur.history.length - 1];
-    if (!last) return;
+    if (!last || (last.kind === 'answer' && !last.act.undo)) return;
     // Undo is "go back one card": anything after it in history is gone too (it is the last one).
     setS((c) => ({
       ...c,
@@ -270,7 +270,7 @@ export function Sorteren() {
 const TAIL = ['recurring', 'price'];               // after the merchants
 const isMerchant = (x) => !!x && (!x.kind || x.kind === 'merchant');
 const asMerchant = (x) => ({ ...x, kind: 'merchant' });
-const KIND_LABEL = { own: 'Eigen geld', recurring: 'Nieuwe vaste last', price: 'Nieuwe prijs' };
+const KIND_LABEL = { own: 'Eigen geld', recurring: 'Nieuwe vaste last', price: 'Nieuwe prijs', pots: 'Twee potjes' };
 
 /** The answers of a question card: [{ label, emoji, done (toast), run, undo }], the first is primary. */
 function answers(it) {
@@ -283,6 +283,15 @@ function answers(it) {
     };
     return [to('sparen'), to('intern'), { label: 'Laat zo', done: `${it.name} blijft in ${categoryById(it.category_id)?.name || 'zijn bakje'}`,
       run: () => api.reviewDone(it.key), undo: () => api.reviewUndo(it.key) }].filter(Boolean);
+  }
+  if (it.kind === 'pots') {
+    // keep one potje on the bakje; the others let go of it (1.19.1)
+    return it.goals.map((g) => {
+      const rest = it.goals.filter((o) => o.id !== g.id);
+      return { label: g.name, emoji: g.emoji || '🎯', done: `${it.name} → ${g.name}`,
+        // no undo: putting the bakje back on two potjes is what the card resolves
+        run: () => Promise.all(rest.map((o) => api.updateGoal(o.id, { category_id: null }))) };
+    });
   }
   if (it.kind === 'recurring') {
     return [
@@ -308,6 +317,9 @@ function questionLines(it) {
     const dir = it.amount_cents < 0 ? 'naar' : 'van';
     return [`${money(it.amount_cents, { signed: true })} · ${shortDate(it.date)}${it.account_name ? ` · ${dir} ${it.account_name}` : ''}`,
       `${bakje} · telt nu als ${it.counts_as === 'income' ? 'inkomen' : 'uitgave'}`];
+  }
+  if (it.kind === 'pots') {
+    return [`Hoort bij ${it.goals.length} potjes · kies er één`, it.goals.map((g) => g.name).join(' · ')];
   }
   if (it.kind === 'recurring') {
     return [`${money(Math.abs(it.amount_cents))} ${freqLabel(it.frequency) || ''} · sinds ${shortDate(it.first_date)}`.replace(/\s+·/, ' ·'),

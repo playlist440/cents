@@ -312,3 +312,47 @@ def test_a_yearly_payment_is_no_once_in_fixed_signal(client, book, today):
     book.commit()
     names = [x["name"] for x in client.get("/api/checklist").json()["signals"]["once_in_fixed"]]
     assert names == ["Fietsenmaker Snel"]
+
+
+# ---------------------------------------------------------------- one bakje, one potje
+
+def _pot(client, book, name, **kw):
+    return client.post("/api/goals", json={"name": name, "kind": "season", "category_id": book.cats["cadeaus"],
+                                           "target_cents": 60000, **kw})
+
+
+def test_a_bakje_belongs_to_one_potje(client, book, today):
+    """A second active potje on the same bakje is refused; an archived one lets go of it."""
+    household(book, savings=600000)
+    today("2026-11-03")
+    a = _pot(client, book, "Cadeaus").json()
+    r = _pot(client, book, "Sinterklaas")
+    assert r.status_code == 409 and r.json()["error"]["code"] == "category_taken"
+    assert "Cadeaus" in r.json()["error"]["message"]
+    b = _pot(client, book, "Sinterklaas", category_id=None).json()
+    r = client.patch(f"/api/goals/{b['id']}", json={"category_id": book.cats["cadeaus"]})
+    assert r.status_code == 409
+    assert client.patch(f"/api/goals/{a['id']}", json={"name": "Cadeautjes"}).status_code == 200  # own bakje: fine
+    assert client.patch(f"/api/goals/{a['id']}", json={"archived": True}).status_code == 200
+    assert client.patch(f"/api/goals/{b['id']}", json={"category_id": book.cats["cadeaus"]}).status_code == 200
+    r = client.patch(f"/api/goals/{a['id']}", json={"archived": False})          # back: the bakje is taken now
+    assert r.status_code == 409
+
+
+def test_an_old_double_link_becomes_a_review_card_and_a_choice_resolves_it(client, book, today):
+    household(book, savings=600000)
+    today("2026-11-03")
+    a = _pot(client, book, "Cadeaus").json()
+    b = _pot(client, book, "Sinterklaas", category_id=None).json()
+    book.conn.execute("UPDATE goals SET category_id = ? WHERE id = ?", (book.cats["cadeaus"], b["id"]))
+    book.conn.commit()
+    q = client.get("/api/review").json()
+    card = next(i for i in q["items"] if i["kind"] == "pots")
+    assert q["counts"]["pots"] == 1 and card["category_id"] == book.cats["cadeaus"]
+    assert {g["name"] for g in card["goals"]} == {"Cadeaus", "Sinterklaas"}
+    assert client.patch(f"/api/goals/{b['id']}", json={"category_id": None}).status_code == 200   # keep Cadeaus
+    q = client.get("/api/review").json()
+    assert q["counts"]["pots"] == 0 and not any(i["kind"] == "pots" for i in q["items"])
+    cats = {g["name"]: g["category_id"] for g in client.get("/api/goals").json()["goals"]}
+    assert cats == {"Cadeaus": book.cats["cadeaus"], "Sinterklaas": None}
+    assert a["id"] != b["id"]

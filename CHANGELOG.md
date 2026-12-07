@@ -21,6 +21,7 @@ Getallen
 - Geld naar een rekening "Voor een ander" telt altijd als uitgave (Kinderen), ook als je het ooit zelf in Sparen zette.
 - Komt een potje op de ene spaarrekening tekort terwijl er op de andere geld vrij is, dan zegt Potjes hoeveel je moet overboeken.
 - Beoordelen vraagt alleen naar prijsstijgingen van de laatste drie maanden.
+- Een bakje hoort bij hooguit één potje. Hangt een bakje nu aan twee potjes, dan vraagt Beoordelen welke het houdt.
 
 Controle
 - Algemene woorden zoals "gemeente" of "kosten" tellen alleen als de betaling in een vast bakje staat. Een paspoort bij de gemeente is geen gemeentelijke belasting.

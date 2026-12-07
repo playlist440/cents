@@ -663,7 +663,7 @@ function ListSkeleton() {
 
 const GROUPS = [['daily', 'Dagelijks'], ['fixed', 'Vaste lasten'], ['income', 'Inkomen'], ['saving', 'Sparen'], ['internal', 'Intern']];
 
-export function PickBakjeSheet({ value, onPick, onUnsorted, close, title = 'Bakje' }) {
+export function PickBakjeSheet({ value, onPick, onUnsorted, close, title = 'Bakje', taken = {} }) {
   const cats = (useStore((s) => s.boot).categories || []).filter((c) => !c.hidden && c.key !== 'unsorted');
   const pick = (c) => { close(); onPick(c); };
   return html`<${Sheet} title=${title} detents=${['medium', 'large']}>
@@ -677,9 +677,10 @@ export function PickBakjeSheet({ value, onPick, onUnsorted, close, title = 'Bakj
         return html`<section class="list-group" key=${grp}>
           <h3 class="list-header">${label}</h3>
           <ul class="inset">${list.map((c) => html`<li class="row-li" key=${c.id}>
-            <button class="row has-lead is-button" onClick=${() => pick(c)} aria-pressed=${c.id === value ? 'true' : 'false'}>
+            <button class="row has-lead is-button" onClick=${() => pick(c)} aria-pressed=${c.id === value ? 'true' : 'false'}
+              disabled=${taken[c.id] != null && c.id !== value}>
               <span class="row-lead"><${EmojiTile} emoji=${c.emoji} color=${c.color} size=${30} /></span>
-              <span class="row-main"><span class="row-title">${c.name}</span></span>
+              <span class="row-main"><span class="row-title">${c.name}</span>${taken[c.id] != null && c.id !== value && html`<span class="row-sub">al bij ${taken[c.id]}</span>`}</span>
               ${c.id === value && html`<span class="row-check c-tint"><${Icon} name="check" size=${18} stroke=${2.4} /></span>`}
             </button>
           </li>`)}</ul>

@@ -1789,8 +1789,16 @@ function reviewQueue() {
     }
   }
   price.sort((a, b) => b.extra_per_year_cents - a.extra_per_year_cents);
-  const counts = { own: own.length, merchants: sortQueue().length, recurring: rec.length, price: price.length };
-  return { items: [...own, ...rec, ...price], counts, total: counts.own + counts.merchants + counts.recurring + counts.price };
+  // a bakje on two or more active potjes (review._pots, 1.19.1): pick one
+  const byCat = new Map();
+  for (const g of db.goals.filter((x) => !x.archived && x.category_id != null).sort((a, b) => a.sort - b.sort || a.id - b.id)) {
+    if (!byCat.has(g.category_id)) byCat.set(g.category_id, []);
+    byCat.get(g.category_id).push(g);
+  }
+  const pots = [...byCat].filter(([, gs]) => gs.length > 1).map(([cid, gs]) => ({ kind: 'pots', key: `pots:${cid}`, name: catById(cid)?.name, category_id: cid,
+    goals: gs.map((g) => ({ id: g.id, name: g.name, emoji: g.emoji })) }));
+  const counts = { own: own.length, pots: pots.length, merchants: sortQueue().length, recurring: rec.length, price: price.length };
+  return { items: [...own, ...pots, ...rec, ...price], counts, total: counts.own + counts.pots + counts.merchants + counts.recurring + counts.price };
 }
 
 /* ======================================================================================
@@ -1983,6 +1991,14 @@ function ownDelete(r) {
 /* ======================================================================================
    Goals (SPEC §9)
    ====================================================================================== */
+
+/** A bakje belongs to at most one active potje (api/goals.py _category, 1.19.1). */
+function goalCategoryFree(categoryId, goalId) {
+  if (categoryId == null) return;
+  const c = need(catById(categoryId), 'Dit bakje bestaat niet (meer).');
+  const other = db.goals.find((g) => g.category_id === categoryId && !g.archived && g.id !== goalId);
+  if (other) fail(409, 'category_taken', `Bakje ${c.name} hoort al bij potje ${other.name}.`);
+}
 
 /* Potjes advice (services/goals.py "advice"): what each potje should hold now by its kind, the
    real savings balance divided over them, transfers between potjes from typed balances. */
@@ -3496,6 +3512,7 @@ const ROUTES = [
   /* Goals */
   ['GET', /^\/goals$/, () => ok(goalsData())],
   ['POST', /^\/goals$/, ({ body }) => {
+    goalCategoryFree(body.category_id ?? null, null);
     const defaultKind = body.target_date ? 'goal' : /buffer/i.test(body.name || '') ? 'buffer' : body.repeat === 'yearly' ? 'season' : 'goal';
     const kind = body.kind || defaultKind;
     if (!body.name || (kind === 'goal' && !body.target_cents)) fail(400, 'no_target', 'Vul een doelbedrag in.');
@@ -3518,6 +3535,8 @@ const ROUTES = [
   }],
   ['PATCH', /^\/goals\/(\d+)$/, ({ params: [id], body }) => {
     const g = need(db.goals.find((x) => x.id === id));
+    if (body.category_id !== undefined && body.category_id !== g.category_id) goalCategoryFree(body.category_id, id);
+    else if (body.archived === false || body.archived === 0) goalCategoryFree(g.category_id, id);
     for (const k of ['name', 'emoji', 'color', 'target_cents', 'target_date', 'repeat', 'archived', 'sort', 'kind', 'category_id', 'account_id', 'monthly_cents', 'start_date']) if (body[k] !== undefined) g[k] = body[k];
     if (g.kind === 'goal' && !g.target_cents) fail(400, 'no_target', 'Vul een doelbedrag in.');
     if (g.kind === 'season' && g.target_date) g.repeat = 'yearly';

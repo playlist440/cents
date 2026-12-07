@@ -3,6 +3,8 @@
 1. `own`: a transfer to or from an own savings account sorted in a spending or income bakje
    (goals.misfiled_transfers, last twelve months): it now counts as spending (or income).
 2. merchants still to sort (learning.sort_queue; only counted here, the client loads them).
+   `pots` (1.19.1): a bakje linked to two or more active potjes (from before a bakje could hold
+   only one): its spending would be reserved twice. Pick one; the others let go of the bakje.
 3. `recurring`: a newly recognised fixed cost (live, money out, not to an own account, not
    marked by hand) that was not confirmed yet: Ja (confirmed) / Geen vaste last (ignored).
    What was recognised before this queue existed starts confirmed (the baseline, taken once):
@@ -26,7 +28,7 @@ from .imports import unsorted_merchant_count
 BASELINE = "_review_baseline"
 OWN_DAYS = 365
 PRICE_DAYS = 92             # a price rise older than about three months is not asked
-KINDS = ("own", "recurring", "price")
+KINDS = ("own", "pots", "recurring", "price")
 
 
 def done_keys(conn: sqlite3.Connection) -> set[str]:
@@ -82,6 +84,18 @@ def _own(conn: sqlite3.Connection, lg: ledger_mod.Ledger, done: set[str]) -> lis
              "counts_as": "income" if r["grp"] == "income" else "spending"} for r in rows]
 
 
+def _pots(conn: sqlite3.Connection) -> list[dict]:
+    rows = db.rows(conn, """SELECT g.id, g.name, g.emoji, g.category_id, c.name AS cat FROM goals g
+                            JOIN categories c ON c.id = g.category_id
+                            WHERE g.archived = 0 ORDER BY g.category_id, g.sort, g.id""")
+    by_cat: dict[int, list[dict]] = {}
+    for r in rows:
+        by_cat.setdefault(r["category_id"], []).append(r)
+    return [{"kind": "pots", "key": f"pots:{cid}", "name": gs[0]["cat"], "category_id": cid,
+             "goals": [{"id": g["id"], "name": g["name"], "emoji": g["emoji"]} for g in gs]}
+            for cid, gs in by_cat.items() if len(gs) > 1]
+
+
 def _recurring(cands: list[dict], done: set[str]) -> list[dict]:
     out = [{"kind": "recurring", "key": i["key"], "name": i["name"], "merchant_key": i["merchant_key"],
             "amount_cents": i["amount_cents"], "frequency": i["frequency"], "variable": i["variable"],
@@ -120,18 +134,19 @@ def _prices(lg: ledger_mod.Ledger, full: list[dict], done: set[str]) -> list[dic
 
 
 def queue(conn: sqlite3.Connection) -> dict:
-    """{items: own + recurring + price (merchants come from /sort/queue), counts, total}."""
+    """{items: own + pots + recurring + price (merchants come from /sort/queue), counts, total}."""
     lg = ledger_mod.get(conn)
     full = recurring.full_items(conn)
     cands = _candidates(lg, full)
     baseline(conn, cands)
     done = done_keys(conn)
     own = _own(conn, lg, done)
+    pots = _pots(conn)
     rec = _recurring(cands, done)
     price = _prices(lg, full, done)
-    counts = {"own": len(own), "merchants": unsorted_merchant_count(conn),
+    counts = {"own": len(own), "pots": len(pots), "merchants": unsorted_merchant_count(conn),
               "recurring": len(rec), "price": len(price)}
-    return {"items": own + rec + price, "counts": counts, "total": sum(counts.values())}
+    return {"items": own + pots + rec + price, "counts": counts, "total": sum(counts.values())}
 
 
 def count(conn: sqlite3.Connection) -> int:

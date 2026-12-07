@@ -5,6 +5,8 @@
   transition: transform 260ms var(--spring-lin), opacity 200ms linear, background-color 200ms linear, filter 200ms linear;
 }
 .row.is-button, .menu-item, .mg-month, .show-all { transition: background-color 250ms linear; }
+.row.is-button:disabled { background-color: transparent; }
+.row.is-button:disabled .row-lead, .row.is-button:disabled .row-title { opacity: .4; }
 @media (hover: none) {
   .btn:active, .chip:active, .toast-action:active { transform: scale(.96); opacity: .8; transition-duration: 0s; }
   .card.is-pressable:active { transform: scale(.975); transition-duration: 0s; }

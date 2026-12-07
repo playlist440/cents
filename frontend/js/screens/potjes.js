@@ -465,6 +465,9 @@ export function GoalSheet({ close, goal = null, prefill = null, used = [] }) {
   const [color, setColor] = useState(goal?.color || COLORS.find((c) => !used.includes(c)) || 'teal');
   const [busy, setBusy] = useState(false);
   const cat = catId != null ? categoryById(catId) : null;
+  // one bakje belongs to at most one active potje (1.19.1)
+  const taken = Object.fromEntries((all?.goals || []).filter((g) => g.id !== goal?.id && !g.archived && g.category_id != null)
+    .map((g) => [g.category_id, g.name]));
   const valid = name.trim() && (kind !== 'goal' || target > 0) && (kind !== 'pass' || monthly > 0 || catId != null);
 
   const useTemplate = (t) => {
@@ -504,7 +507,7 @@ export function GoalSheet({ close, goal = null, prefill = null, used = [] }) {
   };
 
   const bakjeRow = html`<${ListRow} title="Bakje" value=${cat ? `${cat.emoji} ${cat.name}` : 'Geen'} chevron
-    onClick=${() => openSheet(PickBakjeSheet, { value: catId, onPick: (c) => setCatId(c.id), onUnsorted: () => setCatId(null) })} />`;
+    onClick=${() => openSheet(PickBakjeSheet, { value: catId, taken, onPick: (c) => setCatId(c.id), onUnsorted: () => setCatId(null) })} />`;
 
   return html`<${Sheet} title=${edit ? 'Wijzig potje' : 'Nieuw potje'} detents=${['large']}
       leading=${html`<${SheetButton} onClick=${close}>Annuleer</${SheetButton}>`}

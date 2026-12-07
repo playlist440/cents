@@ -7,7 +7,7 @@ import sqlite3
 from fastapi import APIRouter, Depends
 
 from .. import db
-from ..errors import bad_request, not_found
+from ..errors import ApiError, bad_request, not_found
 from ..schemas import GoalBalancesBody, GoalCreate, GoalEntryBody, GoalPatch, GoalSaldoBody, iso_date
 from ..services import goals, periods
 from .deps import get_conn
@@ -27,9 +27,17 @@ def list_goals(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
     return goals.overview(conn)
 
 
-def _category(conn: sqlite3.Connection, category_id: int | None) -> int | None:
-    if category_id is not None and not db.value(conn, "SELECT 1 FROM categories WHERE id = ?", (category_id,)):
+def _category(conn: sqlite3.Connection, category_id: int | None, goal_id: int | None = None) -> int | None:
+    """A bakje belongs to at most one active potje (1.19.1): two would reserve its spending twice."""
+    if category_id is None:
+        return None
+    cat = db.row(conn, "SELECT name FROM categories WHERE id = ?", (category_id,))
+    if not cat:
         raise bad_request("Dit bakje bestaat niet (meer).", "bad_category")
+    other = db.row(conn, "SELECT name FROM goals WHERE category_id = ? AND archived = 0 AND id != ?",
+                   (category_id, goal_id or 0))
+    if other:
+        raise ApiError(409, "category_taken", f"Bakje {cat['name']} hoort al bij potje {other['name']}.")
     return category_id
 
 
@@ -92,8 +100,11 @@ def patch_goal(goal_id: int, body: GoalPatch, conn: sqlite3.Connection = Depends
         updates["archived"] = int(body.archived)
     if "kind" in sent and body.kind:
         updates["kind"] = body.kind
-    if "category_id" in sent:
-        updates["category_id"] = _category(conn, body.category_id)
+    if "category_id" in sent and body.category_id != load_goal(conn, goal_id)["category_id"]:
+        # (an existing double link keeps working until it is resolved in Beoordelen)
+        updates["category_id"] = _category(conn, body.category_id, goal_id)
+    elif updates.get("archived") == 0:          # back from the archive: its bakje must be free
+        _category(conn, load_goal(conn, goal_id)["category_id"], goal_id)
     if "account_id" in sent:
         updates["account_id"] = _account(conn, body.account_id)
     if "monthly_cents" in sent:

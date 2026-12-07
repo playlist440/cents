@@ -902,6 +902,10 @@ unallocated_cents: number|null, suggestions:[{kind, name, emoji, target_cents, t
 reason}]}` · `POST /goals` · `PATCH /goals/{id}` · `DELETE /goals/{id}` ·
 `POST /goals/{id}/entries {amount_cents, date?, note?, transaction_id?}` ·
 `POST /goals/{id}/saldo {saldo_cents}` · `DELETE /goal-entries/{id}`.
+A bakje belongs to at most one active potje: `POST /goals`, and `PATCH /goals/{id}` that sets
+another bakje or un-archives, answer 409 `category_taken` when another active potje holds it.
+An older double link is a Beoordelen card `{kind: "pots", key: "pots:<category_id>", name,
+category_id, goals:[{id, name, emoji}]}`; choosing a potje sets `category_id` null on the others (1.19.1).
 
 Net worth: `GET /networth` → `{total_cents, accounts:[{id, name, type, iban, balance_cents,
 as_of, invested_cents?, result_cents?, outstanding_cents?, unexplained_cents?, values?:

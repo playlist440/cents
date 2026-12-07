@@ -960,3 +960,9 @@ A financial advisor and a UI designer reviewed Cents for simplification without 
   over all history (M4).
 - **Beoordelen asks price rises of the last ~3 months** (B3, 92 days); older ones are no news.
   Marked payments (pins) keep asking until answered.
+- **One bakje, one potje**: a bakje belongs to at most one active (not archived) potje. Create,
+  edit and un-archive answer 409 `category_taken` ("Bakje X hoort al bij potje Y."); the bakje
+  picker shows "al bij {potje}" greyed out. Existing double links are not removed silently: they
+  become a Beoordelen card (`kind: "pots"`); the potje chosen keeps the bakje, the others get none.
+  No undo on that card: undoing would bring back the double link it resolves.
+  `irregular_suggestions` is unchanged.
