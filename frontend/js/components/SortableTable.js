@@ -63,6 +63,12 @@ export function SortHead({ t, col, class: cls = '' }) {
   </button>`;
 }
 
+/** The button: "Per maand ↓" (the full sentence is in the menu and the aria-label). */
+function shortSort(c, dir) {
+  if (c.num || c.date) return `${c.label} ${dir < 0 ? '↓' : '↑'}`;
+  return sortName(c, dir);
+}
+
 function sortName(c, dir) {
   if (c.num) return `${c.label}: ${dir < 0 ? 'hoog naar laag' : 'laag naar hoog'}`;
   if (c.date) return `${c.label}: ${dir < 0 ? 'laatst eerst' : 'vroegst eerst'}`;
@@ -83,7 +89,7 @@ export function TableTools({ t, menu = false, placeholder = 'Filter' }) {
         onInput=${(e) => t.setFilter(e.currentTarget.value)} />
     </label>
     ${menu && html`<button class="st-sortbtn" onClick=${openSort} aria-haspopup="true" aria-label=${`Sorteer, nu ${cur ? sortName(cur, t.sort.dir) : ''}`}>
-      <${Icon} name="chevron-up-down" size=${13} stroke=${2.4} /><span>${cur ? sortName(cur, t.sort.dir) : 'Sorteer'}</span>
+      <${Icon} name="chevron-up-down" size=${13} stroke=${2.4} /><span>${cur ? shortSort(cur, t.sort.dir) : 'Sorteer'}</span>
     </button>`}
   </div>`;
 }

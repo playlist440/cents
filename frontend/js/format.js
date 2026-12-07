@@ -25,10 +25,14 @@ export function money(cents, { whole = false, signed = false, negative = false }
 export const euros = (cents, opts = {}) => money(cents, { ...opts, whole: true });
 
 /** Compact axis label: "€ 1,2k" style is un-Dutch; use "€ 1.200" and "€ 12k" only above 10k. */
-export function axisMoney(cents) {
+/** One notation per axis: pass the largest tick (`max`) and every label of that axis uses k when
+ *  it reaches 10.000 ("€ 0 · € 5k · € 10k", not "€ 5.000 · € 10k"); negatives with a real minus
+ *  before the €. */
+export function axisMoney(cents, max = cents) {
   const e = Math.round(cents / 100);
-  if (Math.abs(e) >= 10000) return '€ ' + numFmt.format(Math.round(e / 1000)) + 'k';
-  return '€ ' + numFmt.format(e);
+  const k = Math.abs(Math.round(max / 100)) >= 10000;
+  const body = k && e !== 0 ? numFmt.format(Math.abs(Math.round(e / 100)) / 10).replace(/,0$/, '') + 'k' : numFmt.format(Math.abs(e));
+  return (e < 0 ? MINUS : '') + '€ ' + body;
 }
 
 /** Split for Stocks-style hero: { main: "€ 1.234", frac: ",56" } */

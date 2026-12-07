@@ -243,7 +243,8 @@
   cursor: pointer;
 }
 .td-switch > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.td-reason { margin: 8px 4px 0; font: 400 var(--fs-footnote)/1.3 var(--font); color: var(--label-2); text-align: center; }
+.td-reason { display: flex; align-items: center; justify-content: center; gap: 4px; margin: 8px 4px; font: 400 var(--fs-footnote)/1.3 var(--font); color: var(--label-2); text-align: center; }
+.td-reason svg { flex: none; }
 .td-scope { margin: 10px -12px -12px; }
 .td-scope-row {
   display: flex;
@@ -265,6 +266,11 @@ button.td-scope-row { transition: background-color 250ms linear; }
 @media (hover: none) { button.td-scope-row:active { background: var(--fill-3); transition-duration: 0s; } }
 @media (hover: hover) and (pointer: fine) { button.td-scope-row:hover { background: var(--fill-4); } }
 .td-scope > :last-child { border-radius: 0 0 var(--r-list) var(--r-list); }
+/* iPhone sheet: "Geldt voor" sits above the bakje grid (seen before a tile is tapped) */
+.td-scope:not(:last-child) { margin: 0 -12px 12px; box-shadow: inset 0 calc(-1 * var(--hair)) 0 var(--sep); }
+.td-scope:not(:last-child) > :last-child { border-radius: 0; }
+.td-scope:first-child { margin-top: -12px; }
+.td-scope:first-child > :first-child { box-shadow: none; border-radius: var(--r-list) var(--r-list) 0 0; }
 .td-stepper { display: inline-flex; align-items: center; border-radius: 10px; background: var(--fill-3); }
 .td-stepper button { display: grid; place-items: center; width: 44px; height: 34px; color: var(--label); }
 .td-stepper button:disabled { color: var(--label-4); }

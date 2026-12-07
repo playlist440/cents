@@ -74,7 +74,7 @@ function Now({ p, home }) {
   return html`<${Section} title="Nu"><${Stats} items=${[
     home.home_cents != null && ['Woningwaarde', money(home.home_cents)],
     home.debt_cents != null && ['Openstaande schuld', money(home.debt_cents)],
-    home.equity_cents != null && ['Overwaarde (geschat)', money(home.equity_cents), home.equity_cents >= 0 ? ' is-income' : ' is-expense'],
+    home.equity_cents != null && ['Overwaarde (geschat)', money(home.equity_cents, { whole: true, negative: true }), home.equity_cents >= 0 ? ' is-income' : ' is-expense'],
     repaid != null && ['Afgelost', `${money(repaid)} · ${fracPct(home.repaid_pct || 0)}`],
     t?.avg_rate != null && ['Gemiddelde rente', ratePct(t.avg_rate, 2)],
     t && ['Schuldvrij (verwachting)', t.debt_free ? ym(t.debt_free) : `restschuld ${euros(t.end_debt_cents)}`],
@@ -176,8 +176,9 @@ function Years({ p }) {
 
 function Resets({ p }) {
   return html`<${Section} title="Renteherziening"><${List}>
-    ${p.resets.map((r) => html`<${ListRow} key=${r.date} title=${`${longDate(r.date)} · ${r.parts.map((x) => x.name).join(', ')}`}
-      subtitle=${`${r.parts.map((x) => ratePct(x.rate)).join(', ')} → ${ratePct(r.rate_after, 2)} · schuld dan ${euros(r.debt_cents)}`}
+    ${p.resets.map((r) => html`<${ListRow} key=${r.date} class="wo-reset" title=${longDate(r.date)}
+      subtitle=${html`<span class="wo-reset-line">${r.parts.map((x) => x.name).join(', ')}</span>
+        <span class="wo-reset-line num">${r.parts.map((x) => ratePct(x.rate)).join(', ')} → ${ratePct(r.rate_after, 2)} · schuld dan ${euros(r.debt_cents)}</span>`}
       value=${html`<span class="vm-value"><span class=${'num vm-balance ' + (r.delta_cents > 0 ? 'is-expense' : 'is-income')}>${signed(r.delta_cents)}</span>
         <span class="num vm-result">/mnd · ${euros(r.monthly_after_cents)}</span></span>`}
       onClick=${() => openSheet(AssumptionSheet, { a: p.assumptions })} chevron />`)}
@@ -194,11 +195,13 @@ function Extra({ x, onPick }) {
     const t = setTimeout(() => onPick({ cents: cents ?? 0, part }), 350);
     return () => clearTimeout(t);
   }, [cents, part]);
+  // short labels in the control (they fit on a phone); the net rate of the chosen part below it
+  const chosen = x.parts.find((q) => q.id === part) || x.parts[0];
   return html`<${Section} title="Extra aflossen">
-    <${List}>
+    <${List} footer=${x.parts.length > 1 && chosen ? `${chosen.name}: ${ratePct(chosen.net_rate ?? chosen.rate, 2)} rente na belasting` : null}>
       ${x.parts.length > 1 && html`<li class="field-row"><span class="field-label">Op</span>
-        <${Segmented} value=${part} onChange=${setPart} size="small" label="Leningdeel"
-          options=${x.parts.map((q) => [q.id, `${q.name.split(/\s+[–-]\s+/)[0].slice(0, 12)} · ${ratePct(q.net_rate ?? q.rate, 2)} netto`])} /></li>`}
+        <${Segmented} value=${part} onChange=${setPart} label="Leningdeel"
+          options=${x.parts.map((q) => [q.id, q.name.split(/\s+[–-]\s+/)[0].slice(0, 12)])} /></li>`}
       <${AmountField} label="Bedrag" cents=${cents} onChange=${setCents} />
     </${List}>
     <${Stats} items=${[
@@ -224,7 +227,7 @@ function Woz({ p }) {
     <${List}>
       ${vals.map((v) => html`<${ListRow} key=${v.id} title=${v.kind === 'woz' ? `WOZ ${year(v.date)}` : `${HOME_KIND[v.kind] || 'Waarde'} · ${longDate(v.date)}`}
         subtitle=${v.kind === 'woz' ? `peildatum ${longDate(v.date)}` : null}
-        value=${html`<span class="vm-value"><span class="num vm-balance">${money(v.value_cents)}</span>
+        value=${html`<span class="vm-value"><span class="num vm-balance">${euros(v.value_cents)}</span>
           ${v.change_pct != null && html`<span class=${'num vm-result ' + (v.change_pct > 0 ? 'is-income' : v.change_pct < 0 ? 'is-expense' : '')}>${v.change_pct > 0 ? '+' : ''}${fracPct(v.change_pct)}</span>`}</span>`} />`)}
       ${since != null && html`<${ListRow} title=${html`<strong>Sinds aankoop</strong>`} subtitle=${`${year(bought.date)} tot ${year(last.date)}`}
         value=${html`<span class=${'num ' + (since >= 0 ? 'is-income' : 'is-expense')}>${signed(since)} · ${since >= 0 ? '+' : ''}${fracPct(since / bought.value_cents)}</span>`} />`}

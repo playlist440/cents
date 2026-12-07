@@ -20,10 +20,11 @@ function costTag(tx) {
   return null;
 }
 
-export function TxRow({ tx, onClick, sub, hideCategory = false, date = false, selected = false, selectable = false }) {
+export function TxRow({ tx, onClick, sub, hideCategory = false, date = false, selected = false, selectable = false, hideTag = null }) {
   const cat = categoryById(tx.category_id);
   const unsorted = !cat || cat.key === 'unsorted';
-  const tags = (tx.tag_ids || []).map(tagById).filter(Boolean);
+  // on a tag's own page its chip on every row says nothing (hideTag)
+  const tags = (tx.tag_ids || []).filter((id) => id !== hideTag).map(tagById).filter(Boolean);
   const income = tx.amount_cents > 0;
   const line2 = sub ?? [
     date ? shortDate(tx.date) : null,

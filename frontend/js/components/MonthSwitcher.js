@@ -89,7 +89,7 @@ function MonthGrid({ value, first, last, onPick }) {
         ${MONTHS_SHORT.map((m, i) => {
           const id = `${y}-${String(i + 1).padStart(2, '0')}`;
           const off = (first && id < first) || (last && id > last);
-          return html`<button class=${'mg-month' + (id === value ? ' is-selected' : '')} disabled=${off}
+          return html`<button class=${'mg-month' + (id === value ? ' is-selected' : '') + (id === last ? ' is-current' : '')} disabled=${off}
             aria-label=${monthLabel(id)} onClick=${() => onPick(id)}>${m}</button>`;
         })}
       </div>

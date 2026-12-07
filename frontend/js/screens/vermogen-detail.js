@@ -19,6 +19,8 @@ import { List, ListRow, Section } from '../components/List.js';
 import { Segmented } from '../components/Controls.js';
 import { Skeleton, EmptyState } from '../components/Feedback.js';
 import { LineChart } from '../charts/LineChart.js';
+import { TxRow } from '../components/TxRow.js';
+import { openTransaction } from '../shell/actions.js';
 import { useLayout } from '../hooks.js';
 import { colorVar } from '../colors.js';
 import { AccountSheet, AssetSheet, TYPES } from './vermogen.js';
@@ -55,7 +57,7 @@ function tradeMarkers(pts, trades = []) {
  *   trades: buys and sells to mark on the line; priceView: a Waarde | Koers switch (points carry
  *   price_cents), the koers line without the dashed one, its change over the period in € and %.
  */
-export function HistoryCard({ qkey, load, label, color = 'var(--tint)', compare = null, onData, trades = null, priceView = false }) {
+export function HistoryCard({ qkey, load, label, color = 'var(--tint)', compare = null, onData, trades = null, priceView = false, step = false }) {
   const desk = useLayout() === 'wide';
   const [range, setRange] = useState('1j');
   const [scrub, setScrub] = useState(null);
@@ -111,7 +113,7 @@ export function HistoryCard({ qkey, load, label, color = 'var(--tint)', compare 
     <div class="vm-hist-top">
       <div>
         <div class="vm-hist-label">${scrub != null ? longDate(sel.date) : title}${data.estimated ? html` <span class="vm-hist-est">geschat</span>` : ''}</div>
-        <div class="vm-hist-value rounded num">${money(sel.value_cents, { negative: true })}</div>
+        <div class="vm-hist-value rounded num">${money(sel.value_cents, { negative: true, whole: !!data.estimated })}</div>
         ${invest && pts.length > 1 && html`<div class=${'vm-hist-gain num ' + (gain >= 0 ? 'is-income' : 'is-expense')}>
           ${money(gain, { signed: true, negative: true })}${base > 0 ? ` (${resultText(0, gain / base).replace(/^[^·]*· /, '')})` : ''}
           <span class="vm-hist-when">${scrub != null ? `tot ${shortDate(sel.date)}` : rangeName[shownRange] || ''}</span></div>`}
@@ -126,6 +128,7 @@ export function HistoryCard({ qkey, load, label, color = 'var(--tint)', compare 
     ${pts.length > 1 ? html`<div class="vm-hist-chart">
       <${LineChart} points=${points} compare=${hasCmp ? cmp : null} compareLabel=${cmpDef?.label || ''} color=${lineColor}
         scrub=${scrub} onScrub=${setScrub} height=${desk ? 260 : 180} axis=${desk} markers=${markers}
+        step=${step} baseline=${step ? 'zero' : 'min'}
         label=${`${title}, nu ${euros(pts.at(-1).value_cents)}`} />
       ${!desk && html`<div class="vm-axis" aria-hidden="true"><span>${short(pts[0].date)}</span><span>${short(pts.at(-1).date)}</span></div>`}
     </div>` : null}
@@ -158,7 +161,9 @@ export function VermogenRekening({ params }) {
   return html`<${Screen} title=${a.name} trailing=${edit} class="vm-detail">
     <${HistoryCard} qkey=${`hist:acc:${id}`} load=${(r) => api.accountHistory(id, r)} color=${colorVar(typeColor(a.type))}
       label=${invest ? 'Waarde' : a.type === 'credit' ? 'Open' : 'Saldo'} compare=${invest ? { key: 'invested_cents', label: 'Ingelegd' } : null}
-      trades=${invest && a.has_holdings ? (holdings.data?.holdings || []).flatMap((h) => h.trades || []) : null} />
+      trades=${invest && a.has_holdings ? (holdings.data?.holdings || []).flatMap((h) => h.trades || []) : null}
+      step=${!invest} />
+    ${!invest && html`<${LastPayments} account=${a} />`}
     ${invest && (a.has_holdings
       ? html`<div class="vm-detail-part"><${HoldingsPart} account=${a} /></div>`
       : html`<${Section} title="Nu"><${List}>
@@ -167,6 +172,17 @@ export function VermogenRekening({ params }) {
           ${a.result_cents != null && html`<${Row} title="Resultaat" value=${money(a.result_cents, { signed: true, negative: true })} tone=${toneOf(a.result_cents)} />`}
         </${List}></${Section}>`)}
   </${Screen}>`;
+}
+
+/** The next question after the line: which payments? The latest five, then all of them. */
+function LastPayments({ account }) {
+  const q = useQuery(`tx:acc:${account.id}`, () => api.transactions({ account_id: account.id, limit: 5 }));
+  const items = q.data?.items || [];
+  if (!q.data || !items.length) return null;
+  return html`<${Section} title="Laatste betalingen"
+      link=${{ label: 'Alle', onClick: () => navigate(`/transacties?account_id=${account.id}`) }}>
+    <ul class="inset">${items.map((tx) => html`<${TxRow} key=${tx.id} tx=${tx} date onClick=${() => openTransaction(tx)} />`)}</ul>
+  </${Section}>`;
 }
 
 /* ---------- All investments ---------- */

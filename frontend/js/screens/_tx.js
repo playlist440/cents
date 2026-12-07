@@ -64,7 +64,7 @@ export function BakjeGrid({ value, onPick, sign = 'out', withInternal, first, ex
         class=${'bk-tile' + (c.id === value ? ' is-selected' : '')} style=${{ '--c': colorVar(c.color) }}
         data-cat=${c.id} ref=${tileRef ? (el) => tileRef(c.id, el) : null} onClick=${(e) => onPick(c, e.currentTarget)}>
       <${EmojiTile} emoji=${c.emoji} color=${c.color} size=${size} />
-      <span class="bk-name">${c.name}</span>
+      <span class="bk-name">${tileName(c.name)}</span>
       ${hints && i < 8 && html`<kbd class="bk-key" aria-hidden="true">${i + 2}</kbd>`}
     </button>`)}
   </div>`;
@@ -193,3 +193,12 @@ export function applyTxChange(items, change) {
   }
   return touched ? out : items;
 }
+
+// Long Dutch compounds in a 2-line tile: a soft hyphen where they may break ("Betaal-verzoeken"),
+// never a cut-off letter (hyphenation is off on purpose for everything else).
+const BREAKS = { betaalverzoeken: 6, kinderopvang: 6, verzekeringen: 7, abonnementen: 6, huisdieren: 4,
+  boodschappen: 5, belastingen: 8, toeslagen: 4, vakantiegeld: 8, zorgverzekering: 4 };
+export const tileName = (name) => name.split(' ').map((w) => {
+  const at = BREAKS[w.toLowerCase()];
+  return at && w.length > 10 ? w.slice(0, at) + '\u00AD' + w.slice(at) : w;
+}).join(' ');

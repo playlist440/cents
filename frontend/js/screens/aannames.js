@@ -129,8 +129,7 @@ function Content({ a, settings }) {
 
     ${(a.accounts || []).length > 0 && html`<${List} header="Rekeningen">
       ${a.accounts.map((acc) => html`<${ListRow} key=${acc.id} icon="wallet" iconColor="blue" title=${acc.name}
-        subtitle=${acc.iban ? html`<${Iban} iban=${acc.iban} />` : null}
-        accessory=${html`<span class="sa-src" aria-label=${acc.type_source === 'import' ? 'Soort uit het bankbestand' : 'Soort zelf gekozen'} data-tip=${acc.type_source === 'import' ? 'Uit het bankbestand' : 'Zelf gekozen'}><${Icon} name=${acc.type_source === 'import' ? 'import' : 'person'} size=${14} stroke=${2.2} /></span>`}
+        subtitle=${html`${acc.iban ? html`<${Iban} iban=${acc.iban} /> · ` : ''}<span class="sa-src-word">${acc.type_source === 'import' ? 'soort uit bankbestand' : 'soort zelf gekozen'}</span>`}
         value=${html`<span class="sa-pop">${TYPE_LABEL[acc.type] || acc.type}<${Icon} name="chevron-up-down" size=${12} stroke=${2.4} /></span>`}
         onClick=${(e) => openMenu(e.currentTarget, Object.entries(TYPE_LABEL).map(([t, label]) => ({ label, checked: t === acc.type, onSelect: setType(acc, t) })))}
         label=${`${acc.name}: ${TYPE_LABEL[acc.type] || acc.type}. Wijzig soort`} />`)}
@@ -152,7 +151,7 @@ function Content({ a, settings }) {
         : html`<${ListRow} icon="piggy" iconColor="teal" title="Buffer"
             value=${html`<span class="sa-pop">${bufferLabel}<${Icon} name="chevron-up-down" size=${12} stroke=${2.4} /></span>`}
             onClick=${pickBuffer} label=${`Buffer: ${bufferLabel}. Wijzig`} />`}
-      <li class="field-row"><span class="field-label sa-grow">Betaalrekening niet onder</span>
+      <li class="field-row has-lead"><span class="row-icon sa-lead" style=${{ '--c': 'var(--orange)' }} aria-hidden="true"><${Icon} name="wallet" size=${20} stroke=${1.9} /></span><span class="field-label sa-grow">Betaalrekening niet onder</span>
         <span class="td-stepper">
           <button aria-label="Lager" onClick=${() => stepFloor(-1)} disabled=${(floor.cents ?? 0) <= FLOOR_STEPS[0]}><${Icon} name="minus" size=${16} stroke=${2.4} /></button>
           <span class="td-stepper-value num">${euros(floor.cents ?? 0)}</span>
@@ -161,9 +160,9 @@ function Content({ a, settings }) {
     </${List}>
 
     ${fuel && html`<${List} header="Kleine bedragen">
-      <li class="field-row"><label class="field-label sa-grow" for="sa-fuel">Apart tonen onder ${euros(fuel.below_cents)}</label>
+      <li class="field-row has-lead"><span class="row-icon sa-lead" style=${{ '--c': 'var(--gray)' }} aria-hidden="true"><${Icon} name="filter" size=${20} stroke=${1.9} /></span><label class="field-label sa-grow" for="sa-fuel">Apart tonen onder ${euros(fuel.below_cents)}</label>
         <${Switch} id="sa-fuel" checked=${fuel.enabled} onChange=${(on) => setFuel({ enabled: on })} label=${`Kleine bedragen bij tankstations apart tonen onder ${euros(fuel.below_cents)}`} /></li>
-      ${fuel.enabled && html`<li class="field-row"><span class="field-label sa-grow">Grens</span>
+      ${fuel.enabled && html`<li class="field-row sa-indent"><span class="field-label sa-grow">Grens</span>
         <span class="td-stepper">
           <button aria-label="Lager" onClick=${() => step(-1)} disabled=${fuel.below_cents <= FUEL_STEPS[0]}><${Icon} name="minus" size=${16} stroke=${2.4} /></button>
           <span class="td-stepper-value num">${euros(fuel.below_cents)}</span>
@@ -175,7 +174,7 @@ function Content({ a, settings }) {
 
     <${List} header="Vaste lasten">
       <${ListRow} icon="vaste-lasten" iconColor="indigo" title="Herkend" value=${String(a.recurring_count ?? 0)} chevron onClick=${() => navigate('/vaste-lasten')} />
-      ${(a.recurring_ignored || []).map((it) => html`<${ListRow} key=${it.key} title=${it.name} subtitle="Geen vaste last"
+      ${(a.recurring_ignored || []).map((it) => html`<${ListRow} key=${it.key} class="sa-indent" title=${it.name} subtitle="Geen vaste last"
         accessory=${html`<${Button} size="small" variant="gray" onClick=${() => unignore(it)}>Zet terug</${Button}>`} />`)}
     </${List}>
 
@@ -186,7 +185,7 @@ function Content({ a, settings }) {
         <span class="row-value num">${kinds.length - kinds.filter((k) => muted.has(k.kind)).length} van ${kinds.length} aan</span>
         <span class=${'row-chev sa-chev' + (showKinds ? ' is-open' : '')}><${Icon} name="chevron-right" size=${14} stroke=${2.6} /></span>
       </button></li>
-      ${showKinds && kinds.map((k) => html`<li class="field-row" key=${k.kind}><label class="field-label sa-grow" for=${'sa-k-' + k.kind}>${KIND_LABEL[k.kind] || k.label}</label>
+      ${showKinds && kinds.map((k) => html`<li class="field-row sa-indent" key=${k.kind}><label class="field-label sa-grow" for=${'sa-k-' + k.kind}>${KIND_LABEL[k.kind] || k.label}</label>
         <${Switch} id=${'sa-k-' + k.kind} checked=${!muted.has(k.kind)} onChange=${(on) => toggleKind(k.kind, on)} label=${KIND_LABEL[k.kind] || k.label} /></li>`)}
     </${List}>`}
 
@@ -215,9 +214,9 @@ function PricesPart({ on, setAssumption }) {
   const last = st?.last_ok ? `Bijgewerkt ${shortDate(st.last_ok.slice(0, 10))} · ${st.source}` : st?.held ? 'Nog niet bijgewerkt' : 'Nog geen fondsen';
   // what goes out (only ISINs, once a day after 18:30, ECB exchange rates) is in the (i) glossary
   return html`<${List} header="Koersen">
-    <li class="field-row"><label class="field-label sa-grow" for="sa-prices">Koersen automatisch ophalen</label>
+    <li class="field-row has-lead"><span class="row-icon sa-lead" style=${{ '--c': 'var(--indigo)' }} aria-hidden="true"><${Icon} name="arrow-up-right" size=${20} stroke=${1.9} /></span><label class="field-label sa-grow" for="sa-prices">Koersen automatisch ophalen</label>
       <${Switch} id="sa-prices" checked=${on} onChange=${(v) => setAssumption({ prices_auto: { enabled: v } })} label="Koersen automatisch ophalen" /></li>
-    ${on && html`<${ListRow} class="sa-price-row" title=${last} subtitle=${st?.error ? `Laatste poging lukte niet: ${st.error}` : null}
+    ${on && html`<${ListRow} class="sa-price-row sa-indent" title=${last} subtitle=${st?.error ? `Laatste poging lukte niet: ${st.error}` : null}
       accessory=${html`<${Button} size="small" variant="tinted" onClick=${refresh} loading=${busy} disabled=${!st?.held}>Nu bijwerken</${Button}>`} />`}
   </${List}>`;
 }

@@ -57,3 +57,18 @@
 
 .sa-price-row .row-sub { white-space: normal; overflow-wrap: anywhere; }
 .sa-src { display: inline-flex; color: var(--label-3); margin-right: 8px; }
+
+/* Importgeschiedenis: twelve identical buttons make the list heavy. With a pointer the button
+   shows on hover or keyboard focus (like the insight menus); on touch it is a … menu. */
+@media (hover: hover) and (pointer: fine) {
+  .inst-imp .inst-undo-btn { opacity: 0; transition: opacity 120ms linear; }
+  .inst-imp:hover .inst-undo-btn, .inst-imp:focus-within .inst-undo-btn { opacity: 1; }
+}
+.inst-undo-more { flex: none; color: var(--label-2); }
+
+/* Slimme aannames: every row starts its text in the same column — an icon on a main row, an
+   indent on a row that belongs to the one above */
+.sa .field-row.has-lead { gap: 12px; }
+.sa .sa-lead { flex: none; }
+.sa .field-row.sa-indent, .sa .row.sa-indent { padding-left: 58px; }
+.sa-src-word { color: var(--label-2); }

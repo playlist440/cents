@@ -97,8 +97,8 @@ function ChartCard({ periods, sel, setSel, desk = false }) {
       <${Stat} color="var(--green)" label="Inkomen" cents=${v.income} />
       <${Stat} color="var(--chart-fixed)" label="Vaste lasten" cents=${v.fixed} />
       <${Stat} color="var(--chart-daily)" label="Dagelijks" cents=${v.daily} />
-      <${Stat} color="var(--chart-saved)" label="Gespaard" cents=${v.saved} />
-      ${v.repaid > 0 && html`<${Stat} color="var(--chart-saved)" label="waarvan aflossing" cents=${v.repaid} />`}
+      <${Stat} color="var(--chart-saved)" label="Gespaard" cents=${v.saved}
+        sub=${v.repaid > 0 ? `waarvan aflossing ${euros(v.repaid)}` : null} />
     </div>
     <${BarChart} data=${data} series=${SERIES} height=${desk ? 360 : 200} selected=${sel} onSelect=${setSel}
       line=${{ ...INCOME, values: periods.map((x) => x.income_cents) }} highlight=${periods.length - 1}
@@ -106,10 +106,11 @@ function ChartCard({ periods, sel, setSel, desk = false }) {
   </${Card}>`;
 }
 
-function Stat({ color, label, cents }) {
+function Stat({ color, label, cents, sub = null }) {
   return html`<div class="jo-stat">
     <span class="jo-stat-label"><i style=${{ background: color }}></i>${label}</span>
     <span class="jo-stat-value num">${euros(cents)}</span>
+    ${sub && html`<span class="jo-stat-sub num">${sub}</span>`}
   </div>`;
 }
 

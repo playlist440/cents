@@ -12,7 +12,7 @@ import { html, useEffect, useLayoutEffect, useMemo, useRef, useState } from '../
 import { api } from '../api.js';
 import { useStore, getState, categoryById, tagById, accountById, invalidate } from '../store.js';
 import { replaceQuery, openSheet, hasOpenSheet } from '../router.js';
-import { usePage, useLayout } from '../hooks.js';
+import { usePage, useLayout, useMedia } from '../hooks.js';
 import { money, plural, dayLabel, monthLabel, monthSmart, MONTHS_SHORT, todayISO } from '../format.js';
 import { Screen, NavButton } from '../components/Screen.js';
 import { SearchField, Chip, Button } from '../components/Controls.js';
@@ -190,6 +190,7 @@ export function Transacties({ query }) {
   const page = usePage();
   const layout = useLayout();
   const wide = layout === 'wide';
+  const roomy = useMedia('(min-width: 1440px)');
   const filters = Object.fromEntries(FILTER_KEYS.map((k) => [k, query[k] || '']));
   const [qText, setQText] = useState(filters.q);
   const [selecting, setSelecting] = useState(false);
@@ -315,9 +316,11 @@ export function Transacties({ query }) {
 
   // Columns only when they carry information: Tags when a loaded row has tags, Rekening when
   // the rows come from more than one account. Winkel always gets the flexible width.
-  const showAccount = wide && new Set(items.map((t) => t.account_id)).size > 1;
+  // Below 1440 px the docked inspector leaves no room for Rekening next to Tags: the amount
+  // column must never slide under the inspector.
   const showTags = wide && items.some((t) => t.tag_ids?.length);
-  const txtCols = ['minmax(200px, 1fr)', 'minmax(130px, 180px)', showTags && 'minmax(90px, 200px)', showAccount && 'minmax(96px, 150px)', '100px'].filter(Boolean).join(' ');
+  const showAccount = wide && new Set(items.map((t) => t.account_id)).size > 1 && (roomy || !showTags);
+  const txtCols = ['minmax(160px, 1fr)', 'minmax(110px, 180px)', showTags && 'minmax(0, 200px)', showAccount && 'minmax(0, 150px)', '100px'].filter(Boolean).join(' ');
   const list = html`<div class="tx-main">
     <${Toolbar} qText=${qText} setQText=${setQText} filters=${filters} desk=${wide} showAccount=${showAccount} showTags=${showTags}
       summary=${data && (active || searching) && items.length > 0 && html`<${Summary} data=${data} filters=${filters} />`} />
@@ -482,7 +485,7 @@ function openPeriodMenu(anchor, value, onPick) {
           <div class="mg-months">
             ${MONTHS_SHORT.map((m, i) => {
               const id = `${y}-${String(i + 1).padStart(2, '0')}`;
-              return html`<button class=${'mg-month' + (id === value ? ' is-selected' : '')} disabled=${id < first || id > last}
+              return html`<button class=${'mg-month' + (id === value ? ' is-selected' : '') + (id === last ? ' is-current' : '')} disabled=${id < first || id > last}
                 aria-label=${monthLabel(id)} onClick=${() => { close(); onPick(id); }}>${m}</button>`;
             })}
           </div>

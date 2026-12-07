@@ -19,6 +19,7 @@ import { splitEmoji, nextTagColor } from './_tx.js';
 import { useLayout, usePage, isWide } from '../hooks.js';
 import { openPopover } from '../components/Menu.js';
 import { SettingsSplit } from '../components/SettingsSplit.js';
+import { Icon } from '../icons.js';
 
 /** Mac: tags on the left, the chosen tag on the right (System Settings layout). */
 export function TagsSplit({ active, children }) {
@@ -29,7 +30,10 @@ export function TagsSplit({ active, children }) {
   const row = (t) => ({ id: t.id, label: t.name, emoji: t.emoji || '🏷️', color: t.color, value: t.out_cents ? money(t.out_cents, { whole: true }) : '', dim: t.archived, onClick: () => go(t) });
   const active_ = tags.filter((t) => !t.archived);
   const archived = tags.filter((t) => t.archived);
-  return html`<${SettingsSplit} label="Tags" active=${active} items=${[...active_.map(row), ...(archived.length ? ['-', ...archived.map(row)] : [])]}>${children}</${SettingsSplit}>`;
+  // like System Settings: a "+ Nieuwe tag" row under the list
+  const footer = html`<button type="button" class="ss-add" onClick=${() => openTagEditor(null, {})}>
+    <${Icon} name="plus" size=${14} stroke=${2.4} /> Nieuwe tag</button>`;
+  return html`<${SettingsSplit} label="Tags" active=${active} footer=${footer} items=${[...active_.map(row), ...(archived.length ? ['-', ...archived.map(row)] : [])]}>${children}</${SettingsSplit}>`;
 }
 
 const TAG_EMOJI = ['🏷️', '🛁', '🏡', '✈️', '🏖️', '🎂', '🎁', '🎄', '🚗', '🚲', '👶', '🐶', '🎓', '💍', '🩺', '⚽️', '🎸', '🛠️', '🌱', '🍷', '🎉', '📦', '💼', '🧾'];

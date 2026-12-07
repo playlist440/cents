@@ -138,7 +138,8 @@
 .mg-year { margin-bottom: 10px; }
 .mg-year-label { font: 600 var(--fs-subhead)/1.2 var(--font); margin: 2px 6px 8px; }
 .mg-months { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-.mg-month { height: 40px; border-radius: 10px; font: 500 var(--fs-subhead)/1 var(--font); }
+.mg-month { display: grid; place-items: center; height: 40px; border-radius: 10px; font: 500 var(--fs-subhead)/1 var(--font); text-align: center; }
+.mg-month.is-current:not(.is-selected) { color: var(--tint-text, var(--tint)); font-weight: 700; }   /* this month, like today in a calendar */
 .mg-month.is-selected { background: var(--tint); color: var(--on-tint); }
 .mg-month:disabled { color: var(--label-4); }
 /* Maand / Jaar picker (Overzicht) */
@@ -257,6 +258,8 @@
   background: var(--bg-grouped-2);
 }
 .field-row.is-block { display: block; padding: 14px 16px; }
+.field-row > .segmented { flex: 1; }   /* a segmented control in a form spans the row */
+.field-row.sub-from { gap: var(--s2, 8px); padding-block: 8px; }
 .field-label { flex: none; min-width: 84px; font: 400 var(--fs-body)/1.25 var(--font); }
 .field-input {
   flex: 1;
@@ -276,7 +279,7 @@
 .field-input::placeholder { color: var(--placeholder); }
 .field-input:focus { outline: none; }
 .field-label + .field-input { text-align: right; }
-.amount-prefix + .field-input { flex: 0 0 auto; width: auto; text-align: right; }
+.amount-prefix + .field-input { flex: 0 0 auto; width: 9ch; text-align: right; font-variant-numeric: tabular-nums; }   /* € in one column */
 .amount-prefix { color: var(--label-2); margin-left: auto; }
 .date-input {
   flex: 0 0 auto;
@@ -306,7 +309,7 @@
   display: flex;
   align-items: baseline;
   justify-content: center;
-  gap: 4px;
+  gap: .2em;   /* "€ 0", the house style */
   padding: 10px 0 18px;
   font: 700 3rem/1.1 var(--font-rounded);
   letter-spacing: -.02em;
@@ -397,6 +400,7 @@
   background: var(--fill-3);
 }
 .segmented.seg-small { height: 28px; min-width: 156px; }
+@media (max-width: 999px) { .segmented.seg-small { height: 32px; } }   /* a thumb, not a cursor: the regular height on the phone */
 .seg-thumb {
   position: absolute;
   top: 2px; bottom: 2px; left: 2px;
@@ -563,6 +567,8 @@
 /* ---------- Emoji and colour pickers ---------- */
 .emoji-picker { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 8px 0 20px; }
 .emoji-current { position: relative; display: inline-block; cursor: text; }
+.emoji-picker.is-collapsed { padding-bottom: 12px; }
+button.emoji-current { padding: 0; border: 0; background: none; cursor: pointer; }
 .emoji-current::after {
   content: "";
   position: absolute;
@@ -765,16 +771,19 @@
 .menu-label { white-space: nowrap; }
 .menu-item:disabled { color: var(--label-3); }
 .menu-check { width: 18px; display: flex; color: var(--label); }
-.menu-label { flex: 1; }
+.menu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .menu-sep { height: 8px; background: var(--fill-4); }
 .menu { display: flex; flex-direction: column; }
 .menu-scroll { overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
 .menu-emoji { width: 22px; flex: none; text-align: center; font-size: 16px; line-height: 1; }
 .menu-kbd { flex: none; font: 400 var(--fs-footnote)/1 var(--font); color: var(--label-2); letter-spacing: .04em; }
 .menu-header { padding: 8px 16px 4px 36px; font: 600 var(--fs-caption1)/1.2 var(--font); color: var(--label-2); }
-.menu-item > svg { flex: none; }
+.menu-item > svg, .menu-icon { flex: none; display: flex; }
 .menu-item.is-open { background-color: var(--fill-3); }
 .menu.is-popover { overflow: auto; background: var(--bg-elevated); }   /* text to read: no see-through */
+
+/* a sheet on its way out no longer catches clicks */
+.sheet-layer.is-closing, .sheet-layer.is-closing * { pointer-events: none !important; }
 
 /* ---------- Toast ---------- */
 .toast-host {
@@ -788,6 +797,8 @@
   pointer-events: none;
 }
 .has-tabbar .toast-host { bottom: calc(var(--chrome-bottom) + 12px); }
+/* a sheet covers the tab bar: the toast sits at the bottom of the sheet, not over its middle */
+.has-tabbar:has(.sheet-layer:not(.is-closing)) .toast-host { bottom: calc(var(--sab) + 12px); }
 .has-sidebar .toast-host { left: var(--sidebar-w); }
 .toast {
   pointer-events: auto;
@@ -982,7 +993,11 @@
 
 /* Account numbers (components/Iban.js) */
 .iban { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-variant-numeric: tabular-nums; }
-.iban.is-masked { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; text-decoration-color: var(--label-3); }
+.iban.is-masked { position: relative; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; text-decoration-color: var(--label-3); }
 .iban-text { user-select: text; -webkit-user-select: text; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .02em; }
 .iban-copy { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--tint-text, var(--tint)); cursor: pointer; flex: none; }
 .iban-copy:hover { background: var(--fill-3); }
+/* the masked number and the copy button: a finger-sized target without moving the text */
+.iban.is-masked::after { content: ""; position: absolute; inset: -14px -4px; }
+.iban-copy { position: relative; }
+.iban-copy::after { content: ""; position: absolute; inset: -10px; }

@@ -72,7 +72,7 @@ export function PaceChart({ actual = [], typical = [], height = 64, color = 'var
       </defs>`}
       ${ticks.map((v) => v !== 0 && html`<g>
         <line x1="0" x2=${plotW} y1=${y(v)} y2=${y(v)} class="axis-grid" />
-        <text x=${plotW + 8} y=${y(v) + 4} class="axis-label">${axisMoney(v)}</text>
+        <text x=${plotW + 8} y=${y(v) + 4} class="axis-label">${axisMoney(v, Math.max(...ticks.map(Math.abs)))}</text>
       </g>`)}
       <line x1="0" x2=${plotW} y1=${bottom - 0.5} y2=${bottom - 0.5} class="axis-base" />
       ${neg && html`<line x1="0" x2=${plotW} y1=${y0} y2=${y0} class="axis-base pace-zero" />`}

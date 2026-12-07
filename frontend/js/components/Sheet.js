@@ -23,7 +23,9 @@ export function SheetHost() {
   const sheets = useSheets();
   // While a sheet is open the app behind it is inert (no focus, no clicks, hidden from AT).
   const anyOpen = sheets.some((s) => !s.closing);
-  useEffect(() => {
+  // layout effect: lifted in the same commit as the close, not a frame later (a click on the
+  // sidebar right after Escape must land)
+  useLayoutEffect(() => {
     for (const el of document.querySelectorAll('.shell > .main, .shell > .sidebar, .shell > .tabbar, .shell > .skip-link')) {
       if (anyOpen) el.setAttribute('inert', ''); else el.removeAttribute('inert');
     }
@@ -231,7 +233,8 @@ export function Sheet({ title, leading, trailing, detents = 'fit', children, cla
     <${Icon} name="xmark" size=${15} stroke=${2.6} />
   </button>`;
 
-  return html`<div class=${'sheet-layer' + (desktop ? ' is-desk' : '')} style=${{ zIndex: 100 + (ctx.depth || 0) * 2 }}>
+  // closing: the fading layer lets clicks through (a sidebar click right after Esc must work)
+  return html`<div class=${'sheet-layer' + (desktop ? ' is-desk' : '') + (ctx.closing ? ' is-closing' : '')} style=${{ zIndex: 100 + (ctx.depth || 0) * 2 }}>
     <div class="sheet-scrim" ref=${scrim} onClick=${ctx.close} aria-hidden="true"></div>
     <div class=${'sheet ' + cls + (detentList.includes('large') ? ' has-detents' : '') + (footer ? ' has-foot' : '')} ref=${panel} role="dialog" aria-modal="true" onKeyDown=${onKeyDown}
       aria-labelledby=${title ? titleId : null} aria-label=${title ? null : label} tabindex="-1">

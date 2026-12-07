@@ -42,6 +42,8 @@
 
 /* Vrij vermogen: verdelingsbalk onder het grote getal, daarna het totaal bij de grafiek */
 .vm-mix { margin: 14px 0 12px; }
+.vm-mix-block { margin: 20px 0 0; }
+.vm-mix-block .vm-mix { margin: 0; padding: 14px 16px 12px; border-radius: var(--r-list); background: var(--bg-grouped-2); box-shadow: var(--card-shadow); }
 .vm-mix-bar { display: flex; gap: 3px; height: 10px; border-radius: 5px; overflow: hidden; }
 .vm-mix-bar > span { background: var(--c); min-width: 4px; }
 .vm-mix-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font: 400 var(--fs-footnote)/1.3 var(--font); color: var(--label-2); }
@@ -143,10 +145,16 @@
 .vm-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; border-radius: var(--r-list, 12px); overflow: hidden; background: var(--sep); }
 .vm-stat { background: var(--bg-grouped-2, var(--surface)); padding: 12px 14px; min-width: 0; }
 .vm-stat-k { font: 400 var(--fs-footnote)/1.3 var(--font); color: var(--label-2); }
-.vm-stat-v { font: 600 var(--fs-body)/1.3 var(--font); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vm-stat-v { font: 600 var(--fs-body)/1.3 var(--font); margin-top: 2px; white-space: normal; }   /* "€ 96,75 (€ 10,75 minder)" wraps, never cut */
 .vm-stat-v.is-income { color: var(--green-text); }
 .vm-stat-v.is-expense { color: var(--red-text); }
-@media (min-width: 900px) { .vm-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+/* no empty grey cell: the last figure takes the rest of its row (the gaps are the separators) */
+@media (max-width: 899px) { .vm-stat:last-child:nth-child(odd) { grid-column: 1 / -1; } }
+@media (min-width: 900px) {
+  .vm-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .vm-stat:last-child:nth-child(3n+1) { grid-column: 1 / -1; }
+  .vm-stat:last-child:nth-child(3n+2) { grid-column: span 2; }
+}
 .vm-detail .section { margin-top: 26px; }
 .vm-detail .list-group { margin-top: 0; }
 @media (min-width: 1000px) {
@@ -168,3 +176,8 @@
 .wo-ltv-tick i { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); font: 500 11px/1 var(--font); font-style: normal; color: var(--label-3, var(--label-2)); }
 .wo-ltv-tick.is-band i { color: var(--label); font-weight: 700; }
 .vm-woning .vm-stats + .vm-stats { margin-top: 12px; }
+/* Renteherziening: the date as title, the parts and the change on lines of their own (they wrap,
+   never cut off behind the amount) */
+.wo-reset .row-sub { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; white-space: normal; overflow: visible; text-align: left; }
+.wo-reset-line { max-width: 100%; white-space: normal; }
+.wo-reset .row-main { min-width: 0; }

@@ -116,11 +116,28 @@ function Pillars({ data, accounts }) {
   const parts = [bank, hasInvest ? invest : 0, home && data.home.included ? home : 0].map((v) => Math.max(0, v || 0));
   const whole = parts.reduce((t, v) => t + v, 0);
   const share = (v) => (whole > 0 && v > 0 ? Math.round((v / whole) * 100) : null);
-  return html`<div class="vm-pillars">
+  return html`${whole > 0 && html`<${Mix} data=${data} accounts=${accounts} />`}<div class="vm-pillars">
     <${BankPillar} accounts=${accounts} total=${bank} share=${share(bank)} />
     <${InvestPillar} accounts=${accounts} total=${invest} share=${share(invest)} />
     <${HomePillar} home=${data.home} share=${data.home?.included ? share(home) : null} />
   </div>`;
+}
+
+/** Verdeling: how the whole net worth is spread over the pillars (its own block: the hero is
+ *  Geld op de bank, this is about the total). */
+function Mix({ data, accounts }) {
+  const { bank, invest, home, hasInvest } = pillarSplit(data, accounts);
+  const segs = [['bank', 'Bank', bank], hasInvest && ['invest', 'Beleggingen', invest],
+    home != null && data.home?.included && ['home', 'Woning', home]].filter(Boolean).map(([k, l, v]) => [k, l, Math.max(0, v || 0)]);
+  const whole = segs.reduce((t, [, , v]) => t + v, 0);
+  if (segs.length < 2 || whole <= 0) return null;
+  return html`<section class="vm-mix-block" aria-label="Verdeling">
+    <h3 class="list-header">Verdeling</h3>
+    <div class="vm-mix" role="img" aria-label=${'Verdeling: ' + segs.map(([, l, v]) => `${l} ${Math.round(v / whole * 100)}%`).join(', ')}>
+      <div class="vm-mix-bar">${segs.map(([k, , v]) => v > 0 && html`<span key=${k} style=${{ flexGrow: v, '--c': colorVar(PILLAR_COLORS[k]) }}></span>`)}</div>
+      <div class="vm-mix-legend">${segs.map(([k, l, v]) => html`<span key=${k} style=${{ '--c': colorVar(PILLAR_COLORS[k]) }}><i></i>${l} <b class="num">${Math.round(v / whole * 100)}%</b></span>`)}</div>
+    </div>
+  </section>`;
 }
 
 function PillarHead({ kind, icon, title, cents, share, note, to, excluded = false }) {
@@ -144,7 +161,8 @@ const Fact = ({ label, value, tone }) => html`<div class="vm-p-fact"><span>${lab
 function PillarRows({ list }) {
   return html`<div class="vm-p-rows">${list.map((a) => {
     const t = typeInfo(a.type);
-    const main = a.type === 'credit' ? money(-(a.outstanding_cents || 0), { negative: true })
+    // a credit card shows what is open, not as a negative number (DECISIONS 2026-11-14)
+    const main = a.type === 'credit' ? money(a.outstanding_cents || 0)
       : a.balance_cents == null ? '—' : money(a.balance_cents, { negative: true });
     return html`<button class="vm-p-row" key=${a.id} onClick=${() => navigate(accountPath(a))} aria-label=${`${a.name}, ${main}. Open`}>
       <span class="vm-p-dot" style=${{ '--c': colorVar(t.color) }}><${Icon} name=${t.icon} size=${14} stroke=${2} /></span>
@@ -167,7 +185,7 @@ function BankPillar({ accounts, total, share }) {
       ${checking.length > 0 && html`<${Fact} label="Betaalrekening${checking.length > 1 ? 'en' : ''}" value=${money(sum(checking), { negative: true })} />`}
       ${savings.length > 0 && html`<${Fact} label="Sparen" value=${money(sum(savings), { negative: true })} />`}
       ${fixed.length > 0 && html`<${Fact} label="Vast (niet vrij)" value=${money(sum(fixed), { negative: true })} />`}
-      ${credit.length > 0 && html`<${Fact} label="Creditcard open" value=${money(-open, { negative: true })} />`}
+      ${credit.length > 0 && html`<${Fact} label="Creditcard open" value=${money(open)} />`}
     </div>
     <${PillarRows} list=${[...checking, ...savings, ...fixed, ...credit]} />
   </section>`;
@@ -270,17 +288,10 @@ function Hero({ data, accounts, desk = false }) {
   const span = range === '6m' ? 'in 6 maanden' : range === '1j' ? 'in een jaar' : pts.length ? `sinds ${monthLabel(pts[0].month)}` : '';
   // Vrij vermogen = geld op de bank (betaal- en spaarrekeningen, min wat open staat op de
   // creditcard). De balk eronder toont hoe het hele vermogen over de drie pijlers verdeeld is.
-  const { bank, free, invest, home, hasInvest } = pillarSplit(data, accounts || data.accounts || []);
-  const segs = [['bank', 'Bank', bank], hasInvest && ['invest', 'Beleggingen', invest],
-    home != null && data.home?.included && ['home', 'Woning', home]].filter(Boolean).map(([k, l, v]) => [k, l, Math.max(0, v || 0)]);
-  const whole = segs.reduce((t, [, , v]) => t + v, 0);
+  const { free } = pillarSplit(data, accounts || data.accounts || []);
   return html`<section class="vm-hero" aria-label="Vermogen">
     <div class="vm-hero-label">Geld op de bank</div>
     <div class="vm-hero-amount rounded"><${Amount} cents=${free} whole animate negative /></div>
-    ${segs.length > 1 && whole > 0 && html`<div class="vm-mix" role="img" aria-label=${'Verdeling: ' + segs.map(([, l, v]) => `${l} ${Math.round(v / whole * 100)}%`).join(', ')}>
-      <div class="vm-mix-bar">${segs.map(([k, , v]) => v > 0 && html`<span key=${k} style=${{ flexGrow: v, '--c': colorVar(PILLAR_COLORS[k]) }}></span>`)}</div>
-      <div class="vm-mix-legend">${segs.map(([k, l, v]) => html`<span key=${k} style=${{ '--c': colorVar(PILLAR_COLORS[k]) }}><i></i>${l} <b class="num">${Math.round(v / whole * 100)}%</b></span>`)}</div>
-    </div>`}
     <div class="vm-total">
       <span class="vm-total-label">${sel ? `Totaal eind ${monthLabel(sel.month)}` : 'Totaal vermogen'}</span>
       <span class="vm-total-amount num">${money(value, { whole: true, negative: true })}</span>
@@ -702,7 +713,7 @@ function HomeValue({ m, onChange }) {
     </${List}>
     ${m.home_values.length > 1 && html`<${List} header="Eerdere waarden">
       ${[...m.home_values].reverse().map((v) => html`<${ListRow} key=${v.id} title=${v.kind === 'woz' ? `WOZ ${v.date.slice(0, 4)}` : longDate(v.date)}
-        subtitle=${v.kind && v.kind !== 'woz' ? HOME_KIND[v.kind] : v.kind === 'woz' ? `peildatum ${longDate(v.date)}` : null} value=${html`<span class="num">${money(v.value_cents)}</span>`}
+        subtitle=${v.kind && v.kind !== 'woz' ? HOME_KIND[v.kind] : v.kind === 'woz' ? `peildatum ${longDate(v.date)}` : null} value=${html`<span class="num">${euros(v.value_cents)}</span>`}
         onClick=${(e) => remove(e, v)} label=${`${longDate(v.date)}, ${money(v.value_cents)}. Opties`} />`)}
     </${List}>`}`;
 }

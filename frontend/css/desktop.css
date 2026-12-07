@@ -197,8 +197,11 @@
     .ov-tiles-col .tile .tile-value { font-size: 1.375rem; }
     .ov-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
     .ov-side > .ov-pots { grid-column: 1 / -1; }
-    .tx-screen.is-split .tx-split.tx-split { grid-template-columns: minmax(0, 1fr) 340px; }
     .txt-row .txt-city { display: none; }
+  }
+  /* Up to 1365 px the inspector is narrower, so the worksheet keeps its amount column. */
+  @media (max-width: 1365px) {
+    .tx-screen.is-split .tx-split.tx-split { grid-template-columns: minmax(0, 1fr) 340px; }
     .tx-screen.is-split .txt-head, .tx-screen.is-split .txt-row { column-gap: 10px; }
   }
 
@@ -216,7 +219,13 @@
     letter-spacing: -.006em;
   }
   .menu-item + .menu-item { box-shadow: none; }
-  .menu-item > svg { color: var(--label-2); }
+  .menu-item > svg, .menu-icon { color: var(--label-2); }
+  /* macOS menus: icons in a column on the left, after the check column; rows without an icon
+     keep their text in line with the others */
+  .menu-check { order: -2; }
+  .menu-icon { order: -1; width: 16px; justify-content: center; }
+  .menu-icon svg { width: 16px; height: 16px; }
+  .menu-scroll:has(.menu-icon) .menu-item:not(:has(.menu-icon)):not(:has(.menu-emoji)) .menu-label { padding-left: 22px; }
   .menu-check { width: 16px; justify-content: center; }
   .menu-sep { height: 1px; margin: 5px 8px; background: var(--sep); }
   .menu-header { padding: 6px 10px 3px 26px; }
@@ -224,7 +233,8 @@
     background-color: var(--tint);
     color: var(--on-tint);
   }
-  .menu-item:hover:not(:disabled) > svg, .menu-item:hover:not(:disabled) .menu-kbd,
+  .menu-item:hover:not(:disabled) > svg, .menu-item:hover:not(:disabled) .menu-kbd, .menu-item:hover:not(:disabled) .menu-icon,
+  .menu-item:focus-visible .menu-icon, .menu-item.is-open .menu-icon,
   .menu-item:focus-visible > svg, .menu-item:focus-visible .menu-kbd, .menu-item.is-open > svg,
   .menu-item:hover:not(:disabled) .menu-check, .menu-item:focus-visible .menu-check { color: var(--on-tint); }
   .menu-item.is-destructive:hover:not(:disabled), .menu-item.is-destructive:focus-visible { background-color: var(--red-text); color: var(--bg); }
@@ -360,6 +370,12 @@
   .sheet-layer.is-desk .sheet-header { min-height: 50px; }
   .sheet-btn { height: 30px; padding: 0 8px; border-radius: 7px; font-size: var(--fs-body); }
   .sheet-pad { padding: 4px 18px 14px; }
+  /* Confirmation = a macOS alert: room above the icon, the two buttons side by side with equal
+     widths and the action on the right (the sheet-pad rule above must not win here) */
+  .sheet-layer.is-desk .kit-confirm-body { padding: 28px 24px 20px; }
+  .sheet-layer.is-desk .kit-confirm-actions { flex-direction: row-reverse; gap: 10px; }
+  .sheet-layer.is-desk .kit-confirm-actions > * { flex: 1 1 0; min-width: 0; }
+  .sheet-layer.is-desk .kit-confirm-actions .btn-plain { background: var(--fill-3); color: var(--label); }
   .sheet-close { width: 24px; height: 24px; }
   /* Mac modality: the sheet's Annuleer / primary pair sits bottom-right */
   .sheet-foot { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px 16px; box-shadow: inset 0 var(--hair) 0 var(--sep); }
@@ -432,7 +448,7 @@
   .ov-where .capsule-wrap { margin: 2px 0 14px; }
   .ov-wt { --dt-cols: minmax(0, 1fr) 84px 60px minmax(0, 112px); margin: 0 -10px; column-gap: 12px; }
   .ov-wt .dt-head, .ov-wt .dt-row { column-gap: 12px; }
-  .ov-wt-name { display: grid; grid-template-columns: 24px minmax(110px, 1fr) minmax(40px, 96px); align-items: center; column-gap: 10px; }
+  .ov-wt-name { display: grid; grid-template-columns: 24px minmax(140px, 1fr) minmax(32px, 72px); align-items: center; column-gap: 10px; }
   .ov-wt-label { overflow: hidden; text-overflow: ellipsis; }
   .ov-wt-track { display: block; height: 4px; border-radius: 2px; background: var(--fill-4); overflow: hidden; }
   .ov-wt-track span { display: block; height: 100%; border-radius: 2px; }
@@ -746,7 +762,8 @@
   .jo-card .jo-ly { padding: 0; background: none; box-shadow: none; }
   .jo-card .list-group { margin: 0 -14px -8px; }
   .jo-card .inset { background: transparent; }
-  .jo-dt { --dt-cols: minmax(0, 1.4fr) minmax(90px, 150px) 92px 92px; margin: 0 -10px; }
+  .jo-dt { --dt-cols: minmax(150px, 1.4fr) minmax(64px, 120px) 92px 92px; margin: 0 -10px; }   /* the name before the sparkline */
+  @media (min-width: 1440px) { .jo-dt { --dt-cols: minmax(150px, 1.4fr) minmax(90px, 150px) 92px 92px; } }
   .jo-dt-name { display: flex; align-items: center; gap: 10px; }
   .jo-dt-name span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .jo-dt-spark { display: flex; }
@@ -778,6 +795,8 @@
   }
   .ss-list { display: flex; flex-direction: column; gap: 1px; }
   .ss-sep { height: 1px; margin: 5px 8px; background: var(--sep); }
+  .ss-add { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; padding: 6px 8px; border-radius: 7px; color: var(--tint-text, var(--tint)); font: 500 var(--fs-subhead)/1.2 var(--font); }
+  .ss-add:hover { background: var(--fill-4); }
   .ss-item {
     display: flex;
     align-items: center;

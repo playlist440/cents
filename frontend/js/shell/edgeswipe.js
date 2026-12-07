@@ -1,7 +1,7 @@
 // Interactive edge-swipe back for pushed screens. Only in standalone (Home Screen) mode:
 // in Safari tabs the browser's own edge gesture already navigates back. `?swipe=1` forces it.
 
-import { current, previousEntry, parse, back, hasOpenSheet, scrollMemory } from '../router.js';
+import { current, previousEntry, parse, back, hasOpenSheet, scrollMemory, match } from '../router.js';
 import { outlet } from './outlet.js';
 import { isStandalone, isWide } from '../hooks.js';
 
@@ -28,6 +28,7 @@ export function installEdgeSwipe() {
     const prevFull = previousEntry();
     if (!prevFull) return;
     const prevKey = parse(prevFull).path;
+    if (match(prevKey)?.route.tab !== r.route.tab) return;   // another tab is not "back" (see resolveBack)
     const cur = outlet.el(r.path);
     const prev = outlet.el(prevKey);
     if (!cur || !prev || prev === cur) return;

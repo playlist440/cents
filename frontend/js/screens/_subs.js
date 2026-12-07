@@ -6,7 +6,7 @@ import { html, useEffect, useState } from '../vendor/preact-htm.js';
 import { api } from '../api.js';
 import { invalidate, categoryById } from '../store.js';
 import { todayISO, shortDate, money } from '../format.js';
-import { Segmented, Button } from '../components/Controls.js';
+import { Segmented, Button, Chip } from '../components/Controls.js';
 import { List, ListRow } from '../components/List.js';
 import { TextField, AmountField, DateField } from '../components/Fields.js';
 import { Sheet, SheetButton } from '../components/Sheet.js';
@@ -51,6 +51,7 @@ function SubscriptionSheet({ close, it }) {
   return html`<${Sheet} title=${it ? 'Abonnement' : 'Abonnement toevoegen'}
       leading=${html`<${SheetButton} onClick=${close}>Annuleer</${SheetButton}>`}
       trailing=${html`<${SheetButton} bold onClick=${save} disabled=${!ok || busy}>Bewaar</${SheetButton}>`}>
+    <div class="sheet-pad">
     <${List}>
       <${TextField} label="Naam" value=${name} onInput=${setName} placeholder="Bijvoorbeeld Spotify" maxLength=${80} autoFocus=${!it} />
       <${AmountField} label="Bedrag" cents=${cents} onChange=${setCents} />
@@ -61,12 +62,13 @@ function SubscriptionSheet({ close, it }) {
       <${ListRow} title="Bakje" value=${cat ? `${cat.emoji} ${cat.name}` : 'Geen'} chevron
         onClick=${() => openSheet(PickBakjeSheet, { value: catId, onPick: (c) => setCatId(c.id) })} />
       <${TextField} label="Betaald met" value=${from} onInput=${setFrom} placeholder="Creditcard of Privérekening" maxLength=${60} />
-      <li class="field-row">${FROM.map((f) => html`<button type="button" class="section-link" style="margin-right:16px" onClick=${() => setFrom(f)}>${f}</button>`)}</li>
+      <li class="field-row sub-from">${FROM.map((f) => html`<${Chip} key=${f} selected=${from === f} onClick=${() => setFrom(f)}>${f}</${Chip}>`)}</li>
     </${List}>
     ${it && html`<${List}>
       <li class="field-row vm-add-row"><${Button} variant="gray" size="medium" block onClick=${stop} disabled=${busy}>${it.end_date ? 'Loopt weer' : 'Opgezegd'}</${Button}></li>
       <li class="field-row vm-add-row"><${Button} variant="plain" size="medium" block onClick=${remove} disabled=${busy}>Verwijder…</${Button}></li>
     </${List}>`}
+    </div>
   </${Sheet}>`;
 }
 
@@ -95,6 +97,7 @@ function PinSheet({ close, tx }) {
   return html`<${Sheet} title="Markeer als abonnement" detents=${['medium', 'large']}
       leading=${html`<${SheetButton} onClick=${close}>Annuleer</${SheetButton}>`}
       trailing=${html`<${SheetButton} bold onClick=${save} disabled=${!data || busy}>Bewaar</${SheetButton}>`}>
+    <div class="sheet-pad">
     ${error && html`<${List} footer=${error.message}></${List}>`}
     ${rule && html`<${List} header="Precies gelijk">
       <${ListRow} title="Naam" value=${tx.merchant_name} />
@@ -106,5 +109,6 @@ function PinSheet({ close, tx }) {
       ${data.transactions.map((x) => html`<${ListRow} key=${x.id} title=${shortDate(x.date)} subtitle=${x.description || ''}
         value=${html`<span class="num">${money(x.amount_cents)}</span>`} />`)}
     </${List}>`}
+    </div>
   </${Sheet}>`;
 }

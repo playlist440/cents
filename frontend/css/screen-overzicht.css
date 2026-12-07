@@ -124,6 +124,7 @@
 .chk-warn-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .chk-warn-title { font: 600 var(--fs-subhead)/1.35 var(--font); color: var(--label); }
 .chk-warn-sub { font: 400 var(--fs-subhead)/1.35 var(--font); color: var(--label-2); }
+.chk-warn-sub.num { white-space: normal; }   /* a sentence: it wraps (the amount stays tabular) */
 .ov-tiles-col .chk-warn { margin-bottom: 0; }
 
 /* Nog te besteden: amount with "≈ € X per dag" beside it; buffer bar; pace header. */
@@ -181,8 +182,8 @@
 
 /* Voorkom een tekort: the cut per bakje until the low point */
 .chk-cuts { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
-.chk-cuts li { display: flex; justify-content: space-between; gap: 12px; font: 400 var(--fs-subhead)/1.35 var(--font); color: var(--label-2); }
-.chk-cut-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chk-cuts li { display: flex; justify-content: space-between; gap: 12px; min-width: 0; font: 400 var(--fs-subhead)/1.35 var(--font); color: var(--label-2); }
+.chk-cut-name { min-width: 6em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chk-cut-amt { flex: none; }
 .chk-warn.has-cuts { align-items: flex-start; }
 .chk-warn.has-cuts .chk-warn-text { flex: 1; }

@@ -4,14 +4,18 @@
 // (desktop toolbar, Meer on the iPhone) opens it as a sheet; the screens themselves show
 // figures, labels and visual rules, not sentences. Other screens add or adjust entries in WORDS.
 
-import { html } from '../vendor/preact-htm.js';
+import { html, useState, useEffect, useRef } from '../vendor/preact-htm.js';
 import { Screen } from '../components/Screen.js';
 import { List } from '../components/List.js';
 import { Sheet } from '../components/Sheet.js';
-import { openSheet } from '../router.js';
+import { openSheet, current } from '../router.js';
+import { SearchField } from '../components/Controls.js';
 import { useLayout } from '../hooks.js';
 
+// Groups: a string entry starts the next group (its header). The (i) opens at the group of the
+// screen you are on (GROUP_OF).
 const WORDS = [
+  'Algemeen',
   ['Bakje', 'Een soort uitgave of inkomen, zoals Boodschappen of Wonen. Elke betaling komt in één bakje; zo zie je waar het geld heen gaat.'],
   ['Sorteren', 'Een bakje kiezen voor betalingen die Cents niet herkende. Wat je één keer kiest, onthoudt Cents voor die winkel.'],
   ['Potje', 'Geld dat je opzij zet voor een doel, zoals een vakantie. Maand: elke maand erin en die maand op. Jaar: hetzelfde als Maand, maar met een jaarcyclus: elke maand erin en één of een paar keer per jaar eruit, zoals onderhoud van de auto of cadeaus in december. Daarna is het leeg en begint de volgende ronde; de maand van de uitgave komt elk jaar terug. Doel: een bedrag op een datum. Buffer: altijd een vast bedrag.'],
@@ -43,7 +47,8 @@ const WORDS = [
   ['Saldo sluit niet aan', 'Het saldo na een dag past niet bij het saldo ervoor plus de betalingen: daar mist waarschijnlijk een import.'],
   ['Met de hand toegevoegd abonnement', 'Voor abonnementen die niet in je bankbestand staan, zoals op een privérekening. Ze tellen mee in je abonnementen, niet in je vaste lasten of Nog te besteden.'],
   ['Verdelen en bezitting', 'Een grote aankoop die je jaren gebruikt, kun je over maanden verdelen. Iets dat je later verkoopt, zoals een auto, wordt een bezitting: elke maand telt het waardeverlies.'],
-  // Vermogen
+  ['Geen persoonlijk advies', 'Cents rekent met wat jij invult en met vuistregels. Het is geen persoonlijk financieel advies: je geldverstrekker, je broker en de Belastingdienst zijn leidend.'],
+  'Vermogen',
   ['Geld op de bank', 'Je betaal- en spaarrekeningen min wat open staat op de creditcard. Potjes en buffer zitten erin, vaste rekeningen niet.'],
   ['Vaste rekening', 'Een deposito of termijnrekening. Telt mee in je vermogen, maar niet als vrij geld: niet in Geld op de bank, Nog te besteden en de buffer.'],
   ['Doorgestreept bedrag', 'Telt niet mee in je totale vermogen, zoals pensioen (pas later beschikbaar). Aanzetten kan met Meetellen in vermogen. Bij een betaling: die telt niet als uitgave of inkomen, omdat hij bij een bezitting hoort.'],
@@ -52,36 +57,62 @@ const WORDS = [
   ['Resultaat en koersresultaat', 'Resultaat: wat je beleggingen opleverden, met dividend en na kosten. Koersresultaat: alleen wat de koersen deden. Dividend dat op je bankrekening kwam of kosten die je apart betaalde, zitten wel in het resultaat maar niet in de waarde.'],
   ['Geschat', 'Tussen de bedragen die je zelf invulde rekent Cents met je overboekingen en aflossingen. Bij beleggingen: geld bij de broker dat nog niet belegd is.'],
   ['Overwaarde', 'Woningwaarde (je laatste taxatie, WOZ of koopsom) min de openstaande hypotheek. De schuld schat Cents vanaf je laatste jaaropgave, min wat je sindsdien aflost. De WOZ loopt ruim een jaar achter en is geen verkoopprijs.'],
+  ['Waardeverlies', 'Een bezitting verliest elke maand wat waarde, tot de verwachte verkoopprijs; gelijkmatig of sneller in het begin, zoals bij een auto. Verkoop je voor meer of minder dan de waarde in Cents, dan telt het verschil één keer.'],
+  'Woning en hypotheek',
   ['Jaaropgave hypotheek', 'Neem per leningdeel het restant op 1 januari en 31 december en de betaalde rente over; afgelost rekent Cents uit. Nieuwe lening dat jaar: vul bij 1 januari 0 in en daarna het bedrag bij ingang.'],
   ['Leningdeel', 'Vul per deel de vorm, rente, rentevast tot, einddatum en hoofdsom in (op je offerte of in de app van je geldverstrekker). Daarmee rekent Cents het verloop tot de einddatum, met betaling achteraf per maand en een twaalfde van de jaarrente. Het blijft een schatting: het aflossingsoverzicht van je geldverstrekker is leidend.'],
   ['Schuld tegenover woningwaarde', 'Je schuld gedeeld door de laatste woningwaarde (LTV). Geldverstrekkers rekenen een lagere rente in een lagere risicoklasse, meestal per 10% (60, 70, 80, 90, 100%). Kom je eronder, vraag dan een lagere rente aan; soms gaat het vanzelf. Geldverstrekkers rekenen met een taxatie, niet met de WOZ: Cents gebruikt je laatste taxatie als die er is. Met NHG geldt meestal één tarief.'],
   ['Renteaftrek en eigenwoningforfait', 'De rente van je hypotheek mag je aftrekken, maar je telt een klein deel van de WOZ-waarde (het eigenwoningforfait, 0,35%) op bij je inkomen. Het verschil maal het aftrektarief krijg je terug, bijvoorbeeld via een voorlopige aanslag. De WOZ die telt is die van 1 januari van het jaar ervoor. Cents rekent per kalenderjaar met het hoogste aftrektarief; met een lager inkomen krijg je iets minder terug. Een aflossingsvrij deel van 2013 of later is meestal niet aftrekbaar (met overgangsrecht wel); dat zet je per leningdeel. Is het forfait hoger dan je rente, dan telt maar een deel van het verschil (Wet Hillen).'],
   ['Renteherziening', 'Aan het eind van de rentevaste periode krijgt een leningdeel een nieuwe rente. Cents rekent dan met de aanname bij Woning en berekent de maandlast opnieuw over de looptijd die over is.'],
   ['Extra aflossen', 'Meestal mag je per jaar 10% van de hoofdsom boetevrij extra aflossen. Daarna gaat je maandlast omlaag of ben je eerder klaar; dat bepaalt je geldverstrekker. Kies het deel met de hoogste rente na belasting: rendement na belasting is de rente die je bespaart min de renteaftrek die je misloopt. Afgelost geld kun je niet meer gebruiken, dus houd eerst je buffer op peil. Heb je zelf extra afgelost? Vul dat in bij de jaaropgave (Waarvan extra afgelost), dan splitst Cents het gewone maandbedrag goed in aflossing en rente. Een betaling aan je geldverstrekker die veel groter is dan normaal telt Cents helemaal als aflossing.'],
-  ['Geen persoonlijk advies', 'Cents rekent met wat jij invult en met vuistregels. Het is geen persoonlijk financieel advies: je geldverstrekker, je broker en de Belastingdienst zijn leidend.'],
   ['WOZ-waarde', 'Staat op de aanslag van je gemeente of in de Berichtenbox van MijnOverheid. Eerdere jaren vind je op het WOZ-waardeloket; Cents haalt ze niet automatisch op (dat staat de wet niet toe), je vult ze zelf in.'],
   ['Afgelost per betaling', 'Bij een gekoppelde betaling van je hypotheek of lening telt dit deel als afgelost (gespaard), de rest als vaste lasten. Cents haalt het uit de rente en aflossing die je invulde.'],
   ['Waar vind ik het bedrag?', 'WOZ-waarde: op je aanslag van de gemeente. Opgebouwd pensioen: mijnpensioenoverzicht.nl of je UPO. Studieschuld: Mijn DUO.'],
-  ['Waardeverlies', 'Een bezitting verliest elke maand wat waarde, tot de verwachte verkoopprijs; gelijkmatig of sneller in het begin, zoals bij een auto. Verkoop je voor meer of minder dan de waarde in Cents, dan telt het verschil één keer.'],
 ];
 
-function Glossary() {
-  return html`<${List}>
-    ${WORDS.map(([word, text]) => html`<li class="row-li" key=${word}><div class="row is-two uitleg-row">
-      <span class="row-main"><span class="row-title">${word}</span><span class="row-sub">${text}</span></span>
-    </div></li>`)}
-  </${List}>`;
+function groups() {
+  const out = [];
+  for (const w of WORDS) {
+    if (typeof w === 'string') out.push({ title: w, words: [] });
+    else out[out.length - 1].words.push(w);
+  }
+  return out;
 }
 
-function UitlegSheet() {
+/** The group a screen's (i) opens at. */
+const GROUP_OF = (path = '') => (path.startsWith('/vermogen/woning') ? 'Woning en hypotheek'
+  : path.startsWith('/vermogen') ? 'Vermogen' : null);
+const anchor = (title) => 'uitleg-' + title.toLowerCase().replace(/[^a-z]+/g, '-');
+
+function Glossary({ q = '' }) {
+  const needle = q.trim().toLowerCase();
+  const shown = groups().map((g) => ({ ...g, words: needle ? g.words.filter(([w, t]) => (w + ' ' + t).toLowerCase().includes(needle)) : g.words }))
+    .filter((g) => g.words.length);
+  if (!shown.length) return html`<p class="uitleg-none">Geen woord gevonden voor “${q.trim()}”.</p>`;
+  return shown.map((g) => html`<div id=${anchor(g.title)} key=${g.title}><${List} header=${g.title}>
+    ${g.words.map(([word, text]) => html`<li class="row-li" key=${word}><div class="row is-two uitleg-row">
+      <span class="row-main"><span class="row-title">${word}</span><span class="row-sub">${text}</span></span>
+    </div></li>`)}
+  </${List}></div>`);
+}
+
+function UitlegSheet({ section }) {
+  const [q, setQ] = useState('');
+  const ref = useRef(null);
+  useEffect(() => {
+    if (section) ref.current?.querySelector('#' + anchor(section))?.scrollIntoView({ block: 'start' });
+  }, []);
   return html`<${Sheet} title="Uitleg" detents=${['large']} class="uitleg-sheet">
-    <div class="sheet-pad uitleg"><${Glossary} /></div>
+    <div class="sheet-pad uitleg" ref=${ref}>
+      <div class="uitleg-search"><${SearchField} value=${q} onInput=${setQ} placeholder="Zoek een woord" /></div>
+      <${Glossary} q=${q} />
+    </div>
   </${Sheet}>`;
 }
 
-/** The global (i): the glossary as a sheet, from any screen. */
+/** The global (i): the glossary as a sheet, from any screen; opens at that screen's words. */
 export function openUitleg() {
-  openSheet(UitlegSheet);
+  openSheet(UitlegSheet, { section: GROUP_OF(current()?.path) });
 }
 
 /** `#/uitleg` keeps working (old links, bookmarks): the same glossary as a screen. */

@@ -16,6 +16,7 @@ import { useLayout } from '../hooks.js';
 import { InstSplit } from './instellingen.js';
 import { openImport } from '../shell/actions.js';
 import { Iban } from '../components/Iban.js';
+import { EmojiTile } from '../components/EmojiTile.js';
 
 const UNKNOWN = {
   unsorted: { text: 'Nog niet gesorteerd', to: () => '/sorteren' },
@@ -58,7 +59,9 @@ function Content({ c, balances }) {
         const cat = categoryById(u.category_id) || {};
         const info = UNKNOWN[u.key] || { text: cat.name };
         const to = info.to ? info.to() : `/overzicht/bakje/${u.category_id}`;
-        return html`<${ListRow} key=${u.key} emoji=${cat.emoji || '❔'} color=${cat.color || 'gray'} title=${cat.name || u.key}
+        // "Nog te sorteren" is the dashed tile everywhere (Overzicht, Transacties)
+        const lead = u.key === 'unsorted' ? html`<${EmojiTile} emoji=${cat.emoji} color=${cat.color} dashed size=${32} />` : null;
+        return html`<${ListRow} key=${u.key} leading=${lead} emoji=${cat.emoji || '❔'} color=${cat.color || 'gray'} title=${cat.name || u.key}
           subtitle=${info.text} value=${html`<span class="num">${euros(u.per_month_cents)}/mnd</span>`} chevron onClick=${() => navigate(to)} />`;
       })}
     </${List}>`}

@@ -19,7 +19,7 @@ import { EmojiTile } from '../components/EmojiTile.js';
 import { openMenu } from '../components/Menu.js';
 import { toast } from '../components/Toast.js';
 import { Icon } from '../icons.js';
-import { useLayout } from '../hooks.js';
+import { useLayout, canHover } from '../hooks.js';
 import { ConfirmSheet, commitLater, usePending, downloadFrom } from './_kit.js';
 import { SettingsSplit } from '../components/SettingsSplit.js';
 import { openPopover } from '../components/Menu.js';
@@ -385,7 +385,11 @@ export function Imports() {
             <span class="row-sub inst-file" title=${imp.filename}>${middleTruncate(imp.filename, 44)}</span>
             ${(imp.account_name || imp.date_from) && html`<span class="row-sub">${[imp.account_name, range(imp.date_from, imp.date_to)].filter(Boolean).join(' · ')}</span>`}
           </span>
-          <${Button} variant="gray" size="small" class="inst-undo-btn" onClick=${() => undo(imp)} aria-label=${'Import ' + imp.filename + ' terugdraaien'}>Terugdraaien</${Button}>
+          ${canHover()
+            ? html`<${Button} variant="gray" size="small" class="inst-undo-btn" onClick=${() => undo(imp)} aria-label=${'Import ' + imp.filename + ' terugdraaien'}>Terugdraaien</${Button}>`
+            : html`<button type="button" class="navbtn inst-undo-more" aria-label=${'Opties voor ' + imp.filename} aria-haspopup="menu"
+                onClick=${(e) => openMenu(e.currentTarget, [{ label: 'Terugdraaien', icon: 'undo', destructive: true, onSelect: () => undo(imp) }])}>
+                <${Icon} name="ellipsis" size=${20} stroke=${2} /></button>`}
         </div>
       </li>`)}
     </${List}>`}

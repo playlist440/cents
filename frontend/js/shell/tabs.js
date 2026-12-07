@@ -38,7 +38,9 @@ export function goTab(id) {
     else window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     return;
   }
-  const m = memory.get(id);
+  // the Mac sidebar always opens a destination at its root (Mail, Finder); the phone tab bar
+  // returns to where you were shortly before
+  const m = isWide() ? null : memory.get(id);
   const remembered = m && Date.now() - m.at < REMEMBER_MS ? m.path : null;
   navigate(remembered || root, { direction: 'tab' });
 }

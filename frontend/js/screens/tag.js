@@ -118,14 +118,14 @@ export function Tag({ params }) {
 
     ${data && html`<${Section} title="Betalingen" link=${txs.length ? { label: 'In Transacties', onClick: () => navigate('/transacties', { query: { tag_id: id } }) } : null}>
       ${txs.length
-        ? html`<ul class="inset">${(all ? txs : txs.slice(0, SHOW)).map((tx) => html`<${TxRow} key=${tx.id} tx=${tx} date onClick=${() => openTransaction(tx)} />`)}</ul>
+        ? html`<ul class="inset">${(all ? txs : txs.slice(0, SHOW)).map((tx) => html`<${TxRow} key=${tx.id} tx=${tx} date hideTag=${id} onClick=${() => openTransaction(tx)} />`)}</ul>
           ${!all && txs.length > SHOW && html`<button class="show-all" onClick=${() => setAll(true)}>Toon alle ${txs.length}</button>`}`
         : html`<p class="quiet">Nog geen betalingen met deze tag</p>`}
     </${Section}>`}`}
   `;
   const editBtn = html`<${NavButton} text="Wijzig" onClick=${edit} />`;
   if (desk) {
-    return html`<${Screen} title=${tag.name} class="tgd" back=${false} toolbar=${editBtn}
+    return html`<${Screen} title="Tags" class="tgd" back=${false} toolbar=${editBtn}
         add=${[{ label: 'Nieuwe tag', icon: 'tag', onSelect: () => openTagEditor(null, {}) }]}>
       <${TagsSplit} active=${id}>${header}${body}</${TagsSplit}>
     </${Screen}>`;

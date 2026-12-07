@@ -75,7 +75,7 @@ export function BarChart({ data, series, color = 'var(--tint)', height = 180, av
       ${showReadout && sel != null && html`<rect class="chart-band" x=${sel * slot + 2} y=${padT - 4} width=${Math.max(0, slot - 4)} height=${plotH + 4} rx="6" />`}
       ${ticks.map((t) => html`<g>
         <line x1="0" x2=${plotW} y1=${y(t)} y2=${y(t)} class=${t === 0 ? 'axis-base' : 'axis-grid'} />
-        <text x=${plotW + 6} y=${y(t) + 4} class="axis-label">${axisMoney(t)}</text>
+        <text x=${plotW + 6} y=${y(t) + 4} class="axis-label">${axisMoney(t, Math.max(...ticks.map(Math.abs)))}</text>
       </g>`)}
       ${data.map((d, i) => {
         const x = i * slot + (slot - bw) / 2;

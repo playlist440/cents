@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.13.3 — 2026-12-07
+
+Een senior designer keek mee op Mac en iPhone. Alle punten zijn afgewerkt.
+
+Popups
+- Bevestigen op de Mac: een compacte dialoog met twee even brede knoppen, de actie rechts.
+- Sheets sluiten zonder dat je klik erna verloren gaat. De zijbalk reageert meteen na Esc.
+- Een melding (toast) staat boven een open sheet, niet erachter.
+- Abonnement, vastzetten en nieuw potje: nette marges, "Betaald met" als keuzechips, de emoji-kiezer ingeklapt tot je hem nodig hebt, een korte uitleg per soort potje.
+- Uitleg: met een zoekveld, gegroepeerd (Algemeen, Vermogen, Woning en hypotheek), en hij opent bij het onderwerp van het scherm waar je bent.
+- Menu's op de Mac: iconen in een kolom links. Lange namen worden netjes afgekapt.
+
+Duidelijker
+- Overzicht: "Bijvullen vandaag" of "Bijvullen vóór …", en de uitsplitsing telt op tot het bedrag (minder uitgeven + bijvullen).
+- Potjes: een overboeking tik je aan en dan opent Saldi invoeren, met de bedragen al ingevuld.
+- Vermogen: de verdeling staat als eigen blok boven de kaarten. Een creditcard toont het openstaande bedrag als positief getal.
+- Rekening: het saldo als traplijn, met de laatste vijf betalingen eronder.
+- Terug gaat altijd terug binnen hetzelfde tabblad. De zijbalk op de Mac brengt je altijd naar de lijst.
+- Transactie: "Geldt voor" staat boven de bakjes, zodat je eerst kiest waarvoor het geldt.
+- Huidige maand gemarkeerd in de maandkiezer en het periodefilter.
+
+Afwerking
+- Grafieken: assen in "€ 5k" vanaf € 10.000, met echt minteken.
+- Transacties op de Mac: kolommen schuiven netjes in bij smallere vensters.
+- Woning, Jaaroverzicht, Besparen, Aannames, Tags en Importgeschiedenis: bedragen in hele euro's waar het een schatting is, tekst die niet meer wordt afgekapt, iconen in Slimme aannames, "+ Nieuwe tag" onder de tagslijst, terugdraaien van een import onder een knop die verschijnt als je eroverheen beweegt (op de iPhone onder "…").
+- Grotere tikvlakken voor links als "Alle" en voor het tonen en kopiëren van een IBAN.
+
 ## 1.13.2 — 2026-12-07
 
 Getest met gesimuleerde huishoudens

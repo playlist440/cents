@@ -187,7 +187,7 @@ function Popover({ menu, onClose, level, onBack }) {
             ${item.shortcut && html`<kbd class="menu-kbd">${item.shortcut}</kbd>`}
             ${item.submenu
               ? html`<${Icon} name="chevron-right" size=${12} stroke=${2.6} />`
-              : item.icon && html`<${Icon} name=${item.icon} size=${18} stroke=${1.8} />`}
+              : item.icon && html`<span class="menu-icon" aria-hidden="true"><${Icon} name=${item.icon} size=${18} stroke=${1.8} /></span>`}
           </button>`))}</div>`}
   </div>
   ${subMenu && html`<${Popover} key=${'sub' + sub.index} menu=${subMenu} level=${level + 1}

@@ -42,6 +42,13 @@ const capitalizeFirst = (x) => x.charAt(0).toUpperCase() + x.slice(1);
 export const goalMonth = (iso) => (iso ? monthLabel(iso.slice(0, 7), { short: true, year: iso.slice(0, 4) !== todayISO().slice(0, 4) }) : '');
 
 export const KINDS = [['pass', 'Maand'], ['season', 'Jaar'], ['goal', 'Doel'], ['buffer', 'Buffer']];
+// one line under the choice, so "Maand" and "Jaar" mean something without opening Uitleg
+const KIND_HINT = {
+  pass: 'Elke maand erin, en die maand op.',
+  season: 'Elke maand erin, één of een paar keer per jaar eruit.',
+  goal: 'Een bedrag op een datum.',
+  buffer: 'Altijd een vast bedrag achter de hand.',
+};
 
 export const STATUS = {
   on_track: null,
@@ -152,9 +159,11 @@ function Moves({ plan, goals }) {
   const list = plan?.moves || [];
   if (!list.length) return null;
   const emoji = (id, fallback) => goals.find((g) => g.id === id)?.emoji || fallback || '';
+  // done in the bank app? The row opens Saldi with both balances already moved: check, Bewaar
+  const open = (m) => openSheet(BalancesSheet, { goals, plan, move: m });
   return html`<${Section} title="Overboeken" class="pj-moves">
-    <${List}>
-      ${list.map((m) => html`<${ListRow} key=${m.from_id + '-' + m.to_id}
+    <${List} footer="Overgeboekt in je bank-app? Tik om de saldi bij te werken.">
+      ${list.map((m) => html`<${ListRow} key=${m.from_id + '-' + m.to_id} chevron onClick=${() => open(m)}
         title=${html`<span class="pj-move">${emoji(m.from_id, m.from_emoji)} ${m.from_name} <${Icon} name="arrow" size=${14} stroke=${2.4} /> ${emoji(m.to_id, m.to_emoji)} ${m.to_name}</span>`}
         value=${html`<span class="num">${euros(m.cents)}</span>`} />`)}
     </${List}>
@@ -233,9 +242,17 @@ function Archived({ goals }) {
 
 /* ---------- Saldi invoeren: every potje at once, as the bank app shows them ---------- */
 
-export function BalancesSheet({ close, goals, plan, only = null }) {
-  const list = only ? goals.filter((g) => g.id === only) : goals;
-  const [values, setValues] = useState(() => Object.fromEntries(list.map((g) => [g.id, g.real_cents ?? null])));
+export function BalancesSheet({ close, goals, plan, only = null, move = null }) {
+  // from Overboeken: the two potjes of the transfer first, their balances already moved
+  const moved = move ? [move.from_id, move.to_id] : [];
+  const list = only ? goals.filter((g) => g.id === only)
+    : [...goals.filter((g) => moved.includes(g.id)), ...goals.filter((g) => !moved.includes(g.id))];
+  const start = (g) => {
+    const real = g.real_cents ?? null;
+    if (!move || real == null) return real;
+    return g.id === move.from_id ? real - move.cents : g.id === move.to_id ? real + move.cents : real;
+  };
+  const [values, setValues] = useState(() => Object.fromEntries(list.map((g) => [g.id, start(g)])));
   const [date, setDate] = useState(todayISO());
   const [busy, setBusy] = useState(false);
   const typed = Object.values(values).filter((v) => v != null);
@@ -261,6 +278,7 @@ export function BalancesSheet({ close, goals, plan, only = null }) {
     <div class="sheet-pad pj-bal">
       <${List}>
         ${list.map((g) => html`<${AmountField} key=${g.id} label=${`${g.emoji || ''} ${g.name}`} cents=${values[g.id]}
+          placeholder=${g.real_cents == null && (g.balance_cents ?? g.saldo_cents) ? euros(g.balance_cents ?? g.saldo_cents).replace('€ ', '') : '0'}
           onChange=${(c) => setValues((v) => ({ ...v, [g.id]: c }))} />`)}
       </${List}>
       <${List}>
@@ -354,10 +372,12 @@ export function GoalSheet({ close, goal = null, prefill = null, used = [] }) {
       ${!edit && !prefill && html`<div class="pj-templates" role="group" aria-label="Begin met">
         ${TEMPLATES.map((t) => html`<${Chip} key=${t.name} emoji=${t.emoji} selected=${name === t.name && kind === t.kind} onClick=${() => useTemplate(t)}>${t.name}</${Chip}>`)}
       </div>`}
-      <${EmojiPicker} value=${emoji} onChange=${setEmoji} color=${color}
+      <${EmojiPicker} value=${emoji} onChange=${setEmoji} color=${color} collapsed
         suggestions=${['✈️', '🛟', '🛒', '🍽️', '🎁', '🏠', '🚗', '🐶', '🎂', '👕', '📱', '🎉', '🔧', '🎄', '🚲', '🎓', '💍', '🛋️', '💻', '🏕️', '⛷️', '👶', '🦷', '🎯']} />
       <${List}>
         <${TextField} label="Naam" value=${name} onInput=${setName} placeholder="Vakantie" enterkeyhint="next" maxLength=${60} />
+      </${List}>
+      <${List} header="Soort" footer=${KIND_HINT[kind]}>
         <li class="field-row pj-kind-row"><${Segmented} value=${kind} onChange=${setKind} options=${KINDS} label="Soort" /></li>
       </${List}>
       ${kind === 'pass' && html`<${List}>

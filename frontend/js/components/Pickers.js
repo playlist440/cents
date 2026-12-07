@@ -3,7 +3,7 @@
 //   html`<${EmojiPicker} value=${emoji} onChange=${setEmoji} color=${color} />`
 //   html`<${ColorPicker} value=${color} onChange=${setColor} />`
 
-import { html } from '../vendor/preact-htm.js';
+import { html, useState } from '../vendor/preact-htm.js';
 import { COLOR_NAMES, DUTCH_COLOR, colorVar } from '../colors.js';
 import { EmojiTile } from './EmojiTile.js';
 import { Icon } from '../icons.js';
@@ -19,7 +19,17 @@ function firstGrapheme(s) {
   return Array.from(s)[0] || '';
 }
 
-export function EmojiPicker({ value, onChange, color = 'gray', suggestions = SUGGESTED }) {
+export function EmojiPicker({ value, onChange, color = 'gray', suggestions = SUGGESTED, collapsed = false }) {
+  // collapsed: only the tile; a tap unfolds the suggestions (Reminders' list icon), so the
+  // name field is not pushed below two dozen emoji
+  const [open, setOpen] = useState(!collapsed);
+  if (!open) {
+    return html`<div class="emoji-picker is-collapsed">
+      <button type="button" class="emoji-current" aria-label="Kies een emoji" aria-expanded="false" onClick=${() => setOpen(true)}>
+        <${EmojiTile} emoji=${value || '❔'} color=${color} size=${64} />
+      </button>
+    </div>`;
+  }
   return html`<div class="emoji-picker">
     <label class="emoji-current">
       <${EmojiTile} emoji=${value || '❔'} color=${color} size=${64} />

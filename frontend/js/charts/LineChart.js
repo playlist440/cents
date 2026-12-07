@@ -13,7 +13,8 @@ import { euros, axisMoney } from '../format.js';
 import { canHover } from '../hooks.js';
 import { drawIn, useFirstRender } from '../anim.js';
 
-export function LineChart({ points, color = 'var(--tint)', height = 200, area = true, onScrub, scrub = null, label = 'Lijndiagram', valueFormat = euros, baseline = 'min', axis = false, readout, compare = null, compareLabel = '', markers = [] }) {
+export function LineChart({ points, color = 'var(--tint)', height = 200, area = true, onScrub, scrub = null, label = 'Lijndiagram', valueFormat = euros, baseline = 'min', axis = false, readout, compare = null, compareLabel = '', markers = [], step = false }) {
+  // step: a balance moves per booking, not gradually — draw it as a staircase (bank accounts)
   const [ref, w] = useWidth();
   const gid = useRef(uid('lg')).current;
   const first = useFirstRender();
@@ -35,7 +36,7 @@ export function LineChart({ points, color = 'var(--tint)', height = 200, area = 
   const x = (i) => (points.length === 1 ? plotW / 2 : 2 + (i / (points.length - 1)) * (plotW - 4));
   const y = (v) => padT + (1 - (v - lo) / (hi - lo)) * (height - padT - padB);
   const pts = points.map((p, i) => [x(i), y(p.value)]);
-  const d = monotonePath(pts);
+  const d = step ? 'M' + pts.map(([px, py], i) => (i ? `H${px}V${py}` : `${px},${py}`)).join('') : monotonePath(pts);
   const dCmp = cmp ? monotonePath(cmp.map((v, i) => [x(i), y(v)])) : null;
   const bottom = height - padB;
   const fill = `${d}L${pts.at(-1)[0]},${bottom}L${pts[0][0]},${bottom}Z`;
@@ -71,7 +72,7 @@ export function LineChart({ points, color = 'var(--tint)', height = 200, area = 
       </linearGradient></defs>
       ${axis && yTicks.map((t) => html`<g>
         <line x1="0" x2=${plotW} y1=${y(t)} y2=${y(t)} class="axis-grid" />
-        <text x=${plotW + 8} y=${y(t) + 4} class="axis-label">${axisMoney(t)}</text>
+        <text x=${plotW + 8} y=${y(t) + 4} class="axis-label">${axisMoney(t, Math.max(...yTicks.map(Math.abs)))}</text>
       </g>`)}
       ${axis && html`<line x1="0" x2=${plotW} y1=${bottom + 0.5} y2=${bottom + 0.5} class="axis-base" />`}
       ${axis && points.map((p, i) => (i % xEvery === 0 || i === points.length - 1) && (i === points.length - 1 || points.length - 1 - i >= xEvery / 2) && html`<text

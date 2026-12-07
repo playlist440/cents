@@ -218,16 +218,15 @@ export function TransactieDetail({ id, tx: listTx, onDone, inline = false }) {
     <section class="td-sec" aria-labelledby=${'tdb' + t.id}>
       <h3 class="list-header" id=${'tdb' + t.id}>Bakje</h3>
       <div class="td-card">
-        ${desk && inline
-          ? html`<button type="button" class="td-bakje-row" aria-haspopup="dialog" onClick=${(e) => openBakjePopover(e.currentTarget, { value: t.category_id, sign: income ? 'in' : 'out', onPick: (c) => pickCat(c) })}>
+        ${desk && inline && html`<button type="button" class="td-bakje-row" aria-haspopup="dialog" onClick=${(e) => openBakjePopover(e.currentTarget, { value: t.category_id, sign: income ? 'in' : 'out', onPick: (c) => pickCat(c) })}>
               <${EmojiTile} emoji=${cat?.emoji} color=${cat?.color} dashed=${unsorted} size=${28} />
               <span class="td-bakje-name">${unsorted ? 'Kies een bakje' : cat?.name}</span>
               <${Icon} name="chevron-up-down" size=${14} stroke=${2.4} />
-            </button>`
-          : html`<${BakjeGrid} value=${t.category_id} onPick=${pickCat} sign=${income ? 'in' : 'out'} withInternal=${t.kind !== 'normal'} />`}
+            </button>`}
         ${t.category_reason_label && html`<p class="td-reason" aria-label=${`Bakje gekozen door: ${t.category_reason_label}`}><${Icon} name=${reasonIcon(t.category_reason)} size=${13} stroke=${2.2} /> ${t.category_reason_label}</p>`}
         ${canAll && html`<${ScopeRow} scope=${scope} setScope=${setScope} name=${shortName} count=${m?.count}
           below=${belowCents} setBelow=${setBelow} threshold=${threshold} onRemove=${removeThreshold} />`}
+        ${!(desk && inline) && html`<${BakjeGrid} value=${t.category_id} onPick=${pickCat} sign=${income ? 'in' : 'out'} withInternal=${t.kind !== 'normal'} />`}
       </div>
     </section>
 

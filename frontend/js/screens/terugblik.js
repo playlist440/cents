@@ -71,6 +71,9 @@ export function Terugblik() {
   </${Screen}>`;
 }
 
+/** "€ 780 over in november" under the card "November" says the month twice: "€ 780 over". */
+const teaser = (title) => title.replace(/^(€\s?[\d.]+ (?:over|tekort)) in \S+(?: \d{4})?$/u, '$1');
+
 /** True once the element has been near the viewport (lazy teaser fetch). */
 function useSeen() {
   const ref = useRef(null);
@@ -98,7 +101,7 @@ function IndexCard({ q, label, current = false, big = false }) {
         <span class="rb-ix-chev" aria-hidden="true"><${Icon} name="chevron-right" size=${12} stroke=${2.6} /></span>
       </span>
       ${data
-        ? html`<span class="rb-ix-teaser">${h ? html`<span class="rb-ix-emoji" aria-hidden="true">${h.emoji}</span><span>${h.title}</span>` : html`<span class="c-2">Geen betalingen</span>`}</span>`
+        ? html`<span class="rb-ix-teaser">${h ? html`<span class="rb-ix-emoji" aria-hidden="true">${h.emoji}</span><span>${teaser(h.title)}</span>` : html`<span class="c-2">Geen betalingen</span>`}</span>`
         : html`<span class="rb-ix-teaser"><${Skeleton} w="80%" h=${14} /></span>`}
     </${Card}>
   </div>`;

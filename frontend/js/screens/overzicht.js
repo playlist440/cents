@@ -152,7 +152,7 @@ function heroModel(o) {
       // rounded amount of the card and the popup (audit 2026-12 H1, M2)
       label: !short ? `Nog te besteden tot ${shortDate(f.payday)}`
         : f.prevent?.covered ? `Minder uitgeven tot ${shortDate(f.prevent.date)}`
-        : `Bijvullen vóór ${shortDate(f.prevent?.topup_date || o.checking_warning?.first_date || f.low_date || f.payday)}`,
+        : bijvullen(f.prevent?.topup_date || o.checking_warning?.first_date || f.low_date || f.payday),
       cents: !short ? f.total_cents : f.prevent && !f.prevent.covered ? f.prevent.topup_cents : -f.total_cents,
       warn: short,
       // what is left per day on top of the normal pace: the same thing as the big number
@@ -175,6 +175,9 @@ function heroModel(o) {
     sub: `${euros(o.income_cents)} inkomen · ${euros(o.fixed_cents + o.daily_cents)} uitgegeven${repaidNote(o)}`,
   };
 }
+
+/** "Bijvullen vóór 7 dec", or "Bijvullen vandaag" on the day itself. */
+const bijvullen = (iso) => (iso === todayISO() ? 'Bijvullen vandaag' : `Bijvullen vóór ${shortDate(iso)}`);
 
 /** "nog niet afgeschreven" (outlook.overdue_fixed), the one sign everywhere: orange clock + date. */
 export const OverdueMark = ({ date }) => html`<span class="overdue-mark c-warn" aria-label=${`nog niet afgeschreven, verwacht ${shortDate(date)}`}><${Icon} name="clock" size=${12} stroke=${2.4} /> ${shortDate(date)}</span>`;
@@ -206,6 +209,10 @@ function FreeBreakdown({ f }) {
     s.buffer_cents > 0 && ['Buffer', -s.buffer_cents],
   ].filter(Boolean);
   const neg = f.total_cents < 0;
+  // when the hero says "Bijvullen", the popup goes on to that same number: the shortfall, minus
+  // what spending less saves, rounded up to fifties (outlook.prevent)
+  const p = f.prevent;
+  const topup = neg && p && !p.covered && p.topup_cents > 0;
   const Row = ([label, cents, note, warn]) => html`<div class="free-row" key=${label}>
     <dt>${label}${note && html`<span class=${'free-note' + (warn ? ' c-warn' : '')}>${note}</span>`}</dt>
     <dd class="num">${money(cents, { whole: true, negative: true })}</dd>
@@ -215,6 +222,10 @@ function FreeBreakdown({ f }) {
       ${rows.map(Row)}
       <div class="free-row is-total"><dt>${neg ? 'Tekort' : 'Nog te besteden'}</dt><dd class=${'num' + (neg ? ' is-warn' : '')}>${money(f.total_cents, { whole: true, negative: true })}</dd></div>
     </dl>
+    ${topup && html`<dl class="free-rows" aria-label="Zo kom je bij het bedrag bovenaan">
+      ${p.cut_cents > 0 && html`<div class="free-row"><dt>Minder uitgeven<span class="free-note">zie de kaart</span></dt><dd class="num">${money(p.cut_cents, { whole: true, signed: true })}</dd></div>`}
+      <div class="free-row is-total"><dt>${bijvullen(p.topup_date || p.date)}<span class="free-note">afgerond op € 50</span></dt><dd class="num is-warn">${money(p.topup_cents, { whole: true })}</dd></div>
+    </dl>`}
     ${savingRows && html`<dl class="free-rows free-savings" aria-label="Spaargeld, niet in Nog te besteden">
       ${savingRows.map(Row)}
       <div class="free-row is-total"><dt>Vrij spaargeld</dt><dd class="num">${money(s.free_cents, { whole: true })}</dd></div>
@@ -309,10 +320,10 @@ function CheckingWarning({ o, desk = false }) {
             <span class="chk-cut-name">${c.emoji && html`<span class="chk-cut-emoji">${c.emoji}</span>`}${c.name}</span>
             <span class="num chk-cut-amt"><b class="c-warn">−${euros(c.cut_cents)}</b> · max ${euros(c.budget_cents)}</span>
           </li>`)}</ul>
-          ${topup > 0 && html`<span class="chk-warn-sub num">Bijvullen vóór ${shortDate(topupDate)}: <b class="c-warn">${euros(topup)}</b>${canMove ? ' uit je buffer of vrij spaargeld' : ', er staat te weinig vrij spaargeld'}</span>`}`
+          ${topup > 0 && html`<span class="chk-warn-sub num">${bijvullen(topupDate)}: <b class="c-warn">${euros(topup)}</b>${canMove ? ' uit je buffer of vrij spaargeld' : ', er staat te weinig vrij spaargeld'}</span>`}`
         : html`<span class="chk-warn-sub num">Onder je ondergrens vanaf ${shortDate(first)} · tekort <b class="c-warn">${euros(short)}</b></span>`}
     </span>
-    ${topup > 0 && canMove && html`<span class="mini-chip tone-warn chk-warn-chip num" aria-hidden="true">${euros(topup)} overzetten</span>`}
+    ${topup > 0 && canMove && !cuts.length && html`<span class="mini-chip tone-warn chk-warn-chip num" aria-hidden="true">${euros(topup)} overzetten</span>`}
     ${cuts.length > 0 && html`<span class="chk-warn-chev" aria-hidden="true"><${Icon} name="chevron-right" size=${14} stroke=${2.6} /></span>`}
   </${Tag}>`;
 }
@@ -338,7 +349,7 @@ function PreventDetail({ p }) {
     </ul>
     <dl class="free-rows">
       <div class="free-row"><dt>Minder uitgeven</dt><dd class="num">${euros(p.cut_cents)}</dd></div>
-      ${p.topup_cents > 0 && html`<div class="free-row"><dt>Bijvullen vóór ${shortDate(p.topup_date || p.date)}</dt><dd class="num">${euros(p.topup_cents)}</dd></div>`}
+      ${p.topup_cents > 0 && html`<div class="free-row"><dt>${bijvullen(p.topup_date || p.date)}</dt><dd class="num">${euros(p.topup_cents)}</dd></div>`}
       <div class="free-row is-total"><dt>Tekort voorkomen</dt><dd class="num">${euros(p.short_cents)}</dd></div>
     </dl>
     ${dayBudget != null && html`<p class="prevent-note num">Samen hooguit ${euros(dayBudget)} per dag aan dagelijkse uitgaven (normaal ${euros(p.normal_day_cents)}).</p>`}
@@ -477,11 +488,10 @@ function Dashboard({ o, goals, stale, canPrev, canNext, setPeriod }) {
     <div class="dk-col-7 ov-hero-card dk-card"><${Hero} o=${o} canPrev=${canPrev} canNext=${canNext} setPeriod=${setPeriod} desk /></div>
     <div class="dk-col-5 ov-tiles-col dk-stack"><${CheckingWarning} o=${o} desk /><${Tiles} o=${o} /></div>
     ${o.unsorted.merchants > 0 && html`<div class="dk-col-12"><${SortBanner} n=${o.unsorted.merchants} /></div>`}
-    <div class="dk-col-7"><${WhereTable} o=${o} /></div>
+    <div class="dk-col-7 dk-stack"><${WhereTable} o=${o} /><${Upcoming} o=${o} desk /></div>
     <div class="dk-col-5 dk-stack ov-side">
       <${Health} h=${o.health} desk />
       <${Insights} o=${o} desk />
-      <${Upcoming} o=${o} desk />
       <${PotjesPeek} goals=${goals} desk />
     </div>
   </div>`;
@@ -738,7 +748,7 @@ function Upcoming({ o, desk = false }) {
   const today = todayISO();
   if (desk) {
     return html`<section class="dk-card ov-up" aria-labelledby="ov-up-h">
-      <div class="dk-card-h"><h2 id="ov-up-h">Binnenkort</h2><button class="dk-link" onClick=${() => navigate('/vaste-lasten')}>Alle vaste lasten</button></div>
+      <div class="dk-card-h"><h2 id="ov-up-h">Binnenkort</h2><button class="dk-link section-link" onClick=${() => navigate('/vaste-lasten')} aria-label="Alle vaste lasten">Alle</button></div>
       <ul class="ov-up-list">${items.map((u) => {
         const cat = categoryById(u.category_id);
         return html`<li class="ov-up-row" key=${u.key}>
@@ -749,7 +759,7 @@ function Upcoming({ o, desk = false }) {
       })}</ul>
     </section>`;
   }
-  return html`<${Section} title="Binnenkort">
+  return html`<${Section} title="Binnenkort" link=${{ label: 'Alle', onClick: () => navigate('/vaste-lasten') }}>
     <${List}>
       ${items.map((u) => {
         const cat = categoryById(u.category_id);
@@ -757,7 +767,6 @@ function Upcoming({ o, desk = false }) {
           subtitle=${u.overdue ? html`<${OverdueMark} date=${u.date} />` : cat ? cat.name : relativeDays(u.date, today)}
           value=${html`<span class="num">${money(u.amount_cents)}</span>`} />`;
       })}
-      <${ListRow} title="Alle vaste lasten" tint chevron onClick=${() => navigate('/vaste-lasten')} />
     </${List}>
   </${Section}>`;
 }

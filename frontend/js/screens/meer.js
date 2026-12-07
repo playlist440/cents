@@ -30,6 +30,7 @@ export function Meer() {
     </${List}>
     <${List}>
       <${ListRow} icon="instellingen" iconColor="gray" title="Instellingen" chevron onClick=${() => navigate('/instellingen')} />
+      <${ListRow} icon="info" iconColor="blue" title="Uitleg" chevron onClick=${() => openUitleg()} />
     </${List}>
     ${version && html`<p class="meer-version">Cents ${version} · <a href="https://github.com/playlist440/cents" target="_blank" rel="noopener noreferrer">Broncode</a> · AGPL-3.0</p>`}
   </${Screen}>`;

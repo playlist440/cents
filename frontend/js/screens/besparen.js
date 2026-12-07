@@ -43,14 +43,14 @@ function Content({ b }) {
       ${b.higher.items.map((x) => {
         const cat = categoryById(x.category_id) || { name: 'Bakje' };
         return html`<${ListRow} key=${x.category_id} emoji=${emojiOf(x.category_id)} color=${colorOf(x.category_id)} title=${cat.name}
-          subtitle=${`${euros(x.now_cents)} per maand, was ${euros(x.then_cents)}`} value=${html`<span class="num">+ ${euros(x.extra_per_year_cents)}/jaar</span>`}
+          subtitle=${`${euros(x.now_cents)} per maand, was ${euros(x.then_cents)}`} value=${html`<span class="num">${money(x.extra_per_year_cents, { whole: true, signed: true })}/jaar</span>`}
           chevron onClick=${() => navigate(`/overzicht/bakje/${x.category_id}`)} />`;
       })}
     </${List}>`}
 
     ${rises.items.length > 0 && html`<${List} header="Duurder geworden · 12 mnd">
       ${rises.items.map((it) => html`<${ListRow} key=${it.key} emoji=${emojiOf(it.category_id)} color=${colorOf(it.category_id)} title=${it.name}
-        subtitle=${`${money(it.from_cents)} → ${money(it.to_cents)} sinds ${shortDate(it.since)}`} value=${html`<span class="num">+ ${euros(it.extra_per_year_cents)}/jaar</span>`}
+        subtitle=${`${money(it.from_cents)} → ${money(it.to_cents)} sinds ${shortDate(it.since)}`} value=${html`<span class="num">${money(it.extra_per_year_cents, { whole: true, signed: true })}/jaar</span>`}
         chevron onClick=${() => recurring(it)} />`)}
     </${List}>`}
 

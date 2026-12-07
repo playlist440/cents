@@ -255,6 +255,20 @@ a, button, label, [role="button"], input, select, textarea, summary { touch-acti
 .backbtn span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .backbtn svg { flex: none; }
 
+/* A text action ("Saldi invoeren", "Markeer als abonnement…"): always the tint colour, and a
+   44 pt target around the words without moving them. */
+.section-link, .free-link {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--tint-text, var(--tint));
+  font: 400 var(--fs-subhead)/1.3 var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+.section-link::after, .free-link::after { content: ""; position: absolute; inset: -12px -8px; }
+
 /* Section headers inside screens (Health style) */
 .section { margin-top: 32px; }
 .section-h {

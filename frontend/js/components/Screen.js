@@ -105,7 +105,12 @@ function resolveBack(back, route, layout) {
   // where you actually came from (Overzicht → Vaste lasten says "Overzicht", not "Meer")
   const prev = previousEntry();
   const came = prev && match(prev.split('?')[0]);
-  if (came?.route && came.route.path !== route.path && came.route.title) return { to: prev, label: came.route.title };
+  // only within the same tab (sidebar item on wide): after a tab switch the entry below is
+  // another tab, and "back" means up to the parent, not to that tab
+  const area = (r) => (layout === 'wide' ? r.sidebar || r.tab : r.tab);
+  if (came?.route && came.route.path !== route.path && came.route.title && area(came.route) === area(route)) {
+    return { to: prev, label: came.route.title };
+  }
   const parent = match(route.parent.split('?')[0]);
   return { to: route.parent, label: (parent?.route.title && parent.route.title !== 'Terug') ? parent.route.title : 'Meer' };
 }
