@@ -743,3 +743,15 @@ A financial advisor and a UI designer reviewed Cents for simplification without 
   credit card has a minus sign (supersedes the 2026-11-14 choice).
 - Misfiled transfers: only rows in a spending or income bakje (Sparen and Eigen rekeningen count
   nowhere, which is right), over the same months as Gespaard.
+
+## Potjes = de spaarrekening (2026-12-07, 1.15.1)
+
+- **Potjes shows the savings account(s) only.** "Over" (a checking-account figure) left Potjes:
+  the savings account cannot know what was left on the checking account (user).
+- **No adding back.** Withdrawals for a jaarpotje or a possession are not added back to
+  Gespaard: it is how much the savings grew, the figure the bank shows. A jaarpotje evens out
+  over its year (user, on the advisor's advice). Supersedes that part of 1.15.0.
+- **Advice = everything saved there:** Jaarpotjes, Spaardoelen and the buffer; Maandpotjes are
+  budget. Window stays three months (user's choice).
+- **Beleggen linked to an investment account** by a switch on that account: payments in bakje
+  Beleggen without a known target count as its deposits (Vermogen). One account at a time.

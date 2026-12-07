@@ -489,8 +489,9 @@ fly and cached until the next write:
 - `income`, `fixed`, `daily` from category groups (§4.1), transfers per §7. `saved` = Gespaard
   (1.15, `services/saving.py`, one definition everywhere): net onto the savings accounts read
   from their own rows (checking-side transfers fill in a missing mirror), plus what other saving
-  bakjes (Beleggen) put aside; a withdrawal that paid a jaarpotje's bakje or a possession comes
-  back on, up to what was withdrawn. Without a visible savings account: the saving bakjes.
+  bakjes (Beleggen) put aside: how much the savings grew. Without a visible savings account: the
+  saving bakjes. An investment account can claim the payments in bakje Beleggen without a known
+  target as its deposits (`accounts.beleggen_link`, one account at a time).
 - `expected_income`: recurring income expected in the period, else the average of the last
   three complete periods; `fixed_upcoming`: recurring `fixed` items whose `next_date` falls in
   the rest of the period; `saving_upcoming` likewise for recurring transfers to savings.
@@ -702,13 +703,13 @@ Tone: `good`, `warn`, `info`. Never moralise.
   90 % of the advice), `behind` (also without any deposit when the saldo is short of the advice
   by more than 10 %), `no_date`. A `yearly` goal rolls its date forward one year
   after it passes and keeps the saldo above zero that remains.
-- `room` (1.15): "sparen we genoeg" over the last three complete periods: `saved_cents`
-  (Gespaard, as above) against `advice_cents` (the advice of Spaardoelen and the buffer only)
-  with `over_cents` (the tempo of the Overzicht, spread parts included) as the ceiling:
-  `fits` = advice ≤ over, `difference_cents` = saved − advice. Maandpotjes are budget and
-  Jaarpotjes are judged on their own card (hoort / heeft); they only show as `pass_cents` and
-  `season_cents`. Also `savings_flow` (the breakdown of Gespaard), `source` and `misfiled_ids`
-  (checking rows to or from a savings account sorted in a spending or income bakje, same months).
+- `room` (1.15.1): Potjes are the savings account(s). `saved_cents` = what came onto them, net
+  (without interest; without a savings account bakje Sparen), a month on average over the last
+  three complete periods, against `advice_cents` = the advice of all potjes but Maandpotjes
+  (budget, in and out within the month: `pass_cents`). `difference_cents` = saved − advice.
+  Nothing of the checking account. Also `savings_flow` (from checking / elsewhere, to checking /
+  elsewhere), `source` and `misfiled_ids` (checking rows to or from a savings account sorted in
+  a spending or income bakje, same months).
 - `suggestions`: a buffer goal (the assumed buffer target above, rounded up to € 100, reason
   e.g. "3 maanden uitgaven") when no potje's name contains "buffer"; a "Jaarlijkse
   rekeningen" goal summing yearly recurring items ÷ 12; `irregular` goals (at most two) for

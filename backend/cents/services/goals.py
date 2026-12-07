@@ -593,31 +593,28 @@ def misfiled_transfers(conn: sqlite3.Connection, since: str) -> list[int]:
 
 
 def room_for(conn: sqlite3.Connection, lg: ledger_mod.Ledger, pots: list[dict]) -> dict | None:
-    """Sparen we genoeg (1.15)? Gespaard (services/saving.py) against the advice for Spaardoelen
-    and the buffer, with "over per maand" (outlook.tempo, the one of the Overzicht) as the
-    ceiling, all over the same last complete months.
-
-    Maandpotjes are budget (filled and emptied in the month) and Jaarpotjes are judged on their
-    own card (hoort / heeft): a withdrawal for a jaarpotje is the plan, not less saving, so
-    neither is in this comparison (`pass_cents`, `season_cents` only show what they take)."""
+    """Sparen we genoeg (1.15.1)? Potjes are the savings account(s): what came onto them, net
+    (services/saving.py, without interest; without a savings account bakje Sparen), against the
+    advice of everything that is saved there: Jaarpotjes, Spaardoelen and the buffer, a month on
+    average over the last complete months. Maandpotjes are budget (in and out within the month):
+    only `pass_cents`. Nothing of the checking account ("over")."""
     from . import outlook                  # local import: outlook reads the goals
-    tempo = outlook.tempo(lg)
-    if tempo is None:
-        return None
     recent = lg.complete_before(lg.current(), outlook.TEMPO_MONTHS)
-    n = len(recent) or 1
-    advice = sum(g["advice_cents"] for g in pots if g["kind"] in ("goal", "buffer"))
-    saved = int(round(sum(lg.flows_for(p).saved for p in recent) / n))
-    flow = {k + "_cents": int(round(sum(lg.flows_for(p).saving.get(k, 0) for p in recent) / n))
-            for k in (*saving.KEYS, "other", "for_pots")}
+    if len(recent) < 2:
+        return None
+    n = len(recent)
+    advice = sum(g["advice_cents"] for g in pots if g["kind"] != "pass")
     source = next((lg.flows_for(p).saving.get("source") for p in recent if lg.flows_for(p).saving), "bakjes")
-    since = min(p.start for p in recent).isoformat() if recent else lg.current().start.isoformat()
-    over = tempo["avg_net_cents"]
-    return {"over_cents": over, "saved_cents": saved, "advice_cents": advice,
+    sparen = lg.cat_ids.get("sparen")
+    per = [lg.flows_for(p).saving.get("net", 0) if source == "accounts" else lg.flows_for(p).saved_by_cat.get(sparen, 0)
+           for p in recent]
+    saved = int(round(sum(per) / n))
+    flow = {k + "_cents": int(round(sum(lg.flows_for(p).saving.get(k, 0) for p in recent) / n)) for k in saving.KEYS}
+    since = min(p.start for p in recent).isoformat()
+    return {"saved_cents": saved, "advice_cents": advice,
             "pass_cents": sum(g["advice_cents"] for g in pots if g["kind"] == "pass"),
-            "season_cents": sum(g["advice_cents"] for g in pots if g["kind"] == "season"),
             "savings_flow": flow, "source": source, "misfiled_ids": misfiled_transfers(conn, since),
-            "fits": advice <= over, "difference_cents": saved - advice, "months": tempo["periods"]}
+            "difference_cents": saved - advice, "months": n}
 
 
 def overview(conn: sqlite3.Connection, roll: bool = True) -> dict:

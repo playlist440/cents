@@ -378,14 +378,19 @@ def test_gespaard_counts_investing_and_over_keeps_spread_parts(client, book):
     A spread purchase counts in parts in "over", as everywhere."""
     chk, sav = household(book)
     before = client.get("/api/goals").json()["room"]
+    before_tempo = overview(client)["tempo"]["avg_net_cents"]
+    before_saved = client.get("/api/overview?period=2026-02").json()["saved_cents"]
     for m in MONTHS:
         book.tx(chk, f"{m}-27", -20000, "beleggen", "Broker", kind="transfer", method="debit")
     big = book.tx(chk, "2026-01-12", -240000, "huis-tuin", "Keukenzaak", method="debit")
     book.commit()
     client.patch(f"/api/transactions/{big}", json={"spread_months": 24})
-    room = client.get("/api/goals").json()["room"]
-    assert room["over_cents"] == overview(client)["tempo"]["avg_net_cents"] < before["over_cents"]
-    assert room["saved_cents"] == before["saved_cents"] + 20000
+    after = overview(client)
+    assert after["tempo"]["avg_net_cents"] < before_tempo
+    # Gespaard (the Overzicht) includes investing; Potjes is the savings account only
+    o = client.get("/api/overview?period=2026-02").json()
+    assert o["saved_cents"] == before_saved + 20000
+    assert client.get("/api/goals").json()["room"]["saved_cents"] == before["saved_cents"]
 
 
 def test_top_merchants_cover_twelve_months(client, book):

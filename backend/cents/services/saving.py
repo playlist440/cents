@@ -9,8 +9,8 @@ Gespaard in a period = what came onto the savings and investment accounts, net:
   amount, opposite sign, a few days apart) is missing on the savings side.
 - Everything else put aside through a saving bakje (Beleggen, a savings account Cents does not
   know) counts from the bakje.
-- A withdrawal that paid for a jaarpotje (spending in its bakje) or a possession (its purchase)
-  is the plan, not less saving: up to what was withdrawn, that comes back on (`for_pots`).
+- What is taken out is taken out, also for a jaarpotje or a possession: Gespaard is how much
+  the savings grew (the user's choice, 1.15.1). A jaarpotje evens out over its year.
 Without a visible savings account the saving bakjes are the source (`source = "bakjes"`).
 """
 
@@ -76,31 +76,9 @@ def accounts_by_period(conn: sqlite3.Connection, start_day: int, sparen: int | N
     return out, counted
 
 
-def purchases_by_period(conn: sqlite3.Connection, start_day: int) -> dict[str, int]:
-    """What was paid for possessions, per period (all payments of the purchase)."""
-    from . import spread                   # local import: spread reads ledger rows
-    ids = [t for ts in spread.purchase_payments(conn).values() for t in ts]
-    out: dict[str, int] = {}
-    if not ids:
-        return out
-    for r in db.rows(conn, f"SELECT date, amount_cents FROM transactions WHERE id IN ({db.placeholders(ids)})", ids):
-        if r["amount_cents"] < 0:
-            pid = periods.period_for(date.fromisoformat(r["date"]), start_day).id
-            out[pid] = out.get(pid, 0) - r["amount_cents"]
-    return out
-
-
-def season_bakjes(conn: sqlite3.Connection) -> set[int]:
-    """Bakjes whose spending is paid from a jaarpotje."""
-    return {r["category_id"] for r in db.rows(
-        conn, "SELECT category_id FROM goals WHERE kind = 'season' AND archived = 0 AND category_id IS NOT NULL")}
-
-
 def apply(conn: sqlite3.Connection, flows: dict, start_day: int, cat_ids: dict[str, int], saving_grp: str) -> None:
     """Set `saved` and `saving` (the breakdown) on every period's Flows."""
     acc = accounts_by_period(conn, start_day, cat_ids.get("sparen"))
-    bought = purchases_by_period(conn, start_day)
-    season = season_bakjes(conn)
     for pid, f in flows.items():
         rest_in = rest_out = 0
         for r in f.rows:
@@ -114,10 +92,7 @@ def apply(conn: sqlite3.Connection, flows: dict, start_day: int, cat_ids: dict[s
         s = dict.fromkeys(KEYS, 0)
         if acc is not None:
             s.update(acc[0].get(pid, {}))
-        withdrawn = s["to_checking"] + s["to_elsewhere"] + rest_out
-        used = bought.get(pid, 0) + sum(max(0, f.spent.get(cid, 0)) for cid in season)
-        for_pots = min(withdrawn, used)
         net = s["from_checking"] + s["from_elsewhere"] - s["to_checking"] - s["to_elsewhere"]
-        f.saved = net + rest_in - rest_out + for_pots
-        f.saving = {**s, "other": rest_in - rest_out, "for_pots": for_pots,
+        f.saved = net + rest_in - rest_out
+        f.saving = {**s, "net": net, "other": rest_in - rest_out,
                     "source": "accounts" if acc is not None else "bakjes"}

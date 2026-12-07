@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.15.1 — 2026-12-07
+
+Potjes is je spaarrekening
+- Potjes gaat nu alleen over je spaarrekening(en). Bovenaan staat hoeveel er gemiddeld per maand bij kwam, vergeleken met het advies. "Over" staat er niet meer: dat is een getal van je betaalrekening.
+- Wat er bij kwam is gewoon hoeveel je spaarsaldo groeide (zonder rente), het getal dat je bank ook laat zien. Geld dat je eraf haalt voor de vakantie of de auto wordt niet meer teruggeteld; een jaarpotje middelt over het jaar uit.
+- Het advies telt nu alles wat op de spaarrekening gespaard wordt: jaarpotjes, spaardoelen en de buffer. Alleen maandpotjes tellen niet mee, want die gaan binnen de maand heen en weer.
+- Nieuw bij een beleggingsrekening: "Betalingen in Beleggen horen hierbij". Betalingen in het bakje Beleggen die naar een ander rekeningnummer gaan (zoals de bank van je broker), tellen dan als inleg op Vermogen.
+
 ## 1.15.0 — 2026-12-07
 
 Eenvoudiger: één Gespaard, één Over

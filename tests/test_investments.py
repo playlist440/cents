@@ -407,3 +407,17 @@ def test_sold_share_not_found_is_no_error(client):
     prices.FX_SOURCE = lambda start: {"USD": [("2026-03-05", 1.08), ("2026-11-13", 1.2)]}
     res = prices.refresh(client.app.state.db_path)
     assert res["ok"] and res["errors"] == []
+
+
+def test_beleggen_payments_can_belong_to_an_investment_account(client, book):
+    """1.15.1: payments in bakje Beleggen to the broker's bank (another account number) count as
+    deposits of the investment account that claims them."""
+    chk = book.account("Betaal", "checking", "NL01TEST0000000001")
+    inv = book.account("Beleggen", "investment", "NL02TEST0000000002")
+    book.tx(chk, "2026-01-27", -20000, "beleggen", "Broker bank", method="debit")
+    book.tx(chk, "2026-02-27", -20000, "beleggen", "Broker bank", method="debit")
+    book.commit()
+    assert not client.get(f"/api/accounts/{inv}/holdings").json()["invested_cents"]
+    acc = client.patch(f"/api/accounts/{inv}", json={"beleggen_link": True}).json()
+    assert acc["beleggen_link"] is True
+    assert client.get(f"/api/accounts/{inv}/holdings").json()["invested_cents"] == 40000

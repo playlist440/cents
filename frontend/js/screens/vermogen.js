@@ -448,6 +448,11 @@ export function AccountSheet({ close, account = null }) {
         <${AmountField} label="Saldo nu" cents=${touched ? balance : (full?.manual_balance_cents ?? null)} onChange=${(c) => { setBalance(c); setTouched(true); }} />
       </${List}>`}
       ${!isNew && account.type === 'investment' && type === 'investment' && html`
+        <${List} footer="Telt betalingen in het bakje Beleggen die naar een ander rekeningnummer gaan als inleg op deze rekening.">
+          <li class="field-row"><label class="field-label sa-grow" for="vm-beleggen">Betalingen in Beleggen horen hierbij</label>
+            <${Switch} id="vm-beleggen" checked=${!!(full?.beleggen_link ?? account.beleggen_link)} label="Betalingen in Beleggen horen hierbij"
+              onChange=${(on) => api.updateAccount(account.id, { beleggen_link: on }).then(() => invalidate(), apiFail)} /></li>
+        </${List}>
         ${!account.has_holdings && html`<${InvestmentValues} account=${account} />`}
         <${List}><${ListRow} icon="plus" title="Aankoop toevoegen" tint onClick=${() => openSheet(TradeSheet, { account })} /></${List}>`}
       ${!isNew && account.type === 'credit' && type === 'credit' && html`<${CreditPart} account=${account} close=${close} />`}

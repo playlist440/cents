@@ -431,9 +431,15 @@ CREATE TABLE asset_payments (
 CREATE INDEX asset_payments_asset ON asset_payments(asset_id);
 """
 
+# v19: an investment account can claim the payments in bakje Beleggen that have no known target
+# (a broker's bank under another account number) as its deposits (1.15.1)
+SCHEMA_V19 = """
+ALTER TABLE accounts ADD COLUMN beleggen_link INTEGER NOT NULL DEFAULT 0;
+"""
+
 MIGRATIONS: list[str] = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8,
                          SCHEMA_V9, SCHEMA_V10, SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14,
-                         SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18]
+                         SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18, SCHEMA_V19]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 DEFAULT_SETTINGS: dict[str, Any] = {"month_start_day": 1, "household_name": ""}

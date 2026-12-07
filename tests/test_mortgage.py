@@ -209,7 +209,7 @@ def test_room_and_health_count_the_full_payment(client, book, today):
     _setup(client)
     room = client.get("/api/goals").json()["room"]
     # the potjes room uses the one "over per maand" of the Overzicht (audit A5)
-    assert room["over_cents"] == client.get("/api/overview").json()["tempo"]["avg_net_cents"]
+    assert "over_cents" not in room                            # Potjes is the savings account only
     h = client.get("/api/overview").json()["health"]
     assert h["months"] == 12 and h["income_cents"] == 400000
     assert h["housing"] == {"cents": PAY, "share": round(PAY / 400000, 3)}

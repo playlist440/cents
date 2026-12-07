@@ -123,6 +123,7 @@ class AccountPatch(BaseModel):
     match: list[str] | None = None
     hidden: bool | None = None
     locked: bool | None = None
+    beleggen_link: bool | None = None
     sort: int | None = None
     manual_balance_cents: Money | None = None
     manual_balance_date: str | None = None

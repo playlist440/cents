@@ -336,7 +336,8 @@ def _price_book(conn: sqlite3.Connection, isins: list[str]) -> PriceBook:
 def _deposits(conn: sqlite3.Connection, account_id: int) -> list[tuple[str, int]]:
     """Cumulative net money moved in. DEGIRO's own account statement (deposits and withdrawals)
     when imported: it is complete, also for money from a bank account that is not in Cents.
-    Else the bank side: transfers from own checking/savings accounts."""
+    Else the bank side: transfers from own checking/savings accounts (and, when the account
+    claims them, the payments in bakje Beleggen without a known target)."""
     own = db.rows(conn, """SELECT date, amount_cents FROM cash_events WHERE account_id = ?
                            AND kind IN ('deposit', 'withdrawal') ORDER BY date, id""", (account_id,))
     if own:
@@ -345,9 +346,14 @@ def _deposits(conn: sqlite3.Connection, account_id: int) -> list[tuple[str, int]
             total += f["amount_cents"]
             out.append((f["date"], total))
         return out
+    # with "Betalingen in Beleggen horen hierbij": also the payments in bakje Beleggen without a
+    # known target (a broker's bank under another account number)
+    linked = db.value(conn, "SELECT beleggen_link FROM accounts WHERE id = ?", (account_id,))
     flows = db.rows(conn, """
         SELECT t.date, t.amount_cents FROM transactions t JOIN accounts a ON a.id = t.account_id
-        WHERE t.transfer_account_id = ? AND a.type IN ('checking', 'savings') ORDER BY t.date, t.id""", (account_id,))
+        WHERE a.type IN ('checking', 'savings') AND (t.transfer_account_id = ? OR (? AND t.transfer_account_id IS NULL
+          AND t.category_id = (SELECT id FROM categories WHERE key = 'beleggen')))
+        ORDER BY t.date, t.id""", (account_id, linked or 0))
     out, total = [], 0
     for f in flows:
         total += -f["amount_cents"]

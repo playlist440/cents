@@ -10,7 +10,7 @@ import { generate } from './data.js';
 import { mortgagePlan, annuity, isDeductible } from './mortgage-plan.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.15.0-mock';
+const VERSION = '1.15.1-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -431,8 +431,8 @@ function flows(pid) {
 }
 
 // Gespaard, the one definition (services/saving.py): net onto the savings accounts from their own
-// rows (checking-side transfers fill in a missing mirror), the rest of the saving bakjes, and a
-// withdrawal that paid a jaarpotje's bakje or a possession comes back on
+// rows (checking-side transfers fill in a missing mirror) plus the rest of the saving bakjes:
+// how much the savings grew (no adding back of withdrawals, 1.15.1)
 const SAVING_KEYS = ['from_checking', 'from_elsewhere', 'to_checking', 'to_elsewhere'];
 function savingAccounts() {
   return cached('saving:accounts', () => {
@@ -480,15 +480,9 @@ function applySaving(pid, res, rows) {
     if (-t.amount_cents >= 0) restIn += -t.amount_cents; else restOut += t.amount_cents;
   }
   const s = { ...Object.fromEntries(SAVING_KEYS.map((k) => [k, 0])), ...(acc?.out.get(pid) || {}) };
-  const withdrawn = s.to_checking + s.to_elsewhere + restOut;
-  const bought = db.assets.filter((a) => a.kind === 'possession').flatMap(purchasePayments)
-    .map((id) => db.transactions.find((t) => t.id === id)).filter((t) => t && t.amount_cents < 0 && periodOf(t.date) === pid)
-    .reduce((x, t) => x - t.amount_cents, 0);
-  const season = new Set(db.goals.filter((g) => g.kind === 'season' && !g.archived && g.category_id != null).map((g) => g.category_id));
-  const used = bought + [...season].reduce((x, cid) => x + Math.max(0, res.cats.get(cid)?.cents || 0), 0);
-  const forPots = Math.min(withdrawn, used);
-  res.saved = s.from_checking + s.from_elsewhere - s.to_checking - s.to_elsewhere + restIn - restOut + forPots;
-  res.saving = { ...s, other: restIn - restOut, for_pots: forPots, source: acc ? 'accounts' : 'bakjes' };
+  const net = s.from_checking + s.from_elsewhere - s.to_checking - s.to_elsewhere;
+  res.saved = net + restIn - restOut;
+  res.saving = { ...s, net, other: restIn - restOut, source: acc ? 'accounts' : 'bakjes' };
 }
 
 function cumulativeDaily(pid, upToIndex = null) {
@@ -1782,26 +1776,26 @@ function goalsData() {
       free_savings = { balance_cents: savings_balance_cents, pots_cents: potsCents, buffer_cents: buffer, buffer_target_cents: bt, free_cents: room - potsCents - buffer };
     }
 
-    // room (goals.py room_for, 1.15): Gespaard against Spaardoelen + buffer, "over" as the ceiling
+    // room (goals.py room_for, 1.15.1): the savings account(s) only, against all saving advice but Maandpotjes
     const hist = previousComplete(cur, 12);
     let room = null;
     if (hist.length >= 2) {
       const recent = hist.slice(0, 3);
       const n = recent.length;
-      const over = Math.round(recent.reduce((s, x) => { const f = flows(x); return s + f.income - f.fixed - f.daily; }, 0) / n);
-      const sumKind = (kinds) => goals.filter((g) => kinds.includes(g.kind)).reduce((t, g) => t + g.advice_cents, 0);
-      const advice = sumKind(['goal', 'buffer']);
-      const saved = Math.round(recent.reduce((s, x) => s + flows(x).saved, 0) / n);
-      const flow = Object.fromEntries([...SAVING_KEYS, 'other', 'for_pots'].map((k) => [k + '_cents', Math.round(recent.reduce((s, x) => s + (flows(x).saving?.[k] || 0), 0) / n)]));
+      const sumKind = (pred) => goals.filter(pred).reduce((t, g) => t + g.advice_cents, 0);
+      const advice = sumKind((g) => g.kind !== 'pass');
+      const source = flows(recent[0]).saving?.source || 'bakjes';
+      const sparen = catByKey('sparen')?.id;
+      const saved = Math.round(recent.reduce((s, x) => s + (source === 'accounts' ? flows(x).saving?.net || 0 : flows(x).savedCats.get(sparen) || 0), 0) / n);
+      const flow = Object.fromEntries(SAVING_KEYS.map((k) => [k + '_cents', Math.round(recent.reduce((s, x) => s + (flows(x).saving?.[k] || 0), 0) / n)]));
       // transfers to or from savings sorted in a spending or income bakje (goals.py misfiled_transfers)
       const accType = (id) => db.accounts.find((a) => a.id === id)?.type;
       const neutral = (id) => ['saving', 'internal'].includes(catById(id)?.grp);
       const since = periodBounds(recent[n - 1]).from;
       const misfiled = db.transactions.filter((t) => accType(t.account_id) === 'checking' && t.transfer_account_id != null && !t.manual
         && accType(t.transfer_account_id) === 'savings' && !neutral(t.category_id) && t.date >= since).map((t) => t.id);
-      room = { over_cents: over, saved_cents: saved, advice_cents: advice, pass_cents: sumKind(['pass']), season_cents: sumKind(['season']),
-        savings_flow: flow, source: flows(recent[0]).saving?.source || 'bakjes', misfiled_ids: misfiled,
-        fits: advice <= over, difference_cents: saved - advice, months: n };
+      room = { saved_cents: saved, advice_cents: advice, pass_cents: sumKind((g) => g.kind === 'pass'),
+        savings_flow: flow, source, misfiled_ids: misfiled, difference_cents: saved - advice, months: n };
     }
     const suggestions = [];
     if (previousComplete(cur, 6).length && virtual && virtual.target_cents > 0 && virtual.allocated_cents < virtual.target_cents) {
@@ -3223,7 +3217,8 @@ const ROUTES = [
   }],
   ['PATCH', /^\/accounts\/(\d+)$/, ({ params: [id], body }) => {
     const a = need(accById(id));
-    for (const k of ['name', 'type', 'match', 'manual_balance_cents', 'manual_balance_date', 'hidden', 'locked', 'sort', 'iban']) if (body[k] !== undefined) a[k] = body[k];
+    for (const k of ['name', 'type', 'match', 'manual_balance_cents', 'manual_balance_date', 'hidden', 'locked', 'beleggen_link', 'sort', 'iban']) if (body[k] !== undefined) a[k] = body[k];
+    if (body.beleggen_link) for (const o of db.accounts) if (o.id !== a.id) o.beleggen_link = false;
     return ok({ ...a });
   }],
   ['DELETE', /^\/accounts\/(\d+)$/, ({ params: [id], query }) => {
@@ -3426,7 +3421,10 @@ function holdingsOut(accountId) {
   // ingelegd: the deposits seen from own bank accounts, at least what the trades and costs
   // needed minus net dividends; without deposits exactly that (services/investments.py)
   const needed = netBought + feeEv - (dividends - tax);
-  const dep = db.transactions.filter((t) => t.transfer_account_id === accountId && ['checking', 'savings'].includes(accById(t.account_id)?.type));
+  // with "Betalingen in Beleggen horen hierbij" also bakje Beleggen without a known target (investments.py _deposits)
+  const claims = !!accById(accountId)?.beleggen_link;
+  const dep = db.transactions.filter((t) => ['checking', 'savings'].includes(accById(t.account_id)?.type)
+    && (t.transfer_account_id === accountId || (claims && t.transfer_account_id == null && catById(t.category_id)?.key === 'beleggen')));
   const bankInvested = dep.length ? dep.reduce((s, t) => s - t.amount_cents, 0) : null;
   const cash = bankInvested != null ? Math.max(0, bankInvested - needed) : 0;
   const invested = bankInvested != null ? Math.max(bankInvested, needed) : needed;

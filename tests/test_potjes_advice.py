@@ -93,7 +93,7 @@ def test_migration_defaults(tmp_path):
     kinds = {r["name"]: r["kind"] for r in conn.execute("SELECT name, kind FROM goals")}
     assert kinds == {"Vakantie": "goal", "Kerst": "goal", "Buffer": "buffer", "Noodbuffer": "buffer",
                      "Verjaardagen": "season", "Fiets": "goal"}
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 18
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 19
     assert all(goals.default_kind(n, d, r) == kinds[n] for n, d, r in old)
     conn.close()
 
@@ -309,9 +309,9 @@ def test_season_month_comes_back_every_year(client, book, today):
 
 
 
-def test_room_compares_gespaard_with_doelen_and_buffer_only(client, book, today):
-    """1.15: a Maand-potje is budget and a Jaar-potje is judged on its own card: neither is in
-    the "sparen we genoeg" comparison, only Spaardoelen and the buffer are."""
+def test_room_advice_is_all_saving_but_maandpotjes(client, book, today):
+    """1.15.1: Potjes is the savings account. A Maand-potje is budget (in and out within the
+    month); Jaarpotjes, Spaardoelen and the buffer are saved there and are in the advice."""
     chk, sav = household(book, savings=1000000)
     for m in ("08", "09", "10"):
         book.tx(chk, f"2026-{m}-10", -70000, "boodschappen", "Jumbo", method="card")
@@ -325,16 +325,15 @@ def test_room_compares_gespaard_with_doelen_and_buffer_only(client, book, today)
                                     "target_date": "2027-11-01", "monthly_cents": 10000})
     room = client.get("/api/goals").json()["room"]
     assert (room["pass_cents"], room["advice_cents"]) == (190000, 10000)
-    assert room["over_cents"] == client.get("/api/overview").json()["tempo"]["avg_net_cents"]
     client.post("/api/goals", json={"name": "Cadeaus", "kind": "season", "category_id": cats["cadeaus"],
                                     "target_cents": 120000})
     room = client.get("/api/goals").json()["room"]
-    assert (room["advice_cents"], room["season_cents"]) == (10000, 10000)
+    assert room["advice_cents"] == 20000
 
 
-def test_withdrawal_for_a_jaarpotje_or_possession_is_no_less_saving(client, book, today):
-    """Saving € 200 a month and taking € 600 out for the holiday (a jaarpotje's bakje) is on
-    plan: Gespaard stays € 200 that month. Without the jaarpotje it is € 400 less saved."""
+def test_gespaard_is_how_much_the_savings_grew(client, book, today):
+    """Saving € 200 a month and taking € 600 out for the holiday: that month the savings shrank
+    by € 400, also with a jaarpotje for it (the user's choice, 1.15.1: no adding back)."""
     chk, sav = household(book, savings=1000000)
     for m in ("08", "09", "10"):
         book.tx(chk, f"2026-{m}-20", -20000, "sparen", "Spaarrekening", kind="transfer", to=sav)
@@ -344,15 +343,12 @@ def test_withdrawal_for_a_jaarpotje_or_possession_is_no_less_saving(client, book
     book.tx(chk, "2026-09-05", -60000, "vakantie", "Reisbureau", method="debit")
     book.commit()
     today("2026-11-20")
-    sep = client.get("/api/overview?period=2026-09").json()
-    assert sep["saved_cents"] == 20000 - 60000
     cats = {c["key"]: c["id"] for c in client.get("/api/categories").json()}
     client.post("/api/goals", json={"name": "Vakantie", "kind": "season", "category_id": cats["vakantie"],
                                     "target_cents": 240000})
-    sep = client.get("/api/overview?period=2026-09").json()
-    assert sep["saved_cents"] == 20000
+    assert client.get("/api/overview?period=2026-09").json()["saved_cents"] == 20000 - 60000
     room = client.get("/api/goals").json()["room"]
-    assert room["saved_cents"] == 20000 and room["savings_flow"]["for_pots_cents"] == 20000
+    assert room["saved_cents"] == round((3 * 20000 - 60000) / 3)
 
 
 def test_gespaard_reads_the_savings_account_and_finds_misfiled_transfers(client, book, today):
@@ -379,11 +375,11 @@ def test_gespaard_reads_the_savings_account_and_finds_misfiled_transfers(client,
     assert room["saved_cents"] == round((305000 + 90000 - 20000) / 3)
     wrong = room["misfiled_ids"]
     assert len(wrong) == 4 and unseen in wrong and back not in wrong
-    over = room["over_cents"]
+    over = client.get("/api/overview").json()["tempo"]["avg_net_cents"]
     # put them in Sparen (what the button does): no spending any more, the bakje shows the saving
     cats = {c["key"]: c["id"] for c in client.get("/api/categories").json()}
     client.post("/api/transactions/bulk", json={"ids": wrong, "category_id": cats["sparen"]})
     room = client.get("/api/goals").json()["room"]
     assert room["misfiled_ids"] == []
-    assert abs(room["over_cents"] - (over + 305000 / 3)) <= 1
+    assert abs(client.get("/api/overview").json()["tempo"]["avg_net_cents"] - (over + 305000 / 3)) <= 1
     assert room["saved_cents"] == round((305000 + 90000 - 20000) / 3)   # Gespaard did not depend on the bakje

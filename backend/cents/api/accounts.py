@@ -27,7 +27,7 @@ def account_json(conn: sqlite3.Connection, row: dict) -> dict:
             "match": json.loads(row["match"] or "[]"),
             "manual_balance_cents": row["manual_balance_cents"],
             "manual_balance_date": row["manual_balance_date"], "hidden": bool(row["hidden"]),
-            "locked": bool(row["locked"]),
+            "locked": bool(row["locked"]), "beleggen_link": bool(row["beleggen_link"]),
             "sort": row["sort"], "created_at": row["created_at"],
             "type_source": row["type_source"], "name_source": row["name_source"],
             "n_transactions": counts["n"], "n_imported": counts["imported"]}
@@ -87,6 +87,10 @@ def patch_account(account_id: int, body: AccountPatch, conn: sqlite3.Connection 
         updates["hidden"] = int(body.hidden)
     if "locked" in sent and body.locked is not None:
         updates["locked"] = int(body.locked)
+    if "beleggen_link" in sent and body.beleggen_link is not None:
+        if body.beleggen_link:                   # one account claims bakje Beleggen
+            conn.execute("UPDATE accounts SET beleggen_link = 0 WHERE id != ?", (account_id,))
+        updates["beleggen_link"] = int(body.beleggen_link)
     if "sort" in sent and body.sort is not None:
         updates["sort"] = body.sort
     if "manual_balance_cents" in sent:
