@@ -36,10 +36,11 @@ export function ToastHost() {
   };
 
   // After "Herstel" the toast says so for a moment before it goes (1.22).
+  // An undo that returns false came too late (already saved): say so instead of "Hersteld".
   const act = () => {
-    t.action.onClick();
+    const ok = t.action.onClick() !== false;
     clearTimeout(timer.current);
-    setT({ ...t, action: null, emoji: null, icon: 'undo', text: 'Hersteld', done: true });
+    setT({ ...t, action: null, emoji: null, icon: ok ? 'undo' : 'warning', text: ok ? 'Hersteld' : 'Al verwerkt', done: true });
     timer.current = setTimeout(dismiss, 900);
   };
 

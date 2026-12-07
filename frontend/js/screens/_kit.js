@@ -37,19 +37,21 @@ async function run(key) {
   invalidate();
 }
 
-/** Schedule `commit` (async) in `ms`; returns an undo function that cancels it. */
-export function commitLater(key, commit, { ms = 5300 } = {}) {
+/** Schedule `commit` (async) in `ms`; returns an undo function that cancels it and says
+ *  whether it could (false when it was already committed). `ms` outlasts the 6 s undo toast. */
+export function commitLater(key, commit, { ms = 6500 } = {}) {
   if (pending.has(key)) run(key);
   pending.set(key, { commit, timer: setTimeout(() => run(key), ms) });
   listAction();               // the row folds away (anim.js useListMotion)
   emit();
   return () => {
     const p = pending.get(key);
-    if (!p) return;
+    if (!p || p.commit !== commit) return false;
     clearTimeout(p.timer);
     pending.delete(key);
     listAction();             // and comes back on undo
     emit();
+    return true;
   };
 }
 

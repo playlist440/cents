@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.22.1 — 2026-12-07
+
+- Herstel na het verwijderen werkt de hele tijd dat de melding staat. Voorheen werd het verwijderen na 5,3 s al opgeslagen, terwijl de melding 6 s bleef staan; Herstel zei dan "Hersteld" terwijl het weg bleef. Komt Herstel toch te laat, dan zegt de melding "Al verwerkt".
+
 ## 1.22.0 — 2026-12-07
 
 Beweging

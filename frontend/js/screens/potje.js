@@ -160,7 +160,7 @@ function History({ g, desk = false }) {
 }
 
 function removeEntry(g, entry) {
-  const undo = commitLater('entry:' + entry.id, () => api.deleteGoalEntry(entry.id), { ms: 5300 });
+  const undo = commitLater('entry:' + entry.id, () => api.deleteGoalEntry(entry.id));
   toast({ text: `${money(Math.abs(entry.amount_cents))} uit ${g.name} gehaald`, icon: 'trash', action: { label: 'Herstel', onClick: undo } });
 }
 
