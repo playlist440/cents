@@ -11,7 +11,7 @@ import sqlite3
 from datetime import timedelta
 
 from .. import db
-from . import cache, ledger as ledger_mod, networth, recurring, txquery
+from . import cache, goals as goals_mod, ledger as ledger_mod, networth, recurring, txquery
 from .ledger import DAILY, FIXED, Flows, Ledger
 from .periods import Period
 from .text import euro, percent
@@ -106,15 +106,26 @@ def _recurring(conn: sqlite3.Connection, lg: Ledger, r: Range) -> dict:
 
 def _goals(conn: sqlite3.Connection, r: Range) -> list[dict]:
     lo, hi = r.start.isoformat(), r.end.isoformat()
+    running = r.end >= r.lg.today
+    # a running stretch shows the balance Potjes shows (typed over, else the share of the
+    # savings); a past one the typed balance when it was typed before the end, plus what went in
+    # after it, else the tracked entries
+    now = {g["id"]: g["balance_cents"] for g in goals_mod.overview(conn)["goals"]} if running else {}
     out = []
     for g in db.rows(conn, "SELECT * FROM goals WHERE archived = 0 ORDER BY sort, id"):
         entries = db.rows(conn, "SELECT date, amount_cents, kind FROM goal_entries WHERE goal_id = ?",
                           (g["id"],))
-        before = sum(e["amount_cents"] for e in entries if e["date"] < lo)
         added = sum(e["amount_cents"] for e in entries if lo <= e["date"] < hi and e["kind"] != "adjust")
-        saldo = sum(e["amount_cents"] for e in entries if e["date"] < hi)
-        if not any(e["date"] < hi for e in entries):
+
+        def at(day: str) -> int:
+            if g["real_cents"] is not None and g["real_date"] and g["real_date"] < day:
+                return g["real_cents"] + sum(e["amount_cents"] for e in entries if g["real_date"] < e["date"] < day)
+            return sum(e["amount_cents"] for e in entries if e["date"] < day)
+        known = any(e["date"] < hi for e in entries) or (g["real_date"] is not None and g["real_date"] < hi)
+        if not known:
             continue
+        before = at(lo)
+        saldo = now[g["id"]] if g["id"] in now and now[g["id"]] is not None else at(hi)
         target = g["target_cents"] or 0
         out.append({"id": g["id"], "name": g["name"], "emoji": g["emoji"], "added_cents": added,
                     "saldo_cents": saldo, "target_cents": target,

@@ -160,7 +160,7 @@ function Years({ p }) {
   const ys = p.years;
   const short = (y) => `'${String(y).slice(2)}`;
   const debt = ys.map((e) => ({ label: `${e.year}${e.actual ? ' · jaaropgave' : ''}`, short: short(e.year), value: e.debt_end_cents, partial: !e.actual }));
-  const pay = ys.map((e) => ({ label: `${e.year}${e.actual ? ' · jaaropgave' : e.partial ? ' · rest van het jaar' : ''}`, short: short(e.year), values: [e.repaid_cents, e.interest_cents], partial: !e.actual }));
+  const pay = ys.map((e) => ({ label: `${e.year}${e.actual ? ' · jaaropgave' : ''}`, short: short(e.year), values: [e.repaid_cents, e.interest_cents], partial: !e.actual }));
   return html`<${Section} title="Per jaar" trailing=${html`<${Segmented} value=${view} onChange=${setView} size="small" label="Grafiek"
       options=${[['debt', 'Schuld'], ['pay', 'Betalingen']]} />`}>
     <div class="wo-card">
@@ -202,7 +202,7 @@ function Extra({ x, onPick }) {
       <${AmountField} label="Bedrag" cents=${cents} onChange=${setCents} />
     </${List}>
     <${Stats} items=${[
-      ['Maandlast omlaag', `${money(x.monthly_lower_cents)} → ${money(x.monthly_after_cents)}`, ' is-income'],
+      ['Maandlast wordt', `${money(x.monthly_after_cents)} (${money(x.monthly_lower_cents)} minder)`, ' is-income'],
       x.months_shorter > 0 && ['Of eerder klaar', `${x.months_shorter} ${x.months_shorter === 1 ? 'maand' : 'maanden'}`, ' is-income'],
       ['Minder rente, totaal', money(x.interest_saved_cents), ' is-income'],
       ['Na belasting', money(x.net_saved_cents)],

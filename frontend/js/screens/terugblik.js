@@ -391,7 +391,7 @@ function Savings({ s, income }) {
           <${ProgressRing} value=${p} color=${g.reached ? 'tint' : 'teal'} size=${40} stroke=${5} emoji=${g.emoji} label=${`${g.name}, ${Math.round(p * 100)} procent`} />
           <span class="rb-goal-main">
             <span class="rb-goal-name">${g.name}${g.reached && html` <span class="mini-chip tone-good">Gehaald 🎉</span>`}</span>
-            <span class="rb-goal-sub num">${euros(g.saldo_cents)} van ${euros(g.target_cents)}</span>
+            <span class="rb-goal-sub num">${euros(g.saldo_cents)}${g.target_cents > 0 ? ` van ${euros(g.target_cents)}` : ''}</span>
           </span>
           <span class=${'num rb-goal-add' + (g.added_cents > 0 ? ' is-income' : '')}>${g.added_cents ? money(g.added_cents, { whole: true, signed: true, negative: true }) : ''}</span>
         </li>`;
@@ -409,7 +409,7 @@ function Networth({ nw }) {
       <${Icon} name="chevron-right" size=${16} stroke=${2.2} />
       <span class="rb-nw-col"><small>Eind</small><span class="num rb-nw-end">${money(nw.end_cents, { whole: true, negative: true })}</span></span>
     </div>
-    <p class=${'rb-nw-diff num' + (d > 0 ? ' is-income' : '')}>${d === 0 ? 'Gelijk gebleven' : `${money(d, { whole: true, signed: true, negative: true })} ${d > 0 ? 'erbij' : 'minder'}`}</p>
+    <p class=${'rb-nw-diff num' + (d > 0 ? ' is-income' : '')}>${d === 0 ? 'Gelijk gebleven' : `${euros(Math.abs(d))} ${d > 0 ? 'erbij' : 'minder'}`}</p>
   </section>`;
 }
 

@@ -14,6 +14,8 @@ Figures per account (all cents)
 - result (with dividend and costs) = price result + dividends - dividend tax - all fees.
 - cash: DEGIRO keeps uninvested money in cash. When the bank side shows deposits, cash =
   deposits - net bought - fees + net dividends (never below 0). Balance = market value + cash.
+- ingelegd = the deposits seen, at least net bought + fees - net dividends; without deposits
+  exactly that, so value - ingelegd = result.
 
 Buys and sells never touch `transactions`, so they never count as spending.
 """
@@ -471,7 +473,9 @@ def holdings(conn: sqlite3.Connection, account_id: int, today: str | None = None
     cash = 0
     if bank_invested is not None:
         cash = max(0, bank_invested - needed)
-    invested = max(bank_invested, needed) if bank_invested is not None else net_bought + fee_events
+    # without deposits the net dividends count as reinvested too, so waarde − ingelegd is always
+    # the result (the dividend money is in the funds, or else not in Cents at all)
+    invested = max(bank_invested, needed) if bank_invested is not None else needed
     result = price_result + dividends - div_tax - trade_fees - fee_events
     # the % is of what was put in at most: net ingelegd shrinks with every sale, so after selling
     # it would run far above the real return (audit 2026-12 M8)
@@ -546,8 +550,8 @@ def value_timeline(conn: sqlite3.Connection, account_id: int):
 
 def invested_timeline(conn: sqlite3.Connection, account_id: int):
     """invested_at(day) -> cents, the same rule as holdings(): the deposits seen, but at least
-    what the trades and costs up to that day needed (minus dividends); without deposits, net
-    bought with costs."""
+    what the trades and costs up to that day needed (minus dividends); without deposits exactly
+    that."""
     trades = db.rows(conn, "SELECT date, value_eur_cents, fees_cents FROM trades WHERE account_id = ? "
                            "ORDER BY date, id", (account_id,))
     events = db.rows(conn, "SELECT date, kind, amount_cents FROM cash_events WHERE account_id = ? "
@@ -566,9 +570,9 @@ def invested_timeline(conn: sqlite3.Connection, account_id: int):
         net = net_cum[n - 1] if n else 0
         evs = events[:bisect.bisect_right(ev_days, day)]
         fees = -sum(e["amount_cents"] for e in evs if e["kind"] == "fee")
-        if not deposits:
-            return net + fees
         div = sum(e["amount_cents"] for e in evs if e["kind"] != "fee")       # dividend − tax
+        if not deposits:
+            return net + fees - div
         i = bisect.bisect_right(dep_days, day)
         return max(deposits[i - 1][1] if i else 0, net + fees - div)
 

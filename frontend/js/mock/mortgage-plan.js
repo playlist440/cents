@@ -132,6 +132,7 @@ export function mortgagePlan(ctx, { cents = null, part = null } = {}) {
     debt_free: ready.every((p) => p.debt_free) ? ready.map((p) => p.end_date).sort().at(-1) : null,
     end_debt_cents: ready.reduce((s, p) => s + p.end_debt_cents, 0),
   };
+  const yearSum = (idx) => { const inside = monthly.filter((m) => Number(m[0].slice(0, 4)) === year); return inside.reduce((t, m) => t + m[idx], 0) + (12 - inside.length) * (monthly[0]?.[idx] || 0); };
   // years: jaaropgaven, then the projection
   const years = [];
   const st = new Map();
@@ -142,6 +143,13 @@ export function mortgagePlan(ctx, { cents = null, part = null } = {}) {
     const y = Number(d.slice(0, 4));
     const e = by.get(y) || { year: y, actual: false, interest_cents: 0, repaid_cents: 0, debt_end_cents: 0 };
     e.interest_cents += it; e.repaid_cents += rp; e.debt_end_cents = dt; by.set(y, e);
+  }
+  // the running year is always a whole calendar year (services/mortgage_plan.py _years)
+  if (monthly.length && !st.has(year)) {
+    const [, , rp0, dt0] = monthly[0];
+    const e = by.get(year) || { year, actual: false, debt_end_cents: dt0 + rp0 };
+    e.interest_cents = yearSum(1); e.repaid_cents = yearSum(2);
+    by.set(year, e);
   }
   for (const e of [...by.values()].sort((a, b) => a.year - b.year)) years.push({ ...e, partial: e.year === year, interest_cents: Math.round(e.interest_cents), repaid_cents: Math.round(e.repaid_cents), debt_end_cents: Math.round(e.debt_end_cents) });
   out.years = years;
@@ -173,7 +181,7 @@ export function mortgagePlan(ctx, { cents = null, part = null } = {}) {
   } else out.ltv = null;
   // tax, per calendar year: deductible parts only (services/mortgage_plan.py _tax)
   const effect = (interest, fy, hillen) => { let saldo = interest - fy; if (saldo < 0) saldo *= (1 - hillen / 100); return saldo * taxRate / 100; };
-  const yearInterest = (idx) => { const inside = monthly.filter((m) => Number(m[0].slice(0, 4)) === year); return inside.reduce((t, m) => t + m[idx], 0) + (12 - inside.length) * (monthly[0]?.[idx] || 0); };
+  const yearInterest = yearSum;
   const exact = homes.find((h) => h.kind === 'woz' && h.date === `${year - 1}-01-01`);
   const wozs = homes.filter((h) => h.kind === 'woz');
   const w = exact || wozs.at(-1) || homes.at(-1);

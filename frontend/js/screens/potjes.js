@@ -226,7 +226,7 @@ function Archived({ goals }) {
     </button>
     ${open && html`<${List}>
       ${goals.map((g) => html`<${ListRow} key=${g.id} emoji=${g.emoji} color=${g.color} title=${g.name}
-        value=${html`<span class="num">${euros(g.saldo_cents)}</span>`} chevron onClick=${() => navigate(`/potjes/${g.id}`)} />`)}
+        value=${html`<span class="num">${euros(g.balance_cents ?? g.saldo_cents)}</span>`} chevron onClick=${() => navigate(`/potjes/${g.id}`)} />`)}
     </${List}>`}
   </div>`;
 }

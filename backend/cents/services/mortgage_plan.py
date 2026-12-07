@@ -294,6 +294,15 @@ def _years(conn: sqlite3.Connection, monthly: list, today: date) -> list[dict]:
         e["interest_cents"] += it
         e["repaid_cents"] += rp
         e["debt_end_cents"] = dt
+    # the running year is always there and always a whole calendar year: months already gone
+    # count at the first projected month (as the renteaftrek does), also in December when no
+    # payment is left this year
+    if monthly and today.year not in st:
+        first = monthly[0]
+        e = by.get(today.year) or {"year": today.year, "actual": False, "debt_end_cents": first[4] + first[3]}
+        e.update(interest_cents=_year_interest(monthly, today.year, 2),
+                 repaid_cents=_year_interest(monthly, today.year, 3))
+        by[today.year] = e
     for y in sorted(by):
         e = by[y]
         out.append({**e, "partial": y == today.year, "interest_cents": round(e["interest_cents"]),

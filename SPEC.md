@@ -311,7 +311,8 @@ changes (source `user`). Tags work the same way with `tag_always=true`.
   manual "Aankoop toevoegen") is valued from its holdings: market value = Σ quantity × latest
   EUR price (fetched daily, else the latest DEGIRO portfolio export, else the last trade price),
   plus estimated cash (bank deposits − net bought − fees + net dividends, ≥ 0, only when bank
-  deposits are known). Invested = bank deposits as above, else net bought + fees. Result
+  deposits are known). Invested = bank deposits as above, at least net bought + fees − net
+  dividends; without deposits exactly that, so value − invested = result. Result
   (with dividend and costs) = price result + dividends − dividend tax − fees; price result
   (without) = value − average-cost basis of what is held + realised, both excluding fees.
   Tables `securities`, `trades`, `cash_events`, `prices` (schema v4). Trades never touch
@@ -348,6 +349,7 @@ changes (source `user`). Tags work the same way with `tag_always=true`.
   `fixed_until` at the scenario rate with the annuity recalculated. It reports per part and in
   total the payment now (rente/aflossing), remaining interest, debt-free date or restschuld,
   renteherzieningen with the payment change, debt and payments per year (statements, then the
+  running year as a whole calendar year, months gone at today's payment, then the
   projection), LTV against the latest home value with the risk bands 60–100 %, the amount and
   month to reach the next lower band, the eigenwoningforfait (WOZ of peildatum 1 January of the
   year before; brackets per year) and the refund at the aftrektarief (Hillen when the forfait
@@ -992,5 +994,8 @@ payments abroad, only when the bank's text makes them identifiable; otherwise ne
   highlights: [{ emoji, title, detail|null }] }   // 3–6 short Dutch sentences
 ```
 A recap exists for every complete period and for every calendar year with data; the current
-period or year may be requested and has `complete: false`. `GET /api/recap/index` →
+period or year may be requested and has `complete: false`. A potje's `saldo_cents` is the
+balance Potjes shows for a running period or year; for a past one the balance typed over from the
+bank app when typed before the end (plus later entries), else the tracked entries; `reached`
+only with a target. `GET /api/recap/index` →
 `{periods: [{id, label}], years: [number]}` (newest first).

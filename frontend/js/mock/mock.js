@@ -10,7 +10,7 @@ import { generate } from './data.js';
 import { mortgagePlan, annuity, isDeductible } from './mortgage-plan.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.13.0-mock';
+const VERSION = '1.13.1-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -244,12 +244,13 @@ function settlementUnexplained() {
       .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (isSettle(a) - isSettle(b)) || a.id - b.id));
     for (const t of list) {
       const acc = isSettle(t) ? t.transfer_account_id : t.account_id;
-      const st = byAccount.get(acc) || { outstanding: 0, unexplained: 0 };
+      const st = byAccount.get(acc) || { outstanding: 0, unexplained: 0, last: null };
       if (isSettle(t)) {
         const pay = -t.amount_cents;
         const explained = pay > 0 ? Math.min(pay, Math.max(0, st.outstanding)) : 0;
         st.outstanding -= explained;
         st.unexplained += pay - explained;
+        st.last = pay - explained;
         map.set(t.id, pay - explained);
       } else {
         st.outstanding += -t.amount_cents;
@@ -356,7 +357,7 @@ function flows(pid) {
   return cached('flows:' + pid, () => {
     const { from, to } = periodBounds(pid);
     const splits = allSplits();
-    const res = { income: 0, fixed: 0, daily: 0, saved: 0, repaid: 0, card: 0, spreadFixed: 0, spreadDaily: 0, cats: new Map(), incomeCats: new Map(), dailyByDay: new Map(), resultByDay: new Map(), repaidCats: new Map() };
+    const res = { income: 0, fixed: 0, daily: 0, saved: 0, repaid: 0, card: 0, spreadFixed: 0, spreadDaily: 0, cats: new Map(), incomeCats: new Map(), savedCats: new Map(), dailyByDay: new Map(), resultByDay: new Map(), repaidCats: new Map() };
     const unexplained = settlementUnexplained().map;
     const ccCat = catByKey('creditcard');
     const addCat = (map, id, cents) => {
@@ -410,7 +411,7 @@ function flows(pid) {
       else if (c.grp === 'daily') {
         res.daily -= amt; addCat(res.cats, c.id, -amt); res_(t.date, amt);
         res.dailyByDay.set(t.date, (res.dailyByDay.get(t.date) || 0) - amt);
-      } else if (c.grp === 'saving') res.saved -= amt;
+      } else if (c.grp === 'saving') { res.saved -= amt; res.savedCats.set(c.id, (res.savedCats.get(c.id) || 0) - amt); }
     }
     return res;
   });
@@ -579,11 +580,18 @@ function irregularIn(f) {
   return ['vakantie', 'kleding', 'cadeaus', 'huis-tuin'].reduce((s, k) => s + Math.max(0, f.cats.get(catByKey(k)?.id)?.cents || 0), 0);
 }
 
+/** What a bakje shows for a period: income in, saved, or spent (services/summary.py category_value). */
+function catValue(f, catId) {
+  const grp = catById(catId)?.grp;
+  if (grp === 'income') return f.incomeCats.get(catId)?.cents || 0;
+  if (grp === 'saving') return f.savedCats.get(catId) || 0;
+  return f.cats.get(catId)?.cents || 0;
+}
 function categoryAvg(catId, pid) {
   const prev = previousComplete(pid, 6);
   if (!prev.length) return 0;
   // "normaal" = the median of the previous complete months (services/summary.py _normal)
-  return Math.round(median(prev.map((p) => flows(p).cats.get(catId)?.cents || 0)));
+  return Math.round(median(prev.map((p) => catValue(flows(p), catId))));
 }
 
 function overview(pid) {
@@ -1776,8 +1784,9 @@ function accountBalance(a) {
     return { balance_cents: balance, as_of: last?.date || null, invested_cents: invested, result_cents: last ? balance - invested : null, values: m.vals.map(({ account_id, ...v }) => v) };
   }
   if (a.type === 'credit') {
-    const s = settlementUnexplained().byAccount.get(a.id) || { outstanding: 0, unexplained: 0 };
-    return { balance_cents: -Math.max(0, s.outstanding), as_of: db.today, outstanding_cents: Math.max(0, s.outstanding), unexplained_cents: s.unexplained };
+    // unexplained: the part of the latest settlement not covered by purchases (services/networth.py)
+    const s = settlementUnexplained().byAccount.get(a.id) || { outstanding: 0, last: null };
+    return { balance_cents: -Math.max(0, s.outstanding), as_of: db.today, outstanding_cents: Math.max(0, s.outstanding), unexplained_cents: s.last || 0 };
   }
   return { balance_cents: 0, as_of: null };
 }
@@ -2307,12 +2316,21 @@ function recap(q) {
     ended: items.filter((i) => i.status === 'ended' && i.last_date >= r.from && i.last_date <= r.to),
     changed: items.filter((i) => i.change && i.change.date >= r.from && i.change.date <= r.to),
   };
-  const goals = db.goals.map((g) => {
-    const es = db.goal_entries.filter((e) => e.goal_id === g.id && e.date <= r.to);
-    if (!es.length) return null;
-    const saldo = es.reduce((s, e) => s + e.amount_cents, 0);
+  // a running stretch shows the balance Potjes shows; a past one the typed balance when it was
+  // typed before the end plus what went in after it, else the entries (services/recap.py _goals)
+  const running = r.to >= db.today;
+  const nowBal = running ? new Map(goalsData().goals.map((g) => [g.id, g.balance_cents])) : new Map();
+  const goals = db.goals.filter((g) => !g.archived).map((g) => {
+    const all = db.goal_entries.filter((e) => e.goal_id === g.id);
+    const es = all.filter((e) => e.date <= r.to);
+    const typedBefore = g.real_cents != null && g.real_date && g.real_date <= r.to;
+    if (!es.length && !typedBefore) return null;
+    const saldo = nowBal.get(g.id) ?? (typedBefore
+      ? g.real_cents + all.filter((e) => e.date > g.real_date && e.date <= r.to).reduce((s, e) => s + e.amount_cents, 0)
+      : es.reduce((s, e) => s + e.amount_cents, 0));
     const added = es.filter((e) => e.date >= r.from && e.kind !== 'adjust').reduce((s, e) => s + e.amount_cents, 0);
-    return { id: g.id, name: g.name, emoji: g.emoji, added_cents: added, saldo_cents: saldo, target_cents: g.target_cents, reached: saldo >= g.target_cents };
+    const target = g.target_cents || 0;
+    return { id: g.id, name: g.name, emoji: g.emoji, added_cents: added, saldo_cents: saldo, target_cents: target, reached: target > 0 && saldo >= target };
   }).filter(Boolean);
   const savings = { saved_cents: totals.saved_cents, repaid_cents: totals.repaid_cents, rate: totals.income_cents > 0 ? Math.round((totals.saved_cents / totals.income_cents) * 10000) / 10000 : 0, goals };
   const series = networth().series;
@@ -2673,7 +2691,7 @@ const ROUTES = [
     const pid = query.period || currentPeriod();
     const f = flows(pid);
     const series = [];
-    for (let i = 11; i >= 0; i--) { const p = shiftPeriod(pid, -i); series.push({ period: p, cents: flows(p).cats.get(id)?.cents || 0 }); }
+    for (let i = 11; i >= 0; i--) { const p = shiftPeriod(pid, -i); series.push({ period: p, cents: catValue(flows(p), id) }); }
     const { from, to } = periodBounds(pid);
     const txs = db.transactions.filter((t) => t.category_id === id && t.date >= from && t.date <= to && isCashflow(t)
         && !isSpread(t) && !possessionLinks().has(t.id))
@@ -2687,9 +2705,9 @@ const ROUTES = [
     }
     const income = c.grp === 'income';
     return ok({
-      spent_cents: income ? (f.incomeCats.get(id)?.cents || 0) : (f.cats.get(id)?.cents || 0),
+      spent_cents: catValue(f, id),
       avg_cents: categoryAvg(id, pid), count: txs.length + parts.length, parts, repaid_cents: f.repaidCats.get(id) || 0,
-      series: income ? series.map((s) => ({ period: s.period, cents: flows(s.period).incomeCats.get(id)?.cents || 0 })) : series,
+      series,
       merchants: [...m.values()].map((x) => (income ? { ...x, cents: -x.cents } : x)).sort((a, b) => b.cents - a.cents).slice(0, 8),
       transactions: txs.map(serializeTx),
     });
@@ -3248,6 +3266,9 @@ function holdingsValueAt(accountId, day) {
   return v;
 }
 
+// a bond or bond fund, recognised by its name (services/investments.py is_bond)
+const BOND_WORDS = /%|\b(bond|bonds|obligatie|obligaties|treasury|govt|government|staatslening|aggregate|corporate|duration|t-bill|inflation linked)\b/i;
+const isBond = (name) => BOND_WORDS.test(name || '');
 function holdingsOut(accountId) {
   const trades = db.trades.filter((t) => t.account_id === accountId).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id));
   const events = db.cash_events.filter((e) => e.account_id === accountId);
@@ -3277,7 +3298,7 @@ function holdingsOut(accountId) {
     const p = mockPriceAt(isin, db.today);
     const value = p && s.quantity > 0 ? Math.round(s.quantity * p.close_eur * 100) : 0;
     if (s.quantity > 0) { market += value; if (p && (!oldest || p.date < oldest)) oldest = p.date; }
-    return { isin, name: sec.name, symbol: null, price_symbol: null, currency: 'EUR', quantity: Math.round(s.quantity * 1e6) / 1e6,
+    return { isin, name: sec.name, symbol: null, price_symbol: null, currency: 'EUR', asset_class: isBond(sec.name) ? 'bond' : 'stock', quantity: Math.round(s.quantity * 1e6) / 1e6,
       avg_price_cents: s.quantity > 0 ? Math.round(s.cost / s.quantity) : null, price_cents: p ? Math.round(p.close_eur * 100) : null,
       price_date: p?.date || null, price_source: p?.source || null, value_cents: value, cost_cents: s.cost, realised_cents: s.realised,
       result_cents: value - s.cost + s.realised + (divBy[isin] || 0), price_result_cents: value - s.cost_ex + s.realised_ex,
@@ -3290,13 +3311,19 @@ function holdingsOut(accountId) {
   const tradeFees = Object.values(st).reduce((s, x) => s + x.fees, 0);
   const netBought = Object.values(st).reduce((s, x) => s + x.bought - x.sold, 0);
   const priceResult = holdings.reduce((s, h) => s + h.price_result_cents, 0);
-  const invested = netBought + feeEv;
+  // ingelegd: the deposits seen from own bank accounts, at least what the trades and costs
+  // needed minus net dividends; without deposits exactly that (services/investments.py)
+  const needed = netBought + feeEv - (dividends - tax);
+  const dep = db.transactions.filter((t) => t.transfer_account_id === accountId && ['checking', 'savings'].includes(accById(t.account_id)?.type));
+  const bankInvested = dep.length ? dep.reduce((s, t) => s - t.amount_cents, 0) : null;
+  const cash = bankInvested != null ? Math.max(0, bankInvested - needed) : 0;
+  const invested = bankInvested != null ? Math.max(bankInvested, needed) : needed;
   const result = priceResult + dividends - tax - tradeFees - feeEv;
   // the % is of what was put in at most (services/investments.py holdings)
   const base = Math.max(invested, Object.values(st).reduce((s, x) => s + x.bought, 0) + feeEv);
   const sold = Object.values(st).reduce((s, x) => s + x.sold, 0);
-  return { account_id: accountId, holdings, market_value_cents: market, cash_cents: 0, value_cents: market, invested_cents: invested,
-    invested_source: 'trades', net_bought_cents: netBought, proceeds_unknown_cents: sold > 0 ? sold : null,
+  return { account_id: accountId, holdings, market_value_cents: market, cash_cents: cash, value_cents: market + cash, invested_cents: invested,
+    invested_source: bankInvested != null ? 'bank' : 'trades', net_bought_cents: netBought, proceeds_unknown_cents: bankInvested == null && sold > 0 ? sold : null,
     unknown_sales: holdings.filter((h) => h.unknown_quantity).map((h) => ({ isin: h.isin, name: h.name, quantity: h.unknown_quantity, cents: h.unknown_cents })),
     result_cents: result, result_pct: base > 0 ? Math.round(result / base * 1e4) / 1e4 : null,
     price_result_cents: priceResult, price_result_pct: base > 0 ? Math.round(priceResult / base * 1e4) / 1e4 : null,
@@ -3414,9 +3441,14 @@ function histLines(a) {
   }
   if (a.type === 'investment' && db.trades.some((t) => t.account_id === a.id)) {
     const trades = db.trades.filter((t) => t.account_id === a.id);
-    const fees = db.cash_events.filter((e) => e.account_id === a.id && e.kind === 'fee');
-    const investedAt = (d) => trades.filter((t) => t.date <= d).reduce((s, t) => s - t.value_eur_cents + t.fees_cents, 0)
-      - fees.filter((e) => e.date <= d).reduce((s, e) => s + e.amount_cents, 0);
+    // costs and net dividends count as in services/investments.py invested_timeline
+    const evs = db.cash_events.filter((e) => e.account_id === a.id && ['fee', 'dividend', 'dividend_tax'].includes(e.kind));
+    const dep = db.transactions.filter((t) => t.transfer_account_id === a.id && ['checking', 'savings'].includes(accById(t.account_id)?.type));
+    const investedAt = (d) => {
+      const needed = trades.filter((t) => t.date <= d).reduce((s, t) => s - t.value_eur_cents + t.fees_cents, 0)
+        - evs.filter((e) => e.date <= d).reduce((s, e) => s + e.amount_cents, 0);
+      return dep.length ? Math.max(dep.filter((t) => t.date <= d).reduce((s, t) => s - t.amount_cents, 0), needed) : needed;
+    };
     const first = trades.reduce((m, t) => (t.date < m ? t.date : m), trades[0].date);
     return { valueAt: (d) => (d < first ? null : holdingsValueAt(a.id, d)), investedAt, first, estimated: false, known: [] };
   }

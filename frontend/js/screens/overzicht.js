@@ -113,6 +113,10 @@ const repaidNote = (o) => (o.repaid_cents > 0 ? ` · waarvan ${euros(o.repaid_ce
 
 /** One definition of a month's result: income − fixed − daily (saving is not spending). */
 const resultOf = (o) => o.result_cents ?? o.income_cents - o.fixed_cents - o.daily_cents;
+// Dagelijks in whole euros so that the tiles Vaste lasten + Dagelijks add up to the total of
+// "Waar het heen ging" (each figure rounded on its own could be a euro apart)
+const r100 = (c) => Math.round(c / 100) * 100;
+const dailyShown = (o) => r100(o.fixed_cents + o.daily_cents) - r100(o.fixed_cents);
 
 function heroModel(o) {
   const p = o.period;
@@ -551,7 +555,7 @@ function YearTiles({ o }) {
     <${Tile} label="Inkomen" icon="euro" color="green" cents=${o.income_cents} sub=${perMonth(pm.income_cents || 0)} />
     <${Tile} label="Vaste lasten" icon="vaste-lasten" color="indigo" cents=${o.fixed_cents} sub=${perMonth(pm.fixed_cents || 0)}
       onClick=${() => navigate('/vaste-lasten')} />
-    <${Tile} label="Dagelijks" icon="creditcard" color="blue" cents=${o.daily_cents}
+    <${Tile} label="Dagelijks" icon="creditcard" color="blue" cents=${dailyShown(o)}
       sub=${py ? `vorig jaar ${euros(Math.round(py.daily_cents * scale))}` : perMonth(pm.daily_cents || 0)} />
     <${Tile} label="Gespaard" icon="piggy" color="teal" cents=${o.saved_cents} sub=${withRepaid(perMonth(pm.saved_cents || 0), o)}
       onClick=${() => navigate('/potjes')} />
@@ -577,10 +581,10 @@ function Tiles({ o }) {
       progress=${p.is_current && fixedTotal ? o.fixed_cents / fixedTotal : null}
       sub=${p.is_current ? fixedSub(o) : ''}
       onClick=${() => navigate('/vaste-lasten')} />
-    <${Tile} label="Dagelijks" icon="creditcard" color="blue" cents=${o.daily_cents}
+    <${Tile} label="Dagelijks" icon="creditcard" color="blue" cents=${dailyShown(o)}
       progress=${normalEnd ? o.daily_cents / normalEnd : null} mark=${p.is_current && normalEnd ? normalNow / normalEnd : null}
       sub=${normalEnd ? `normaal ${euros(normalEnd)}` : ''}
-      aria=${normalEnd ? `Dagelijks ${euros(o.daily_cents)}, normaal ${p.is_current ? `${euros(normalNow)} tot vandaag, ` : ''}${euros(normalEnd)} per maand` : null}
+      aria=${normalEnd ? `Dagelijks ${euros(dailyShown(o))}, normaal ${p.is_current ? `${euros(normalNow)} tot vandaag, ` : ''}${euros(normalEnd)} per maand` : null}
       onClick=${() => navigate('/transacties', { query: { period: p.id, flow: 'out' } })} />
     <${Tile} label="Gespaard" icon="piggy" color="teal" cents=${o.saved_cents}
       progress=${p.is_current && o.saving_upcoming_cents > 0 ? o.saved_cents / savedTotal : null}
@@ -878,10 +882,10 @@ function PotjesPeek({ goals, desk = false }) {
     return html`<section class="dk-card ov-pots" aria-labelledby="ov-pots-h">
       <div class="dk-card-h"><h2 id="ov-pots-h">Potjes</h2><button class="dk-link" onClick=${() => navigate('/potjes')}>Alle potjes</button></div>
       <div class="ov-pots-grid">${items.map((g) => html`<button class="peek-item" key=${g.id} onClick=${() => navigate(`/potjes/${g.id}`)}
-          aria-label=${`${g.name}, ${euros(g.saldo_cents)}, ${Math.round(g.progress * 100)} procent`}>
+          aria-label=${`${g.name}, ${euros(g.balance_cents ?? g.saldo_cents)}, ${Math.round(g.progress * 100)} procent`}>
         <${ProgressRing} value=${g.progress} color=${g.color} size=${60} stroke=${7} emoji=${g.emoji} label=${`${g.name}, ${Math.round(g.progress * 100)} procent`} />
         <span class="peek-name">${g.name}</span>
-        <span class="peek-sub num">${euros(g.saldo_cents)}</span>
+        <span class="peek-sub num">${euros(g.balance_cents ?? g.saldo_cents)}</span>
       </button>`)}</div>
     </section>`;
   }
@@ -891,7 +895,7 @@ function PotjesPeek({ goals, desk = false }) {
         <${ProgressRing} value=${g.progress} color=${g.color} size=${68} stroke=${8} emoji=${g.emoji}
           label=${`${g.name}, ${Math.round(g.progress * 100)} procent`} />
         <span class="peek-name">${g.name}</span>
-        <span class="peek-sub num">${euros(g.saldo_cents)}</span>
+        <span class="peek-sub num">${euros(g.balance_cents ?? g.saldo_cents)}</span>
       </span>`)}
     </${Card}>
   </${Section}>`;

@@ -29,7 +29,7 @@ import sqlite3
 import sys
 import tempfile
 from datetime import date
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import HTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,6 +56,17 @@ def requests_for(today: str) -> list[list]:
         out.append([f"overview:{p}", "/overview", {"period": p}])
     for p in past[:3]:
         out.append([f"recap:{p}", "/recap", {"period": p}])
+    out.append([f"recap:{y}-{m:02d}", "/recap", {"period": f"{y}-{m:02d}"}])
+    # investments, mortgage (accounts that are no investment account answer 404 on both sides)
+    out += [[f"holdings:{i}", f"/accounts/{i}/holdings", {}] for i in range(1, 9)]
+    out += [["mortgage", "/mortgage", {}], ["mortgage-plan", "/mortgage/plan", {}]]
+    # every bakje this month and last month, tags, the demo's funds
+    for i in range(1, 46):
+        out.append([f"category:{i}", f"/categories/{i}/summary", {}])
+        out.append([f"category:{i}:prev", f"/categories/{i}/summary", {"period": past[0]}])
+    out += [[f"tag:{i}", f"/tags/{i}/summary", {}] for i in range(1, 7)]
+    out += [[f"security:{isin}", f"/networth/securities/{isin}/history", {"range": "all"}]
+            for isin in ("IE00B3RBWM25", "IE00B4L5Y983")]
     return out
 
 
@@ -153,6 +164,11 @@ def load(conn: sqlite3.Connection, mdb: dict) -> None:
             keep = {k: v for k, v in r.items() if k in cols and not isinstance(v, (dict, list))}
             q = f"INSERT INTO {table} ({', '.join(keep)}) VALUES ({', '.join('?' * len(keep))})"
             conn.execute(q, list(keep.values()))
+    for t in mdb.get("tags") or []:
+        conn.execute("INSERT INTO tags (id, name, emoji, color, archived, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                     (t["id"], t["name"], t.get("emoji"), t.get("color"), int(bool(t.get("archived"))), now))
+    for tx, tag in mdb.get("tx_tags") or []:
+        conn.execute("INSERT OR IGNORE INTO transaction_tags (transaction_id, tag_id) VALUES (?, ?)", (tx, tag))
     for key in mdb.get("recurring_ignored") or []:
         conn.execute("INSERT OR IGNORE INTO recurring_ignored (key) VALUES (?)", (key,))
     for k in ("month_start_day",):
@@ -190,13 +206,21 @@ CHECK = {
                  "checking_warning."],
     "overview:": ["income_cents", "fixed_cents", "daily_cents", "saved_cents", "repaid_cents",
                   "result_cents", "net_cents", "irregular_cents"],
-    "recap:": ["totals.", "savings.saved_cents"],
     "trends": ["periods[", "top_merchants["],
     "goals": ["total_advice_cents", "room.", "savings_balance_cents", "unallocated_cents",
-              "suggestions["],
+              "suggestions[", "goals["],
+    "recap:": ["totals.", "savings."],
     "recurring": ["monthly_out_cents", "monthly_in_cents", "subscriptions.", "income_cents",
                   "repaid_cents", "share_of_income", "items["],
-    "networth": ["total_cents"],
+    "networth": ["total_cents", "accounts["],
+    "holdings:": ["value_cents", "cash_cents", "invested_cents", "result_cents", "result_pct",
+                  "price_result_cents", "price_result_pct", "dividends_cents", "dividend_tax_cents",
+                  "costs_cents", "proceeds_unknown_cents", "holdings["],
+    "category:": ["spent_cents", "repaid_cents", "avg_cents", "count", "parts[", "series["],
+    "tag:": ["total_out_cents", "total_in_cents", "by_month[", "by_category["],
+    "security:": ["fund.", "points["],
+    "mortgage": ["parts[", "years[", "summary.", "debt_cents", "repaid_cents", "home_cents"],
+    "mortgage-plan": ["total.", "parts[", "years[", "tax.", "ltv.", "extra.", "resets["],
     "checks": ["coverage.", "issues", "transfers.count", "accounts["],
     "besparen": ["subscriptions.per_year_cents", "price_rises.", "contracts.", "fees.", "higher.", "later."],
 }

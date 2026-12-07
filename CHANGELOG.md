@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.13.1 — 2026-12-07
+
+Overal hetzelfde getal
+- Potjes: het blok op Overzicht en de Terugblik tonen nu het saldo dat je uit je bank-app invoert, net als Potjes. Een potje zonder doel staat niet meer als "€ 210 van € 0".
+- Beleggen: Waarde min Ingelegd is nu altijd het Resultaat. Ontvangen dividend telt als opnieuw belegd, ook als Cents geen stortingen van je bank ziet.
+- Overzicht: Vaste lasten en Dagelijks tellen in hele euro's op tot het totaal van "Waar het heen ging".
+- Woning: het lopende jaar staat altijd in de jaartabel, ook in december als de laatste betaling al geweest is, als heel kalenderjaar. Extra aflossen zegt nu "Maandlast wordt € 96,75 (€ 10,75 minder)".
+- Terugblik: "€ 1.598 minder" in plaats van "−€ 1.598 minder".
+- Demo: rekent nu ook per bakje (inkomen en sparen), per tag, bij beleggingen, de creditcard en de hypotheek precies als de echte app.
+
 ## 1.13.0 — 2026-12-07
 
 Een financieel adviseur keek mee: berekeningen, code en teksten zijn nagelopen en verbeterd.

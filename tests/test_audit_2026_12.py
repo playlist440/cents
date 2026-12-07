@@ -214,3 +214,60 @@ def test_tag_months_follow_the_book_date(client, book, today):
     book.commit()
     s = client.get(f"/api/tags/{tag['id']}/summary").json()
     assert [m["month"] for m in s["by_month"]] == ["2026-02"]
+
+
+# ------------------------------------------------------------------ one balance per potje
+
+def test_recap_shows_the_potje_balance_potjes_shows(client, book, today):
+    """A balance typed over from the bank app is the potje's balance in the Terugblik too, not
+    the older tracked entries."""
+    chk = book.account("Betaal", "checking", "NL01TEST0000000001")
+    sav = book.account("Spaar", "savings", "NL02TEST0000000002")
+    for m in ["2025-12", "2026-01", "2026-02"]:
+        book.tx(chk, f"{m}-25", 300000, "salaris", "Werkgever")
+    book.tx(sav, "2026-03-10", 100, "sparen", "Rente", method="interest", balance=900000)
+    book.commit()
+    g = client.post("/api/goals", json={"name": "Vakantie", "target_cents": 300000}).json()
+    g = g.get("goal", g)
+    client.post(f"/api/goals/{g['id']}/saldo", json={"saldo_cents": 50000})
+    r = client.put("/api/goals/balances", json={"date": "2026-02-10",
+                                                "balances": [{"goal_id": g["id"], "real_cents": 120000}]})
+    assert r.status_code == 200, r.text
+    shown = next(x for x in client.get("/api/goals").json()["goals"] if x["id"] == g["id"])["balance_cents"]
+    assert shown == 120000
+    rec = client.get("/api/recap?period=2026-03").json()
+    assert next(x for x in rec["savings"]["goals"] if x["id"] == g["id"])["saldo_cents"] == shown
+
+
+def test_running_year_is_in_the_mortgage_years_in_december(client, book, today):
+    """In December the last payment of the year is made: the running year still shows, as a
+    whole calendar year."""
+    today("2026-12-07")
+    book.commit()
+    m = client.post("/api/mortgage", json={"parts": [{"name": "Deel 1"}]}).json()
+    pid = m["parts"][0]["id"]
+    client.patch(f"/api/mortgage/parts/{pid}", json={"kind": "annuity", "rate": 3.0, "start_date": "2020-01-01",
+                                                      "end_date": "2050-01-01", "amount_cents": 20_000_000})
+    client.put("/api/mortgage/years/2025", json={"parts": [{"part_id": pid, "debt_end_cents": 17_000_000,
+                                                            "interest_cents": 520_000, "repaid_cents": 480_000}]})
+    years = client.get("/api/mortgage/plan").json()["years"]
+    assert [y["year"] for y in years[:3]] == [2025, 2026, 2027]
+    y26 = years[1]
+    assert y26["partial"] and not y26["actual"]
+    assert y26["interest_cents"] > 12 * 30_000 and y26["repaid_cents"] > 0      # a whole year
+
+
+def test_value_minus_ingelegd_is_the_result_with_dividends(client, book, today):
+    """Without deposits seen, the net dividends count as reinvested: the three figures add up."""
+    inv = book.account("Broker", "investment")
+    _fund(book)
+    _trade(book, inv, "2025-06-02", 10, 10000, fees=100)
+    _price(book, "2026-03-13", 110.0)
+    for day, kind, cents in [("2025-09-20", "dividend", 1000), ("2025-09-20", "dividend_tax", -150)]:
+        db.insert(book.conn, "cash_events", {"account_id": inv, "import_id": None, "date": day, "isin": V,
+                                             "kind": kind, "amount_cents": cents, "description": kind,
+                                             "dedupe_key": None})
+    book.commit()
+    h = client.get(f"/api/accounts/{inv}/holdings").json()
+    assert h["value_cents"] - h["invested_cents"] == h["result_cents"]
+    assert h["dividends_cents"] == 850
