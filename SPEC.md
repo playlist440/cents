@@ -993,6 +993,9 @@ See `docs/DESIGN.md` for the full design system and screen designs (authoritativ
 Glass (1.21): only the navigation layer is translucent (`css/glass.css`), at most three blur layers
 at once; it honours reduced transparency, reduced motion and increased contrast. In a Safari tab on
 the iPhone the tab bar sits right above Safari's own bar and slides away when Safari folds it.
+Motion (1.22): five spring tokens (`linear()` with fixed durations) drive every animation; only
+transform and opacity animate (the sheet's medium↔large morph is the one exception). View
+Transitions only behind `?vt=1`. Reduced motion leaves fades only. See DECISIONS 1.22.
 
 ## 13. Adjustable assumptions (added later; additive to §6, §9, §10)
 

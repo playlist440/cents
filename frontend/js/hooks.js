@@ -47,3 +47,25 @@ export function useId(prefix = 'c') {
   if (ref.current == null) ref.current = `${prefix}${++idSeq}`;
   return ref.current;
 }
+
+/**
+ * Skeleton timing (1.22): `loading` only shows after `delay` ms (fast data never flashes a
+ * skeleton), and once shown it stays at least `min` ms.
+ */
+export function useDelayedFlag(loading, { delay = 150, min = 300 } = {}) {
+  const [show, setShow] = useState(false);
+  const since = useRef(0);
+  useEffect(() => {
+    if (loading) {
+      if (show) return undefined;
+      const t = setTimeout(() => { since.current = Date.now(); setShow(true); }, delay);
+      return () => clearTimeout(t);
+    }
+    if (!show) return undefined;
+    const left = min - (Date.now() - since.current);
+    if (left <= 0) { setShow(false); return undefined; }
+    const t = setTimeout(() => setShow(false), left);
+    return () => clearTimeout(t);
+  }, [loading, show]);
+  return show;
+}

@@ -11,6 +11,7 @@ import { html, useRef, useState, useLayoutEffect } from '../vendor/preact-htm.js
 import { Icon } from '../icons.js';
 import { colorVar } from '../colors.js';
 import { useId } from '../hooks.js';
+import { stretch } from '../anim.js';
 
 /* variant: filled | tinted | gray | plain | destructive ; size: large | medium | small */
 export function Button({ variant = 'filled', size = 'large', block = false, icon, onClick, disabled, type = 'button', children, class: cls = '', loading = false, ...rest }) {
@@ -39,6 +40,12 @@ export function Segmented({ value, onChange, options: raw, label, size = 'medium
   const ref = useRef(null);
   const found = options.findIndex(([v]) => v === value);
   const idx = Math.max(0, found);          // nothing chosen yet (value matches none): no thumb
+  // the thumb glides with a spring (CSS) and stretches like a liquid lens on its way (1.22)
+  const prevIdx = useRef(idx);
+  useLayoutEffect(() => {
+    if (prevIdx.current !== idx && found >= 0) stretch(ref.current?.firstElementChild, 1);
+    prevIdx.current = idx;
+  }, [idx]);
   const onKey = (e) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     const n = (idx + (e.key === 'ArrowRight' ? 1 : -1) + options.length) % options.length;

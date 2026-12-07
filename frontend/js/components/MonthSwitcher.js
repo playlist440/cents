@@ -10,6 +10,7 @@ import { Icon } from '../icons.js';
 import { monthSmart, shiftPeriod, MONTHS_SHORT, monthLabel, todayISO } from '../format.js';
 import { openMenu } from './Menu.js';
 import { Segmented } from './Controls.js';
+import { canAnimate, spring } from '../anim.js';
 
 export const isYear = (id) => /^\d{4}$/.test(id || '');
 
@@ -28,8 +29,25 @@ export function yearLabel(y, today = todayISO()) {
   return y === today.slice(0, 4) ? `${y} tot nu` : y;
 }
 
-export function MonthSwitcher({ value, first, last, onChange, years = false }) {
+/** The page content follows the month you step to: from the left for an earlier month, from
+ *  the right for a later one (1.22). `translate`, so it never fights a transform of its own. */
+function nudge(from, dir) {
+  if (!canAnimate()) return;
+  const content = from?.closest('.page')?.querySelector('.screen-content') || from?.closest('.main')?.querySelector('.page:not([hidden]) .screen-content');
+  if (!content || typeof content.animate !== 'function') return;
+  const s = spring('smooth');
+  try {
+    content.animate([{ translate: `${dir * 16}px 0`, opacity: .6 }, { translate: '0 0', opacity: 1 }], { duration: 280, easing: s.easing });
+  } catch { /* individual transforms unsupported */ }
+}
+
+export function MonthSwitcher({ value, first, last, onChange: change, years = false }) {
   const year = isYear(value);
+  let host = null;
+  const onChange = (p) => {
+    if (p && p !== value) nudge(host, p < value ? -1 : 1);
+    change(p);
+  };
   const prev = stepPeriod(value, -1, first, last);
   const next = stepPeriod(value, 1, first, last);
   const unit = year ? 'jaar' : 'maand';
@@ -38,7 +56,7 @@ export function MonthSwitcher({ value, first, last, onChange, years = false }) {
     render: (close) => html`<${PeriodPicker} value=${value} first=${first} last=${last} years=${years} onPick=${(p) => { close(); onChange(p); }} />`,
   });
   const text = year ? yearLabel(value) : monthSmart(value);
-  return html`<div class="monthswitch" role="group" aria-label=${year ? 'Jaar' : 'Maand'}>
+  return html`<div class="monthswitch" role="group" aria-label=${year ? 'Jaar' : 'Maand'} ref=${(el) => { host = el; }}>
     <button class="ms-arrow" disabled=${!prev} aria-label=${`Vorig${year ? '' : 'e'} ${unit}`} data-tip=${`Vorig${year ? '' : 'e'} ${unit} (←)`} onClick=${() => prev && onChange(prev)}>
       <${Icon} name="chevron-left" size=${17} stroke=${2.6} />
     </button>

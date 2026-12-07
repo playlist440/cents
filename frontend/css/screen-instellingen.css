@@ -1,6 +1,6 @@
 /* Instellingen (.inst-) */
 .inst-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; padding: 6px 0 4px; }
-.inst-day { height: 44px; text-align: center; border-radius: 12px; background: var(--sheet-row); font: 500 var(--fs-body)/1 var(--font-rounded); transition: transform 260ms var(--spring-lin), background-color 200ms linear; }
+.inst-day { height: 44px; text-align: center; border-radius: 12px; background: var(--sheet-row); font: 500 var(--fs-body)/1 var(--font-rounded); transition: transform var(--d-snappy) var(--spring-snappy), background-color 200ms linear; }
 .inst-day.is-selected { background: var(--tint); color: var(--on-tint); font-weight: 700; }
 .inst-day:disabled:not(.is-selected) { opacity: .5; }
 @media (hover: none) { .inst-day:active { transform: scale(.9); transition-duration: 0s; } }

@@ -45,7 +45,7 @@
   backdrop-filter: none;
   box-shadow: none;
   pointer-events: none;          /* the container is see-through; only the capsule catches taps */
-  transition: transform 380ms var(--spring-lin), opacity 200ms linear;
+  transition: transform var(--d-snappy) var(--spring-snappy), opacity 200ms linear;
 }
 .tabbar-inner {
   pointer-events: auto;
@@ -94,7 +94,25 @@ html.is-chrome-min .has-tabbar .toast-host { bottom: calc(var(--sab) + 16px); }
     box-shadow: var(--glass-rim);
   }
   .navbar .backbtn { border-radius: 999px; padding-right: 12px; }
+  /* text buttons in the bar ("Klaar", "Selecteer") are clear glass capsules too (1.22) */
+  .navbar .navbtn.is-text {
+    padding: 0 14px;
+    border-radius: 999px;
+    background: var(--glass-tint-clear);
+    box-shadow: var(--glass-rim);
+  }
+  /* pressed glass lights up instead of dimming */
+  @media (hover: none) {
+    .navbar .navbtn:not(.is-text):active, .navbar .backbtn:active, .navbar .navbtn.is-text:active {
+      opacity: 1;
+      background: var(--glass-fill-active);
+      transform: scale(var(--press-scale));
+      transition: transform 90ms var(--ease-out), background-color 0s;
+    }
+  }
 }
+/* the bulk capsule's buttons are capsules too */
+.has-tabbar .tx-bulk .btn { border-radius: 999px; }
 .navbar .monthswitch { background: var(--glass-specular), var(--glass-tint); }
 
 /* ---------- Floating things ---------- */
@@ -130,6 +148,17 @@ html.is-chrome-min .has-tabbar .toast-host { bottom: calc(var(--sab) + 16px); }
 }
 .sheet-layer:not(.is-desk) .sheet.is-float.has-detents { height: calc(100dvh - var(--sat) - 18px - var(--kb)); }
 .sheet-layer:not(.is-desk) .sheet:not(.is-float) { border-radius: 32px 32px 0 0; }
+/* A sheet with medium and large detents morphs between the two while it is dragged or snaps
+   (1.22): Sheet.js sets --sheet-p (0 = medium, floating; 1 = large, edge to edge). */
+@property --sheet-p { syntax: "<number>"; inherits: true; initial-value: 0; }
+.sheet-layer:not(.is-desk) .sheet.has-detents.has-morph {
+  left: calc(8px * (1 - var(--sheet-p)));
+  right: calc(8px * (1 - var(--sheet-p)));
+  bottom: calc(8px * (1 - var(--sheet-p)) + var(--kb));
+  height: calc(100dvh - var(--sat) - 10px - 8px * (1 - var(--sheet-p)) - var(--kb));
+  max-height: none;
+  border-radius: 32px 32px calc(32px * (1 - var(--sheet-p))) calc(32px * (1 - var(--sheet-p)));
+}
 .sheet.is-float .sheet-close { background: var(--glass-tint-clear); box-shadow: var(--glass-rim); }
 /* Mac and tablet: a centred glass card; tint at least .84, there are forms on it */
 .sheet-layer.is-desk .sheet {

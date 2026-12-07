@@ -209,6 +209,9 @@ an inline row to name it and pick the soort. Primary button afterwards: "Sorteer
   keyboard use; minimum tap target 44 pt.
 - Loading uses skeletons shaped like the content, never spinners on a blank page.
 - All numbers animate between values (count-up/down), rings and bars draw in once.
+- Motion (1.22): five springs in `css/tokens.css` (smooth, snappy, bouncy, sheet, quick); exits are
+  shorter than entrances; press = scale .97; rows that come or go move with FLIP only after the
+  user's own action; reduced motion = fades only. See DECISIONS 1.22.
 
 ## 5. Mac first (added later — this section takes priority)
 

@@ -1,19 +1,21 @@
 /* Shared components. Screen-specific styles live in css/screen-<name>.css. */
 
 /* ---------- Pressed / hover states (no sticky hover on touch) ---------- */
-.btn, .card.is-pressable, .chip, .navbtn, .tab, .ms-arrow, .ms-label, .sheet-btn, .emoji-opt, .color-opt, .seg-item, .toast-action {
-  transition: transform 260ms var(--spring-lin), opacity 200ms linear, background-color 200ms linear, filter 200ms linear;
+.btn, .card.is-pressable, .chip, .navbtn, .tab, .ms-arrow, .ms-label, .sheet-btn, .emoji-opt, .color-opt, .seg-item, .toast-action, .so-primary, .so-skip, .tx-chip, .tg-chip, .tg-add {
+  /* release: back with the snappy spring (1.22); the press itself is instant-ish (90 ms) */
+  transition: transform var(--d-snappy) var(--spring-snappy), opacity 200ms linear, background-color 200ms linear, filter 200ms linear;
 }
 .row.is-button, .menu-item, .mg-month, .show-all { transition: background-color 250ms linear; }
 .row.is-button:disabled { background-color: transparent; }
 .row.is-button:disabled .row-lead, .row.is-button:disabled .row-title { opacity: .4; }
 @media (hover: none) {
-  .btn:active, .chip:active, .toast-action:active { transform: scale(.96); opacity: .8; transition-duration: 0s; }
-  .card.is-pressable:active { transform: scale(.975); transition-duration: 0s; }
+  /* iOS 26 does not dim a pressed button: it gives (the glass lights up, glass.css) */
+  .btn:active, .chip:active, .toast-action:active, .seg-item:active { transform: scale(var(--press-scale)); transition: transform 90ms var(--ease-out), background-color 0s; }
+  .card.is-pressable:active { transform: scale(calc(1 - (1 - var(--press-scale)) * 2 / 3)); transition: transform 90ms var(--ease-out); }
   .row.is-button:active, .menu-item:active, .show-all:active { background-color: var(--fill-3); transition-duration: 0s; }
   .navbtn:active, .sheet-btn:active, .ms-arrow:active, .ms-label:active, .backbtn:active, .section-link:active { opacity: .35; transition-duration: 0s; }
   .tab:active .tab-icon { opacity: .55; }
-  .emoji-opt:active, .color-opt:active, .mg-month:active { transform: scale(.9); transition-duration: 0s; }
+  .emoji-opt:active, .color-opt:active, .mg-month:active { transform: scale(.9); transition: transform 90ms var(--ease-out); }
 }
 @media (hover: hover) and (pointer: fine) {
   .btn-filled:hover:not(:disabled) { filter: brightness(1.07); }
@@ -417,7 +419,7 @@
   background: var(--thumb);
   box-shadow: var(--thumb-shadow);
   transform: translateX(calc(100% * var(--seg-i, 0)));
-  transition: transform 320ms var(--spring-lin);
+  transition: transform var(--d-snappy) var(--spring-snappy), opacity 150ms linear;
 }
 .segmented.is-empty .seg-thumb { opacity: 0; }   /* nothing chosen yet */
 .seg-item {
@@ -457,7 +459,7 @@
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 3px 8px rgba(0, 0, 0, .15), 0 3px 1px rgba(0, 0, 0, .06);
-  transition: transform 300ms var(--spring-lin);
+  transition: transform var(--d-snappy) var(--spring-snappy);
 }
 .switch:checked { background: var(--tint); }
 .switch:checked::before { transform: translateX(20px); }
@@ -502,7 +504,7 @@
   color: var(--tint);
   font: 400 var(--fs-body)/36px var(--font);
   white-space: nowrap;
-  transition: max-width 280ms var(--ease-ios), opacity 200ms linear, margin 280ms var(--ease-ios);
+  transition: max-width 280ms var(--spring-smooth), opacity 200ms linear, margin 280ms var(--spring-smooth);
 }
 .search.is-active .search-cancel { max-width: 110px; opacity: 1; margin-left: 10px; }
 
@@ -603,8 +605,18 @@ button.emoji-current { padding: 0; border: 0; background: none; cursor: pointer;
 .color-opt.is-selected { box-shadow: 0 0 0 2px var(--bg-grouped-2), 0 0 0 4px var(--c); }
 
 /* ---------- Skeleton, empty, drop zone ---------- */
-.skeleton { display: block; background: var(--fill-3); animation: pulse 1.6s ease-in-out infinite; }
-@keyframes pulse { 50% { opacity: .5; } }
+.skeleton { display: block; background: var(--fill-3); animation: pulse 1.6s ease-in-out infinite, fade-in 150ms linear backwards; }
+/* Skeleton → content (1.22): the content that replaces a skeleton rises in, card after card
+   (30 ms apart, at most 6). Only on mount: a month change keeps the mounted body. Not in the
+   transaction list: it is virtualised, so day groups mount while scrolling. */
+@keyframes content-in { from { opacity: 0; transform: translate3d(0, 4px, 0); } }
+.ov-body:not(.ov-skeleton) > * { animation: content-in 240ms var(--ease-out) backwards; }
+.ov-body:not(.ov-skeleton) > :nth-child(2) { animation-delay: 30ms; }
+.ov-body:not(.ov-skeleton) > :nth-child(3) { animation-delay: 60ms; }
+.ov-body:not(.ov-skeleton) > :nth-child(4) { animation-delay: 90ms; }
+.ov-body:not(.ov-skeleton) > :nth-child(5) { animation-delay: 120ms; }
+.ov-body:not(.ov-skeleton) > :nth-child(n+6) { animation-delay: 150ms; }
+@keyframes pulse { 50% { opacity: .55; } }
 
 .empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 56px 16px; text-align: center; }
 .empty-emoji { font-size: 56px; line-height: 1; margin-bottom: 8px; }
@@ -624,7 +636,7 @@ button.emoji-current { padding: 0; border: 0; background: none; cursor: pointer;
   border: 2px dashed var(--label-4);
   background: var(--bg-grouped-2);
   text-align: center;
-  transition: border-color 200ms linear, background-color 200ms linear, transform 300ms var(--spring-lin);
+  transition: border-color 200ms linear, background-color 200ms linear, transform var(--d-snappy) var(--spring-snappy);
 }
 .dropzone.is-over { border-color: var(--tint); background: var(--tint-soft); transform: scale(1.01); }
 .dropzone.is-compact { padding: 28px 20px 22px; gap: 10px; border-radius: 22px; }
@@ -742,11 +754,11 @@ button.emoji-current { padding: 0; border: 0; background: none; cursor: pointer;
   border-radius: var(--r-sheet-desk);
   box-shadow: var(--pop-shadow);
   transform: translate(-50%, -50%);
-  transition: transform 340ms var(--spring-lin), opacity 200ms linear;
 }
 .sheet-layer.is-desk .sheet.has-detents { height: auto; }
-.sheet-layer.is-desk .sheet.is-presenting { transform: translate(-50%, -50%) scale(.95); opacity: 0; transition: none; }
-.sheet-layer.is-desk .sheet.is-dismissing { transform: translate(-50%, -50%) scale(.96); opacity: 0; transition: transform 260ms var(--ease-in), opacity 220ms linear; }
+.sheet-layer.is-desk .sheet { transition: transform 380ms var(--spring-snappy), opacity 200ms linear; }
+.sheet-layer.is-desk .sheet.is-presenting { transform: translate(-50%, -50%) scale(.96); opacity: 0; transition: none; }
+.sheet-layer.is-desk .sheet.is-dismissing { transform: translate(-50%, -50%) scale(.98); opacity: 0; transition: transform 180ms var(--ease-in), opacity 180ms linear; }
 .sheet-layer.is-desk .sheet-header { min-height: 56px; }
 
 /* ---------- Menu (popover) ---------- */
@@ -760,8 +772,9 @@ button.emoji-current { padding: 0; border: 0; background: none; cursor: pointer;
   backdrop-filter: var(--mat-thick-blur);
   box-shadow: var(--pop-shadow);
 }
-.menu.is-open { animation: menu-in 260ms var(--spring-lin) backwards; }
-@keyframes menu-in { from { opacity: 0; transform: scale(.86); } to { opacity: 1; transform: none; } }
+/* opens out of the button it belongs to (transform-origin from Menu.js) with a soft bounce */
+.menu.is-open { animation: menu-in 480ms var(--spring-bouncy-ios) backwards; }
+@keyframes menu-in { from { opacity: 0; transform: scale(.6); } 40% { opacity: 1; } to { opacity: 1; transform: none; } }
 .menu-item {
   display: flex;
   align-items: center;
@@ -823,12 +836,16 @@ button.emoji-current { padding: 0; border: 0; background: none; cursor: pointer;
   backdrop-filter: var(--mat-thick-blur);
   box-shadow: var(--pop-shadow);
   font: 500 var(--fs-subhead)/1.25 var(--font);
-  animation: toast-in 460ms var(--spring-lin) both;
+  animation: toast-in var(--d-bouncy) var(--spring-bouncy-ios) both;
+  touch-action: none;
 }
 .toast:has(.toast-action) { padding-right: 6px; }
-.toast.is-leaving { animation: toast-out 240ms var(--ease-in) both; }
-@keyframes toast-in { from { opacity: 0; transform: translateY(18px) scale(.95); } }
-@keyframes toast-out { to { opacity: 0; transform: translateY(10px) scale(.97); } }
+.toast.is-leaving { animation: toast-out var(--d-exit) var(--ease-in) both; }
+.toast.is-dragging { animation: none; transition: none; }
+.toast.is-settling { animation: none; transition: transform var(--d-snappy) var(--spring-snappy); }
+.toast.is-done .toast-icon { animation: pop var(--d-bouncy) var(--spring-bouncy-ios) both; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(24px) scale(.9); } }
+@keyframes toast-out { to { opacity: 0; transform: translateY(12px) scale(.96); } }
 .toast-icon { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--tint); color: var(--on-tint); flex: none; }
 .toast-emoji { font-size: 20px; line-height: 1; }
 .toast-text { min-width: 0; }
@@ -857,7 +874,7 @@ button.emoji-current { padding: 0; border: 0; background: none; cursor: pointer;
   -webkit-backdrop-filter: var(--mat-thick-blur);
   backdrop-filter: var(--mat-thick-blur);
   box-shadow: var(--pop-shadow);
-  animation: menu-in 320ms var(--spring-lin) both;
+  animation: menu-in var(--d-bouncy) var(--spring-bouncy-ios) both;
 }
 .drop-icon { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: var(--tint-soft); color: var(--tint); }
 .drop-title { font: 600 var(--fs-headline)/1.2 var(--font); }

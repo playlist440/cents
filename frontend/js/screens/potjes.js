@@ -3,7 +3,8 @@
 // transfers between potjes when balances from the bank app are typed in, a grid of ring cards,
 // suggestions as ghost cards, archived potjes. Savings transfers are never linked to a potje. Also exports the "Nieuw potje" / edit sheet and the sheet to type in all balances.
 
-import { html, useState } from '../vendor/preact-htm.js';
+import { html, useState, useRef } from '../vendor/preact-htm.js';
+import { useListMotion, listAction } from '../anim.js';
 import { api } from '../api.js';
 import { useQuery, invalidate, categoryById, categoryByKey } from '../store.js';
 import { navigate, openSheet } from '../router.js';
@@ -105,6 +106,8 @@ function adviceLine(g) {
 export function Potjes() {
   const { data, error, reload } = useQuery('goals', goalsQuery);
   const pending = usePending();
+  const listRef = useRef(null);
+  useListMotion(listRef);       // cards make room when one is deleted, added or restored
   const add = (prefill) => openSheet(GoalSheet, { prefill, used: data?.goals?.map((g) => g.color) || [] });
   const trailing = html`<${NavButton} icon="plus" label="Nieuw potje" onClick=${() => add()} />`;
   const addMenu = [{ label: 'Nieuw potje', icon: 'potjes', onSelect: () => add() }];
@@ -126,6 +129,7 @@ export function Potjes() {
     ${!empty && html`<${Moves} plan=${data.plan} goals=${goals} />`}
     ${empty && !suggestions.length && html`<${EmptyState} emoji="🐷" title="Nog geen potjes"
       action=${{ label: 'Nieuw potje', onClick: () => add() }} />`}
+    <div class="pj-flip" ref=${listRef}>
     ${GROUPS.map((gr) => {
       const mine = goals.filter((g) => gr.kinds.includes(g.kind));
       const sugg = suggestions.filter((x) => gr.kinds.includes(x.pot_kind || 'goal'));
@@ -141,6 +145,7 @@ export function Potjes() {
       </${Section}>`;
     })}
     <${Archived} goals=${archived} />
+    </div>
   </${Screen}>`;
 }
 
@@ -301,7 +306,7 @@ function GoalCard({ g, account = null }) {
   const lead = real ? '' : full ? 'Doel ' : g.kind === 'pass' ? 'Nog ' : 'Hoort nu ';
   const right = real ? (saving ? `van ${euros(target || 0)}` : g.kind === 'season' ? `hoort ${euros(target || 0)}` : '')
     : saving && !full ? `· doel ${euros(target || 0)}` : '';
-  return html`<div role="listitem" class="pj-cell">
+  return html`<div role="listitem" class="pj-cell" data-flip=${'g' + g.id}>
     <${Card} class=${'pj-card' + (g.status === 'reached' ? ' is-reached' : '')} onClick=${() => navigate(`/potjes/${g.id}`)}
       label=${`${g.name}, ${lead}${euros(shown)} ${right}, ${pct} procent`}>
       <span class="pj-card-top">
@@ -482,6 +487,7 @@ export function GoalSheet({ close, goal = null, prefill = null, used = [] }) {
         close();
       } else {
         const res = await api.createGoal(body);
+        listAction();
         invalidate();
         const id = res?.id ?? res?.goal?.id;
         if (id != null) navigate(`/potjes/${id}`); else close();

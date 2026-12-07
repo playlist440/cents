@@ -15,6 +15,7 @@ import { Button } from '../components/Controls.js';
 import { Icon } from '../icons.js';
 import { invalidate } from '../store.js';
 import { toast } from '../components/Toast.js';
+import { listAction } from '../anim.js';
 
 /* ---------- Deferred commits with undo ---------- */
 
@@ -40,12 +41,14 @@ async function run(key) {
 export function commitLater(key, commit, { ms = 5300 } = {}) {
   if (pending.has(key)) run(key);
   pending.set(key, { commit, timer: setTimeout(() => run(key), ms) });
+  listAction();               // the row folds away (anim.js useListMotion)
   emit();
   return () => {
     const p = pending.get(key);
     if (!p) return;
     clearTimeout(p.timer);
     pending.delete(key);
+    listAction();             // and comes back on undo
     emit();
   };
 }

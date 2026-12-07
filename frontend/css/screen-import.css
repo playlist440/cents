@@ -9,7 +9,7 @@
   gap: 6px;
   padding: 10px 0 4px;
   text-align: center;
-  animation: so-pop 520ms var(--spring-bouncy) both;
+  animation: so-pop 520ms var(--spring-bouncy-ios) both;
 }
 .im-summary-icon {
   display: grid;

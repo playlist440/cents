@@ -52,38 +52,60 @@ export function Outlet() {
     anim: null,
   }));
   const pending = useRef(null);
+  const vtDone = useRef(null);
 
   // React to route changes.
   useEffect(() => {
-    setSt((s) => {
-      const key = route.path;
-      let pages = s.pages.filter((p) => p.path !== key);
-      const existing = s.pages.find((p) => p.path === key);
-      const page = existing ? { ...existing, ...toPage(route) } : toPage(route);
-      pages.push(page);
-      if (key === s.active) return { ...s, pages: s.pages.map((p) => (p.path === key ? page : p)) };
-      let type = route.direction || 'none';
-      if (reducedMotion() && type !== 'none') type = 'tab';
-      // Mac: no sliding pages; pushed screens cross-fade like the sidebar destinations.
-      if (isWide() && (type === 'push' || type === 'pop')) type = 'tab';
-      if (type === 'tab' && !ANIM.tab) type = 'none';
-      // Drop a page that was popped while we are leaving it.
-      const popped = type === 'pop' || type === 'uncover' || (type === 'none' && isPopLike(s.active, key));
-      pending.current = { type, from: s.active, to: key, existed: !!existing, popped };
-      while (pages.length > MAX_PAGES) {
-        const i = pages.findIndex((p) => p.path !== key && p.path !== s.active);
-        if (i < 0) break;
-        pages.splice(i, 1);
-      }
-      return { pages, active: key, leaving: ANIM[type] && ANIM[type][1] !== null ? s.active : null, anim: type };
-    });
+    // View Transitions (1.22, iPhone, only with ?vt=1): the browser snapshots the old page,
+    // we commit without our own classes, and CSS animates the snapshots (base.css).
+    const dir = route.direction;
+    if (vtWanted() && (dir === 'push' || dir === 'pop') && !isWide() && !reducedMotion()) {
+      const root = document.documentElement;
+      root.dataset.vt = dir;
+      try {
+        const t = document.startViewTransition(() => new Promise((res) => {
+          vtDone.current = res;
+          setSt((s) => advance(s, 'vt'));
+          setTimeout(res, 300);          // never hold the page if the commit is skipped
+        }));
+        t.finished.finally(() => { if (root.dataset.vt === dir) delete root.dataset.vt; });
+        return;
+      } catch { delete root.dataset.vt; }
+    }
+    setSt((s) => advance(s));
   }, [route]);
+
+  function advance(s, force) {
+    const key = route.path;
+    let pages = s.pages.filter((p) => p.path !== key);
+    const existing = s.pages.find((p) => p.path === key);
+    const page = existing ? { ...existing, ...toPage(route) } : toPage(route);
+    pages.push(page);
+    if (key === s.active) return { ...s, pages: s.pages.map((p) => (p.path === key ? page : p)) };
+    let type = route.direction || 'none';
+    if (force === 'vt') type = 'none';
+    if (reducedMotion() && type !== 'none') type = 'tab';
+    // Mac: no sliding pages; pushed screens cross-fade like the sidebar destinations.
+    if (isWide() && (type === 'push' || type === 'pop')) type = 'tab';
+    if (type === 'tab' && !ANIM.tab) type = 'none';
+    // Drop a page that was popped while we are leaving it.
+    const popped = type === 'pop' || type === 'uncover' || (type === 'none' && isPopLike(s.active, key));
+    pending.current = { type, from: s.active, to: key, existed: !!existing, popped };
+    while (pages.length > MAX_PAGES) {
+      const i = pages.findIndex((p) => p.path !== key && p.path !== s.active);
+      if (i < 0) break;
+      pages.splice(i, 1);
+    }
+    return { pages, active: key, leaving: ANIM[type] && ANIM[type][1] !== null ? s.active : null, anim: type };
+  }
 
   // Before paint: scroll the entering page into place, pin the leaving page where it was.
   useLayoutEffect(() => {
     const t = pending.current;
     if (!t) return;
     pending.current = null;
+    const vt = vtDone.current;
+    vtDone.current = null;
     const fromScroll = scrollMemory.get(t.from) || 0;
     const restore = t.type !== 'push' && t.type !== 'cover' && t.existed;
     const toScroll = restore ? scrollMemory.get(t.to) || 0 : 0;
@@ -100,6 +122,7 @@ export function Outlet() {
       }));
       if (fromEl) fromEl.style.removeProperty('--freeze-top');
     };
+    vt?.();
     const spec = ANIM[t.type];
     if (!spec) { done(); return; }
     const watch = spec[2] === 'in' ? toEl : fromEl;
@@ -125,6 +148,16 @@ export function Outlet() {
         hidden=${!isActive && !isLeaving} cls=${cls} />`;
     })}
   </div>`;
+}
+
+/** View Transitions only on request (?vt=1, remembered), and only where the browser has them. */
+function vtWanted() {
+  if (typeof document.startViewTransition !== 'function') return false;
+  try {
+    const q = new URLSearchParams(location.search).get('vt');
+    if (q != null) localStorage.setItem('cents.vt', q === '1' ? '1' : '0');
+    return localStorage.getItem('cents.vt') === '1';
+  } catch { return false; }
 }
 
 function toPage(route) {

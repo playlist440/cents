@@ -147,15 +147,27 @@ a, button, label, [role="button"], input, select, textarea, summary { touch-acti
 @keyframes cover-in { from { transform: translate3d(0, 100%, 0); } }
 @keyframes cover-out { to { transform: translate3d(0, 100%, 0); } }
 
-.anim-push-in { animation: push-in var(--d-push) var(--ease-ios) both; }
-.anim-push-out { animation: push-out var(--d-push) var(--ease-ios) both; }
-.anim-push-out::after { animation: dim-in var(--d-push) var(--ease-ios) both; --dim-o: 1; }
-.anim-pop-in { animation: pop-in var(--d-push) var(--ease-ios) both; }
-.anim-pop-in::after { animation: dim-out var(--d-push) var(--ease-ios) both; --dim-o: 1; }
-.anim-pop-out { animation: pop-out var(--d-push) var(--ease-ios) both; }
-.anim-fade-in { animation: fade-in 180ms var(--ease-out) both; }
-.anim-cover-in { animation: cover-in var(--d-sheet) var(--ease-ios) both; }
-.anim-cover-out { animation: cover-out 320ms var(--ease-in) both; }
+.anim-push-in { animation: push-in var(--d-smooth) var(--spring-smooth) both; }
+.anim-push-out { animation: push-out var(--d-smooth) var(--spring-smooth) both; }
+.anim-push-out::after { animation: dim-in var(--d-smooth) var(--spring-smooth) both; --dim-o: 1; }
+.anim-pop-in { animation: pop-in var(--d-smooth) var(--spring-smooth) both; }
+.anim-pop-in::after { animation: dim-out var(--d-smooth) var(--spring-smooth) both; --dim-o: 1; }
+.anim-pop-out { animation: pop-out var(--d-smooth) var(--spring-smooth) both; }
+/* tab switch: a short rise, never sideways (iOS does not slide between tabs either) */
+@keyframes tab-in { from { opacity: 0; transform: translate3d(0, 6px, 0); } }
+.anim-fade-in { animation: tab-in 220ms var(--ease-out) both; }
+.anim-cover-in { animation: cover-in var(--d-sheet-spring) var(--spring-sheet) both; }
+.anim-cover-out { animation: cover-out var(--d-exit) var(--ease-in) both; }
+
+/* View Transitions (1.22, only with ?vt=1 on the iPhone; the outlet above stays the default and
+   the path of the edge swipe). Root snapshots slide like a push; the tab bar stays put. */
+html[data-vt] .tabbar { view-transition-name: tabbar; }
+::view-transition-group(tabbar) { animation: none; }
+::view-transition-group(*) { animation-duration: var(--d-smooth); animation-timing-function: var(--spring-smooth); }
+html[data-vt="push"]::view-transition-old(root) { animation: push-out var(--d-smooth) var(--spring-smooth) both; }
+html[data-vt="push"]::view-transition-new(root) { animation: push-in var(--d-smooth) var(--spring-smooth) both; box-shadow: var(--page-shadow); }
+html[data-vt="pop"]::view-transition-old(root) { animation: pop-out var(--d-smooth) var(--spring-smooth) both; z-index: 2; box-shadow: var(--page-shadow); }
+html[data-vt="pop"]::view-transition-new(root) { animation: pop-in var(--d-smooth) var(--spring-smooth) both; }
 
 /* ---------- Screen scaffold ---------- */
 .screen { --pad-l: max(var(--gutter), var(--sal)); --pad-r: max(var(--gutter), var(--sar)); }
@@ -290,9 +302,16 @@ a, button, label, [role="button"], input, select, textarea, summary { touch-acti
     transition-duration: .01ms !important;
     scroll-behavior: auto !important;
   }
+  /* Only fades remain (1.22): what moves elsewhere cross-fades here instead of jumping. */
   .anim-push-in, .anim-pop-in, .anim-cover-in, .anim-fade-in { animation: fade-in 150ms linear both !important; }
   .anim-push-out, .anim-pop-out, .anim-cover-out { animation: none !important; opacity: 0; }
+  .sheet-layer .sheet, .sheet-scrim { transition-duration: 180ms !important; }
+  .toast { animation: fade-in 150ms linear both !important; }
+  .toast.is-leaving { animation: fade-out 150ms linear both !important; }
+  .menu.is-open { animation: fade-in 120ms linear both !important; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
+@keyframes fade-out { to { opacity: 0; } }
 
 /* Skip link: visible only when focused from the keyboard. */
 .skip-link {
@@ -310,3 +329,30 @@ a, button, label, [role="button"], input, select, textarea, summary { touch-acti
 }
 .skip-link:focus, .skip-link:focus-visible { transform: none; }
 .main:focus, h1:focus { outline: none; }
+
+/* ---------- Large title follows the finger (1.22, iPhone) ----------
+   Where the browser has scroll-driven animations, the bar's edge, the small title and the large
+   title are tied to the scroll position itself instead of a switch at one point. Only on
+   screens with a large title; a page frozen during a push and a body locked under a sheet are left out.
+   Elsewhere the IntersectionObserver switch in Screen.js (data-collapsed) does the work. */
+@supports (animation-timeline: scroll()) {
+  @media (max-width: 999px) {
+    body:not(.is-locked) .page:not(.is-frozen) .screen:has(> .largetitle-row) > .navbar::before {
+      animation: nav-edge linear both; animation-timeline: scroll(root); animation-range: 0 24px;
+    }
+    body:not(.is-locked) .page:not(.is-frozen) .screen:has(> .largetitle-row) > .navbar .navbar-title {
+      animation: nav-title linear both; animation-timeline: scroll(root); animation-range: 28px 52px;
+    }
+    body:not(.is-locked) .page:not(.is-frozen) .screen > .largetitle-row .largetitle {
+      animation: large-out linear both; animation-timeline: scroll(root); animation-range: 0 52px;
+    }
+  }
+}
+@keyframes nav-edge { from { opacity: 0; } to { opacity: 1; } }
+@keyframes nav-title { from { opacity: 0; transform: translate3d(0, 6px, 0); } to { opacity: 1; transform: none; } }
+@keyframes large-out { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  @keyframes nav-title { from { opacity: 0; } to { opacity: 1; } }
+}
+/* pulled down past the top (iOS rubber band): the large title grows a little (Screen.js) */
+.largetitle { transform-origin: left bottom; }

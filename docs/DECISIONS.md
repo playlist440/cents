@@ -999,3 +999,15 @@ Bouwplan: designer (glas en beweging), keuzes van de gebruiker: een stille rij "
 - **Hint "Zet op beginscherm":** alleen in Safari op de iPhone, niet als app; één rij bovenaan Meer, geen banner of melding. Wegklikken wordt onthouden (`localStorage`). In de demo te zien met `?ios=1`.
 - **Diagnose:** `#/_gallery?vp=1` toont live `innerHeight`, `visualViewport`, `safe-area-inset-bottom`, de viewport-eenheden, de afstand van de tabbalk tot de onderkant en of Safari's balk ingeklapt is, met een rode lijn op `bottom: 0` en een groene op de safe area.
 - **Fallbacks:** verminderde transparantie maakt alles dekkend (ook de bovenbalk), zonder blur; browsers zonder backdrop-filter krijgen een bijna dekkende tint en een effen bovenbalk; verhoogd contrast geeft een bijna dekkende tint met een volle rand.
+
+## Beweging met veren (1.22.0, 2026-12-07)
+
+Bouwplan: designer (glas en beweging), deel animatie.
+- **Vijf veren als tokens** (`css/tokens.css`): `--spring-smooth` 560 ms (push/pop, lijsten), `--spring-snappy` 480 ms (keuzebalk, loslaten), `--spring-bouncy-ios` 600 ms (menu, melding, kaart), `--spring-sheet` 520 ms, `--spring-quick` 320 ms; als `linear()` met een vaste duur. Verdwijnen duurt `--d-exit` 220 ms met ease-in. Oude namen (`--spring-lin`, `--spring-bouncy`, `--d-push`, `--d-sheet`) wijzen naar de nieuwe. JS leest dezelfde veren via `spring()` in `anim.js`. Zonder `linear()` een cubic-bezier.
+- **Alleen transform en opacity.** Uitzondering: de sheet-morph (half ↔ helemaal open) interpoleert marge en hoeken via één geregistreerde `--sheet-p`; alleen bij sheets met beide standen (`has-morph`).
+- **Push/pop:** de eigen overgang blijft standaard; die doet ook het vegen vanaf de rand (loslaten op snelheid). View Transitions alleen met `?vt=1` (onthouden), niet op de Mac en niet bij verminderde beweging: op iOS botst die met het eigen vegen van Safari.
+- **Lijstbeweging alleen na een eigen actie** (`listAction()`, 1,5 s): verwijderen, ongedaan maken, nieuw potje. Laden of filteren springt niet. Boven 120 rijen geen FLIP, hooguit 40 rijen tegelijk. Nu in Transacties en Potjes.
+- **Skelet na 150 ms, minstens 300 ms** (`useDelayedFlag`): geen flits bij snelle antwoorden.
+- **Indrukken** schaalt naar .97 zonder dimmen; loslaten met de vlotte veer.
+- **Grote titel:** scroll-gestuurd (`animation-timeline: scroll()`) waar dat kan, anders de bestaande IntersectionObserver.
+- **Verminderde beweging:** alle veren lineair en kort, sheets, meldingen, menu's en overgangen alleen vervagen, indrukken zonder schaal.

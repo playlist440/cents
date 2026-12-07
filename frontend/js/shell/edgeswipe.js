@@ -61,11 +61,14 @@ export function installEdgeSwipe() {
 
   const end = () => {
     if (!g || !g.started) { g = null; return; }
-    const { cur, prev, p, v } = g;
+    const { cur, prev, p, v, w } = g;
     g = null;
     const commit = p > 0.4 || v > 0.45;
-    const ms = Math.round(commit ? 260 * (1 - p) + 80 : 260 * p + 80);
-    const curve = 'cubic-bezier(.2,.8,.2,1)';
+    // 1.22: a commit carries on at the finger's pace; a cancel springs back (--spring-snappy)
+    const ms = commit
+      ? Math.round(Math.min(360, Math.max(160, ((1 - p) * w) / Math.max(v, 0.8))))
+      : Math.round(Math.min(420, 220 + 260 * p));
+    const curve = commit ? 'cubic-bezier(.2, .6, .4, 1)' : 'var(--spring-snappy)';
     cur.style.transition = `transform ${ms}ms ${curve}`;
     prev.style.transition = `transform ${ms}ms ${curve}`;
     cur.style.transform = commit ? 'translate3d(100%,0,0)' : 'translate3d(0,0,0)';

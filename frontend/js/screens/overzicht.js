@@ -10,7 +10,7 @@ import { api } from '../api.js';
 import { useStore, useQuery, categoryById } from '../store.js';
 import { navigate, replaceQuery } from '../router.js';
 import { euros, money, plural, monthLabel, monthSmart, relativeDays, parseISO, MONTHS_SHORT, MONTHS, todayISO, addDays, dayLabel, percent, shortDate } from '../format.js';
-import { useLayout } from '../hooks.js';
+import { useLayout, useDelayedFlag } from '../hooks.js';
 import { EmojiTile } from '../components/EmojiTile.js';
 import { Icon } from '../icons.js';
 import { Screen, NavButton } from '../components/Screen.js';
@@ -44,6 +44,8 @@ export function Overzicht({ query }) {
   const data = ov.data || last.current;
   const stale = !ov.data && !!last.current;
   const desk = useLayout() === 'wide';
+  // no skeleton for data that is there within 150 ms; once shown, at least 300 ms (1.22)
+  const skeleton = useDelayedFlag(hasData && !data);
 
   const setPeriod = (p) => replaceQuery({ period: p === periods.current ? undefined : p });
 
@@ -57,7 +59,7 @@ export function Overzicht({ query }) {
   }
 
   return html`<${Screen} title="Overzicht" titleView=${titleView} trailing=${trailing} add=${[]} class="ov">
-    ${!data ? html`<${OverzichtSkeleton} desk=${desk} />` : desk ? html`<${Dashboard} o=${data} goals=${goals.data?.goals} stale=${stale}
+    ${!data || skeleton ? (skeleton ? html`<${OverzichtSkeleton} desk=${desk} />` : null) : desk ? html`<${Dashboard} o=${data} goals=${goals.data?.goals} stale=${stale}
         canPrev=${canPrev(data.period, periods)} canNext=${canNext(data.period, periods)} setPeriod=${setPeriod} />`
     : html`<div class=${'ov-body' + (stale ? ' is-stale' : '')}>
       <${Hero} o=${data} canPrev=${canPrev(data.period, periods)} canNext=${canNext(data.period, periods)} setPeriod=${setPeriod} />
@@ -381,7 +383,7 @@ function Hero({ o, canPrev, canNext, setPeriod, desk = false }) {
     const s = g.current;
     g.current = null;
     if (!s || s.lock !== 'x') return;
-    ref.current.style.transition = 'transform 380ms var(--spring-lin), opacity 200ms linear';
+    ref.current.style.transition = 'transform var(--d-snappy) var(--spring-snappy), opacity 200ms linear';
     ref.current.style.transform = '';
     ref.current.style.opacity = '';
     if (s.dx < -60 && canNext) setPeriod(p.next);

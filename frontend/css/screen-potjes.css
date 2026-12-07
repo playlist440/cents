@@ -75,9 +75,9 @@
 .pjd-status { display: flex; gap: 6px; margin-top: 10px; min-height: 20px; }
 .pjd-status .mini-chip { gap: 3px; }
 .pjd-advice { max-width: 30ch; margin-top: 10px; font: 400 var(--fs-body)/1.35 var(--font); color: var(--label); }
-.pjd-badge { position: absolute; top: 4px; right: -2px; font-size: 30px; line-height: 1; animation: pop 640ms 500ms var(--spring-bouncy) both; }
+.pjd-badge { position: absolute; top: 4px; right: -2px; font-size: 30px; line-height: 1; animation: pop 640ms 500ms var(--spring-bouncy-ios) both; }
 .pjd-head.is-celebrating .ring { animation: pjd-glow 2.2s var(--ease-out) both; }
-.pjd-head.is-celebrating .pjd-badge { animation: pjd-badge 1.1s var(--spring-bouncy) both; }
+.pjd-head.is-celebrating .pjd-badge { animation: pjd-badge 1.1s var(--spring-bouncy-ios) both; }
 @keyframes pjd-glow {
   0% { filter: drop-shadow(0 0 0 transparent); transform: scale(1); }
   25% { filter: drop-shadow(0 0 18px color-mix(in srgb, var(--c) 55%, transparent)); transform: scale(1.04); }
@@ -139,3 +139,4 @@
 /* 1.20: two or more savings accounts — the account on the card, balance and vrij per account in the summary */
 .pj-card-acct { display: block; margin-top: 4px; font: 500 var(--fs-caption, .75rem)/1.2 var(--font); color: var(--label-3, var(--label-2)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pj-accts { flex-wrap: wrap; }
+.pj-flip { display: contents; }

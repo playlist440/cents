@@ -12,7 +12,7 @@ import { html, useEffect, useLayoutEffect, useMemo, useRef, useState } from '../
 import { api } from '../api.js';
 import { useStore, getState, categoryById, tagById, accountById, invalidate } from '../store.js';
 import { replaceQuery, openSheet, hasOpenSheet } from '../router.js';
-import { usePage, useLayout, useMedia } from '../hooks.js';
+import { usePage, useLayout, useMedia, useDelayedFlag } from '../hooks.js';
 import { money, plural, dayLabel, monthLabel, monthSmart, MONTHS_SHORT, todayISO } from '../format.js';
 import { Screen, NavButton } from '../components/Screen.js';
 import { SearchField, Chip, Button } from '../components/Controls.js';
@@ -28,6 +28,7 @@ import { openAddMenu, openImport, openTransaction } from '../shell/actions.js';
 import { TransactieDetail } from './transactie.js';
 import { BakjeGrid, allTags, createTag, onTxChange, applyTxChange } from './_tx.js';
 import { TxViews } from './_txnav.js';
+import { useListMotion, listAction } from '../anim.js';
 import { TxTableRow, openRowMenu, openBakjePopover, openTagPopover, setTxBakje, bulkSetBakje, bulkAddTag, BulkTools, MultiInspector } from './_txdesk.js';
 
 const PAGE = 150;
@@ -157,6 +158,7 @@ function useTxList(filters, active) {
     for (const [k, s] of listCache) {
       const items = applyTxChange(s.items, change);
       if (items !== s.items) {
+        if (items.length !== s.items.length && k === cur.current.key) listAction();   // a row leaves a filtered list
         const next = { ...s, items };
         listCache.set(k, next);
         if (k === cur.current.key) { cur.current.st = next; setSt(next); }
@@ -216,6 +218,7 @@ export function Transacties({ query }) {
   const data = st || lastShown.current;
   const stale = !st && !!lastShown.current;
   const items = data?.items || [];
+  const skeleton = useDelayedFlag(!data);
 
   const active = Object.entries(filters).some(([k, v]) => v && k !== 'q');
   const searching = !!filters.q;
@@ -328,8 +331,8 @@ export function Transacties({ query }) {
     <${Toolbar} qText=${qText} setQText=${setQText} filters=${filters} desk=${wide} showAccount=${showAccount} showTags=${showTags}
       summary=${data && (active || searching) && items.length > 0 && html`<${Summary} data=${data} filters=${filters} />`} />
     ${!wide && data && (active || searching) && items.length > 0 && html`<${Summary} data=${data} filters=${filters} />`}
-    ${!data
-      ? html`<${ListSkeleton} />`
+    ${!data || skeleton
+      ? (skeleton ? html`<${ListSkeleton} />` : null)
       : data.error && !items.length
         ? html`<${EmptyState} emoji="📡" title="Niet geladen" subtitle=${data.error.message} action=${{ label: 'Opnieuw', variant: 'tinted', onClick: () => invalidate() }} />`
         : !items.length
@@ -558,6 +561,7 @@ function DayList({ items, hasMore, loadMore, active, selecting, selected, active
   const [, bump] = useState(0);
   const today = todayISO();
 
+  useListMotion(root);
   const heightOf = (g) => sizes.current.get(g.key + ':' + g.items.length)
     ?? metrics.current.head + g.items.length * metrics.current.row + metrics.current.gap;
   const offsets = [0];

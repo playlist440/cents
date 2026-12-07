@@ -17,6 +17,7 @@
 import { html, useEffect, useLayoutEffect, useRef, useState } from '../vendor/preact-htm.js';
 import { Icon } from '../icons.js';
 import { onRouteChange } from '../router.js';
+import { canAnimate } from '../anim.js';
 
 let setMenuState = () => {};
 
@@ -56,6 +57,20 @@ export function MenuHost() {
 
 function Popover({ menu, onClose, level, onBack }) {
   const ref = useRef(null);
+  // On the way out a copy shrinks and fades (160 ms), so the menu never just blinks away (1.22).
+  useLayoutEffect(() => () => {
+    const el = ref.current;
+    if (!el || !canAnimate() || !el.classList.contains('is-open') || typeof el.animate !== 'function') return;
+    const g = el.cloneNode(true);
+    g.setAttribute('aria-hidden', 'true');
+    g.classList.remove('is-open');
+    g.style.pointerEvents = 'none';
+    document.body.appendChild(g);
+    const a = g.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.9)' }], { duration: 160, easing: 'cubic-bezier(.4, 0, 1, 1)', fill: 'forwards' });
+    const rm = () => g.remove();
+    a.onfinish = rm;
+    setTimeout(rm, 300);
+  }, []);
   const [pos, setPos] = useState(null);
   const [sub, setSub] = useState(null); // { index, rect }
   const width = Math.min(menu.width || (menu.popover ? 300 : 248), window.innerWidth - 16);

@@ -50,7 +50,7 @@
   font: 500 var(--fs-subhead)/1 var(--font);
   letter-spacing: -.016em;
   white-space: nowrap;
-  transition: background-color 200ms linear, transform 260ms var(--spring-lin);
+  transition: background-color 200ms linear, transform var(--d-snappy) var(--spring-snappy);
 }
 .tx-chip-main {
   position: relative;
@@ -76,7 +76,7 @@
   opacity: .85;
 }
 @media (hover: none) {
-  .tx-chip:active { transform: scale(.96); }
+  .tx-chip:active { transform: scale(var(--press-scale)); transition: transform 90ms var(--ease-out); }
 }
 @media (hover: hover) and (pointer: fine) {
   .tx-chip:not(.is-set):hover { background: var(--fill-4); }
@@ -159,9 +159,9 @@
   -webkit-backdrop-filter: var(--mat-blur);
   backdrop-filter: var(--mat-blur);
   box-shadow: 0 calc(-1 * var(--hair)) 0 var(--sep);
-  animation: tx-bulk-in 320ms var(--ease-ios) both;
+  animation: tx-bulk-in var(--d-bouncy) var(--spring-bouncy-ios) both;
 }
-@keyframes tx-bulk-in { from { transform: translateY(100%); } }
+@keyframes tx-bulk-in { from { transform: translateY(calc(100% + 16px)) scale(.96); opacity: 0; } }
 .tx-bulk-count { flex: 1; min-width: 0; font: 600 var(--fs-subhead)/1.2 var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .has-sidebar .tx-bulk { left: var(--sidebar-w); }
 .has-tabbar .tx-bulk { bottom: var(--chrome-bottom); padding-bottom: 10px; box-shadow: 0 calc(-1 * var(--hair)) 0 var(--sep), 0 var(--hair) 0 var(--sep); }
@@ -307,7 +307,7 @@ button.td-scope-row { transition: background-color 250ms linear; }
   color: var(--tint);
   font: 400 var(--fs-body)/1 var(--font);
 }
-.td-disclosure svg { transition: transform 260ms var(--spring-lin); }
+.td-disclosure svg { transition: transform var(--d-snappy) var(--spring-snappy); }
 .td-disclosure[aria-expanded="true"] svg { transform: rotate(90deg); }
 .td-details { margin: 4px 0 0; animation: fade-in 200ms var(--ease-out) both; }
 .td-dl-row { position: relative; display: flex; gap: 16px; padding: 11px 16px; font: 400 var(--fs-subhead)/1.35 var(--font); }
@@ -332,9 +332,9 @@ button.td-scope-row { transition: background-color 250ms linear; }
   padding: 8px 0 7px;
   border-radius: 14px;
   color: var(--label);
-  transition: transform 260ms var(--spring-lin), background-color 200ms linear;
+  transition: transform var(--d-snappy) var(--spring-snappy), background-color 200ms linear;
 }
-.bk-tile .etile { transition: box-shadow 200ms linear, transform 260ms var(--spring-lin); }
+.bk-tile .etile { transition: box-shadow 200ms linear, transform var(--d-snappy) var(--spring-snappy); }
 .bk-name {
   max-width: 100%;
   font: 500 max(11px, var(--fs-caption2))/1.2 var(--font);
@@ -388,7 +388,7 @@ button.td-scope-row { transition: background-color 250ms linear; }
   font: 500 var(--fs-subhead)/1 var(--font);
   letter-spacing: -.016em;
   white-space: nowrap;
-  transition: transform 260ms var(--spring-lin), background-color 200ms linear;
+  transition: transform var(--d-snappy) var(--spring-snappy), background-color 200ms linear;
 }
 .tg-chip::after, .tg-add::after { content: ""; position: absolute; inset: -6px -2px; }
 .tg-chip { background: color-mix(in srgb, var(--c, var(--gray)) 18%, transparent); color: var(--label); }
@@ -398,7 +398,7 @@ button.td-scope-row { transition: background-color 250ms linear; }
 .tg-chip.is-create { background: var(--tint-soft); color: var(--tint); }
 .tg-chip.is-create svg { color: var(--tint); }
 .tg-add { background: var(--fill-4); color: var(--tint); padding-left: 9px; }
-@media (hover: none) { .tg-chip:active, .tg-add:active { transform: scale(.95); transition-duration: 0s; } }
+@media (hover: none) { .tg-chip:active, .tg-add:active { transform: scale(var(--press-scale)); transition: transform 90ms var(--ease-out); } }
 @media (hover: hover) and (pointer: fine) { .tg-add:hover, .tg-chip.is-suggest:hover { background: var(--fill-4); } }
 .tg-field {
   display: flex;

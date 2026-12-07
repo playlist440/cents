@@ -13,7 +13,7 @@
   border-radius: 21px;
   margin-bottom: 18px;
   box-shadow: 0 10px 30px rgba(18, 90, 60, .22), 0 1px 2px rgba(0, 0, 0, .08);
-  animation: login-in 700ms var(--spring-lin) both;
+  animation: login-in var(--d-bouncy) var(--spring-bouncy-ios) both;
 }
 @keyframes login-in { from { opacity: 0; transform: scale(.8); } }
 .login-title { font: 700 var(--fs-title1)/1.2 var(--font); letter-spacing: .013em; margin-bottom: 28px; }

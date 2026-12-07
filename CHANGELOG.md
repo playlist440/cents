@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.22.0 — 2026-12-07
+
+Beweging
+- Alle animaties gebruiken dezelfde vijf veren, zoals in iOS: rustig, vlot, verend, sheet en kort. Wegtikken gaat sneller dan verschijnen.
+- Een sheet veert omhoog en omlaag. Sleep je hem van half naar helemaal open, dan groeit hij vloeiend van zwevend naar rand tot rand. Een snelle veeg omlaag sluit hem.
+- De schuifknop van een keuzebalk rekt even mee, het tab-icoon veert bij wisselen.
+- Beoordelen: de volgende kaart piept onder de huidige uit, de kaart vliegt naar zijn bakje en dat tegeltje tikt terug.
+- Rijen die verdwijnen of terugkomen (verwijderen, ongedaan maken) schuiven op hun plek in Transacties en Potjes.
+- Bedragen tellen veerkrachtig naar hun nieuwe waarde bij een andere maand; de inhoud schuift mee met de richting.
+- Indrukken verkleint knoppen en kaarten licht, zonder dimmen.
+- Laden: het skelet verschijnt pas na een korte pauze en de inhoud vloeit erin.
+- Meldingen veren in, zijn omlaag weg te vegen en tonen "Hersteld" na Herstel.
+- De grote titel vervaagt mee met scrollen en rekt licht als je verder dan bovenaan trekt.
+- "Selecteer", "Alles" en "Klaar" zijn glazen capsules; de knoppen in de selectiebalk ook.
+- Met "Verminder beweging" blijft alleen vervagen over.
+
+Proef
+- Schuiven tussen schermen met View Transitions staat achter `?vt=1`; zonder blijft de huidige overgang, die ook het vegen vanaf de rand doet.
+
 ## 1.21.0 — 2026-12-07
 
 Uiterlijk

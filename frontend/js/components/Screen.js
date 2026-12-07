@@ -42,6 +42,24 @@ export function Screen({ title, large = true, header, back, leading, trailing, t
     return () => io.disconnect();
   }, [desk]);
 
+  // iOS rubber band at the top: the large title grows up to 6 % (1.22). Passive, one rAF.
+  useEffect(() => {
+    if (desk || !page.active || header || !large) return undefined;
+    const t = sentinel.current?.parentElement?.querySelector('.largetitle');
+    if (!t) return undefined;
+    let raf = 0;
+    const on = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        const y = window.scrollY;
+        t.style.scale = y < 0 ? String(1 + Math.min(0.06, -y / 600)) : '';
+      });
+    };
+    window.addEventListener('scroll', on, { passive: true });
+    return () => { window.removeEventListener('scroll', on); cancelAnimationFrame(raf); t.style.scale = ''; };
+  }, [desk, page.active, header, large]);
+
   // Window title follows the visible screen ("Transacties — Cents").
   useEffect(() => {
     if (page.active && title && typeof title === 'string') document.title = `${title} — Cents`;

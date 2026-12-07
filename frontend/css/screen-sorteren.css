@@ -28,9 +28,21 @@
   touch-action: pan-y;
   -webkit-user-select: none;
   user-select: none;
-  transition: transform 380ms var(--spring-lin);
+  transition: transform var(--d-snappy) var(--spring-snappy), box-shadow 200ms linear;
   will-change: transform;
   cursor: grab;
+}
+/* the queue is felt: the next card peeks out under the current one (1.22) */
+.so-deck { position: relative; isolation: isolate; }
+.so-deck.has-more::before {
+  content: "";
+  position: absolute;
+  inset: 12px 14px -9px;
+  z-index: -1;
+  border-radius: 24px;
+  background: var(--bg-grouped-2);
+  box-shadow: var(--card-shadow);
+  opacity: .6;
 }
 .so-card:active { cursor: grabbing; }
 @keyframes so-in { from { opacity: 0; transform: translateY(14px) scale(.94); } }
@@ -89,7 +101,7 @@
   color: var(--on-tint);
   font: 600 var(--fs-headline)/1.2 var(--font);
   letter-spacing: -.024em;
-  transition: transform 260ms var(--spring-lin), filter 200ms linear;
+  transition: transform var(--d-snappy) var(--spring-snappy), filter 200ms linear;
 }
 .so-primary-emoji {
   display: grid;
@@ -117,7 +129,7 @@
   background: var(--fill-3);
   color: var(--label);
   font: 600 var(--fs-callout)/1 var(--font);
-  transition: transform 260ms var(--spring-lin), background-color 200ms linear;
+  transition: transform var(--d-snappy) var(--spring-snappy), background-color 200ms linear;
 }
 .so-skip.is-person { background: var(--tint-soft); color: var(--tint); }
 .so-key {
@@ -133,7 +145,7 @@
 .so-primary .so-key { position: absolute; right: 12px; background: var(--bg-grouped-2); color: var(--label); }
 .so-skip .so-key { background: var(--bg-grouped-2); color: var(--label); }
 @media (hover: none) {
-  .so-primary:active, .so-skip:active { transform: scale(.96); transition-duration: 0s; }
+  .so-primary:active, .so-skip:active { transform: scale(var(--press-scale)); transition: transform 90ms var(--ease-out); }
 }
 @media (hover: hover) and (pointer: fine) {
   .so-primary:hover { filter: brightness(1.07); }
@@ -163,7 +175,7 @@
 .so-check.is-partial .so-check-ring { stroke: var(--label-3); fill: var(--fill-4); }
 .so-check-num { font: 700 34px var(--font-rounded); fill: var(--label-2); }
 @keyframes so-draw { from { stroke-dashoffset: 100; } }
-.so-check { animation: so-pop 520ms var(--spring-bouncy) both; }
+.so-check { animation: so-pop 520ms var(--spring-bouncy-ios) both; }
 @keyframes so-pop { from { transform: scale(.6); opacity: 0; } }
 .so-end-title { font: 700 var(--fs-title2)/1.25 var(--font); letter-spacing: -.016em; }
 .so-end-sub { font: 400 var(--fs-subhead)/1.3 var(--font); color: var(--label-2); }

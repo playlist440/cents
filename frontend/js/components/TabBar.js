@@ -3,7 +3,8 @@
 //
 //   html`<${TabBar} />`
 
-import { html, useEffect } from '../vendor/preact-htm.js';
+import { html, useEffect, useLayoutEffect, useRef } from '../vendor/preact-htm.js';
+import { canAnimate, spring } from '../anim.js';
 import { Icon } from '../icons.js';
 import { useRoute } from '../router.js';
 import { tabs } from '../routes.js';
@@ -17,7 +18,18 @@ export function TabBar() {
   // the one tab badge: open questions in Beoordelen (DECISIONS 1.16, an exception to "no badges")
   const review = useStore((s) => s.boot?.review_count || 0);
   useEffect(showChrome, [route]);   // a new screen starts with the bar in view
-  return html`<nav class="tabbar" aria-label="Hoofdmenu">
+  // the icon of the tab you switch to springs in (1.22); its fill already swaps
+  const bar = useRef(null);
+  const prev = useRef(active);
+  useLayoutEffect(() => {
+    if (prev.current === active) return;
+    prev.current = active;
+    const icon = bar.current?.querySelector('.tab.is-active .tab-icon');
+    if (!icon || !canAnimate() || typeof icon.animate !== 'function') return;
+    const s = spring('bouncy-ios');
+    try { icon.animate([{ scale: '.86' }, { scale: '1' }], { duration: 480, easing: s.easing }); } catch { /* no individual transforms */ }
+  }, [active]);
+  return html`<nav class="tabbar" aria-label="Hoofdmenu" ref=${bar}>
     <div class="tabbar-inner">
       ${tabs.map((t) => {
         const on = t.id === active;

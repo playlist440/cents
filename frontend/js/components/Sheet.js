@@ -52,7 +52,9 @@ export function SheetButton({ bold = false, onClick, disabled, children, ...rest
   return html`<button type="button" class=${'sheet-btn' + (bold ? ' is-bold' : '')} onClick=${onClick} disabled=${disabled} ...${rest}>${children}</button>`;
 }
 
-const CLOSE_MS = 280;
+const CLOSE_MS = 220;                 // --d-exit
+const PRESENT = ['var(--spring-sheet)', 520];
+const FLING = 'cubic-bezier(.2, .6, .4, 1)';  // carries on with the finger's speed
 
 export function Sheet({ title, leading, trailing, detents = 'fit', children, class: cls = '', label, hideHeader = false }) {
   const ctx = useContext(SheetCtx) || { closing: false, close() {}, onClosed() {} };
@@ -66,6 +68,7 @@ export function Sheet({ title, leading, trailing, detents = 'fit', children, cla
   const titleId = useId('sheet');
   const [detent, setDetent] = useState(Array.isArray(detents) ? detents[0] : 'fit');
   const geo = useRef({ offset: 0, H: 0 });
+  const detentList = Array.isArray(detents) ? detents : ['fit'];
   const prevFocus = useRef(null);
 
   // Lock scroll for the lifetime of the sheet.
@@ -84,12 +87,18 @@ export function Sheet({ title, leading, trailing, detents = 'fit', children, cla
     return 0;
   };
 
-  const apply = (offset, animate, curve = 'var(--ease-ios)', ms = 460) => {
+  const apply = (offset, animate, curve = PRESENT[0], ms = PRESENT[1]) => {
     const el = panel.current;
     if (!el) return;
     geo.current.offset = offset;
-    el.style.transition = animate ? `transform ${ms}ms ${curve}` : 'none';
+    el.style.transition = animate ? `transform ${ms}ms ${curve}, --sheet-p ${ms}ms ${curve}` : 'none';
     el.style.transform = desktop ? '' : `translate3d(0, ${offset}px, 0)`;
+    // between the medium and the large detent the floating glass sheet grows into the full,
+    // edge-to-edge one: inset, corners and height follow --sheet-p (0 = medium, 1 = large)
+    if (!desktop && detentList.includes('large') && detentList.includes('medium')) {
+      const m = geo.current.medium ?? (geo.current.medium = offsetFor('medium'));
+      el.style.setProperty('--sheet-p', String(m > 0 ? Math.min(1, Math.max(0, 1 - offset / m)) : 1));
+    }
     if (scrim.current) {
       const H = geo.current.H || 1;
       const base = offsetFor(detent);
@@ -109,9 +118,15 @@ export function Sheet({ title, leading, trailing, detents = 'fit', children, cla
     } else {
       const H = el.offsetHeight;
       geo.current.H = H;
-      apply(H + 20, false);
-      el.getBoundingClientRect();
-      apply(offsetFor(detent), true, 'var(--ease-ios)', reducedMotion() ? 1 : 460);
+      if (reducedMotion()) {           // only a fade: no travel
+        apply(offsetFor(detent), false);
+        el.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'linear' });
+        if (scrim.current) { scrim.current.style.transition = 'opacity 180ms linear'; scrim.current.style.opacity = '1'; }
+      } else {
+        apply(H + 20, false);
+        el.getBoundingClientRect();
+        apply(offsetFor(detent), true);
+      }
     }
     // Desktop: focus the first control (a field when there is one); phone: the panel, so the
     // keyboard does not jump up uninvited.
@@ -138,10 +153,21 @@ export function Sheet({ title, leading, trailing, detents = 'fit', children, cla
       el.classList.add('is-dismissing');
       scrim.current.style.transition = `opacity ${CLOSE_MS}ms linear`;
       scrim.current.style.opacity = '0';
+    } else if (reducedMotion()) {
+      el.style.transition = `opacity 150ms linear`;
+      el.style.opacity = '0';
+      if (scrim.current) { scrim.current.style.transition = 'opacity 150ms linear'; scrim.current.style.opacity = '0'; }
     } else {
-      apply((geo.current.H || el.offsetHeight) + 30, true, 'var(--ease-in)', CLOSE_MS);
+      const fling = geo.current.fling;
+      geo.current.fling = null;
+      const to = (geo.current.H || el.offsetHeight) + 30;
+      if (fling) {
+        const ms = Math.round(Math.min(320, Math.max(160, (to - geo.current.offset) / Math.max(fling, 0.8))));
+        apply(to, true, FLING, ms);
+        geo.current.closeMs = ms;
+      } else apply(to, true, 'var(--ease-in)', CLOSE_MS);
     }
-    const t = setTimeout(ctx.onClosed, reducedMotion() ? 10 : CLOSE_MS);
+    const t = setTimeout(ctx.onClosed, reducedMotion() ? 160 : geo.current.closeMs || CLOSE_MS);
     return () => clearTimeout(t);
   }, [ctx.closing]);
 
@@ -157,7 +183,6 @@ export function Sheet({ title, leading, trailing, detents = 'fit', children, cla
 
   /* ---------- Dragging (compact only) ---------- */
   const drag = useRef(null);
-  const detentList = Array.isArray(detents) ? detents : ['fit'];
 
   const start = (y) => {
     drag.current = { y0: y, off0: geo.current.offset, lastY: y, lastT: performance.now(), v: 0 };
@@ -181,11 +206,15 @@ export function Sheet({ title, leading, trailing, detents = 'fit', children, cla
     const stops = detentList.map((x) => [x, offsetFor(x)]);
     const lowest = Math.max(...stops.map(([, o]) => o));
     const H = geo.current.H;
-    if (projected > lowest + (H - lowest) * 0.35 || (d.v > 0.9 && off > lowest - 10)) { ctx.close(); return; }
+    if (projected > lowest + (H - lowest) * 0.35 || (d.v > 0.9 && off > lowest - 10)) {
+      geo.current.fling = Math.max(0, d.v);   // px/ms; the dismiss keeps the finger's pace
+      ctx.close();
+      return;
+    }
     let best = stops[0];
     for (const s of stops) if (Math.abs(s[1] - projected) < Math.abs(best[1] - projected)) best = s;
     if (best[0] !== detent) setDetent(best[0]);
-    apply(best[1], true, 'var(--spring-lin)', 520);
+    apply(best[1], true, 'var(--spring-sheet)', 520);
   };
 
   const onHeaderPointerDown = (e) => {
@@ -236,7 +265,7 @@ export function Sheet({ title, leading, trailing, detents = 'fit', children, cla
   // closing: the fading layer lets clicks through (a sidebar click right after Esc must work)
   return html`<div class=${'sheet-layer' + (desktop ? ' is-desk' : '') + (ctx.closing ? ' is-closing' : '')} style=${{ zIndex: 100 + (ctx.depth || 0) * 2 }}>
     <div class="sheet-scrim" ref=${scrim} onClick=${ctx.close} aria-hidden="true"></div>
-    <div class=${'sheet ' + cls + (detentList.includes('large') ? ' has-detents' : '') + (footer ? ' has-foot' : '') + (!desktop && detent !== 'large' ? ' is-float' : '')} ref=${panel} role="dialog" aria-modal="true" onKeyDown=${onKeyDown}
+    <div class=${'sheet ' + cls + (detentList.includes('large') ? ' has-detents' : '') + (detentList.includes('large') && detentList.includes('medium') ? ' has-morph' : '') + (footer ? ' has-foot' : '') + (!desktop && detent !== 'large' ? ' is-float' : '')} ref=${panel} role="dialog" aria-modal="true" onKeyDown=${onKeyDown}
       aria-labelledby=${title ? titleId : null} aria-label=${title ? null : label} tabindex="-1">
       <div class="sheet-handle" onPointerDown=${onHeaderPointerDown} onPointerMove=${onHeaderPointerMove}
         onPointerUp=${onHeaderPointerUp} onPointerCancel=${onHeaderPointerUp}>

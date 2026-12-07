@@ -21,7 +21,7 @@ import { EmojiTile } from '../components/EmojiTile.js';
 import { toast } from '../components/Toast.js';
 import { colorVar } from '../colors.js';
 import { BakjeGrid, METHOD_LABEL } from './_tx.js';
-import { useDrawIn, SPRING } from '../anim.js';
+import { useDrawIn, spring } from '../anim.js';
 
 export function Sorteren() {
   useStore((s) => s.boot);
@@ -230,8 +230,10 @@ export function Sorteren() {
       : finished
         ? html`<${Finished} done=${s.done} txDone=${s.txDone} skipped=${s.skipped.length} used=${s.used} onAgain=${again} onClose=${close} error=${s.error} />`
         : html`<div class="so" ref=${soRef}>
+            <div class=${'so-deck' + (s.total - position > 0 ? ' has-more' : '')}>
             <${Card} key=${item.merchant_key || item.key} item=${item} cardRef=${cardRef} primary=${primary} yes=${acts[0]?.label}
               onAccept=${() => (!merchant ? answer(acts[0]) : primary ? pick(primary, primaryRef.current) : skip(1))} onSkip=${() => skip(-1)} />
+            </div>
             ${!merchant ? html`<div class="so-answers" ref=${answersRef}>
               ${acts.map((a, k) => html`<button key=${a.label} type="button" data-answer class=${k === 0 ? 'so-primary' : 'so-skip so-answer'}
                   onClick=${(e) => answer(a, e.currentTarget)}>
@@ -348,7 +350,7 @@ function Card({ item, cardRef, primary, yes, onAccept, onSkip }) {
   const drag = useRef(null);
   const [dx, setDx] = useState(0);
   // The next card springs in (end state is the base style; see anim.js).
-  const springIn = useDrawIn([{ opacity: 0, transform: 'translateY(14px) scale(.94)' }, { opacity: 1, transform: 'none' }], { duration: 460, easing: SPRING });
+  const springIn = useDrawIn([{ opacity: 0, transform: 'translateY(14px) scale(.94)' }, { opacity: 1, transform: 'none' }], { duration: 600, easing: spring('bouncy-ios').easing });
   const question = !isMerchant(item);
   const income = item.total_cents > 0;
   const facts = question ? [] : [
@@ -386,7 +388,8 @@ function Card({ item, cardRef, primary, yes, onAccept, onSkip }) {
   };
 
   const t = Math.max(-1, Math.min(1, dx / 140));
-  const style = dx ? { transform: `translateX(${dx}px) rotate(${dx / 28}deg)`, transition: 'none' } : null;
+  // while dragged the card lifts a little (it is content: a shadow, no glass)
+  const style = dx ? { transform: `translateX(${dx}px) rotate(${dx / 28}deg) scale(1.02)`, transition: 'none', boxShadow: 'var(--pop-shadow)' } : null;
   const setRef = (el) => { if (typeof cardRef === 'function') cardRef(el); else if (cardRef) cardRef.current = el; springIn(el); };
   if (question) {
     return html`<article class=${'so-card is-question is-' + item.kind} ref=${setRef} style=${style}
@@ -429,11 +432,11 @@ function fly(card, target, cat) {
     { transform: cur === 'none' ? 'none' : cur, opacity: 1, borderRadius: '28px' },
     { transform: `translate(${tx * 0.55}px, ${ty * 0.55}px) scale(${(1 + s) / 2})`, opacity: 0.9, offset: 0.5 },
     { transform: `translate(${tx}px, ${ty}px) scale(${s})`, opacity: 0, borderRadius: '60px' },
-  ], 420, 'cubic-bezier(.5, 0, .3, 1)');
-  // The tile "catches" the card.
+  ], 480, spring('smooth').easing);
+  // The tile "catches" the card (scale, so it never fights the tile's own transform).
   setTimeout(() => {
-    target.animate?.([{ transform: 'scale(1)' }, { transform: 'scale(1.14)' }, { transform: 'scale(1)' }], { duration: 320, easing: 'cubic-bezier(.34,1.56,.64,1)' });
-  }, 300);
+    try { target.animate?.([{ scale: '1' }, { scale: '1.12' }, { scale: '1' }], { duration: 480, easing: spring('bouncy-ios').easing }); } catch { /* no individual transforms */ }
+  }, 320);
 }
 
 function flyOff(card, dir) {

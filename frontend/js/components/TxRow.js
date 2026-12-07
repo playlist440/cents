@@ -42,7 +42,7 @@ export function TxRow({ tx, onClick, sub, hideCategory = false, date = false, se
       </span>
     </span>
     <span class=${'row-amount num' + (income && tx.kind === 'normal' ? ' is-income' : '')}>${money(tx.amount_cents, { signed: true })}</span>`;
-  return html`<li class="row-li">${onClick
+  return html`<li class="row-li" data-flip=${tx.id}>${onClick
     ? html`<button class=${'row has-lead is-two is-tx is-button' + (selected ? ' is-selected' : '') + (selectable ? ' is-selectable' : '')}
         aria-pressed=${selectable ? (selected ? 'true' : 'false') : null} onClick=${onClick}>${inner}</button>`
     : html`<div class="row has-lead is-two is-tx">${inner}</div>`}</li>`;
