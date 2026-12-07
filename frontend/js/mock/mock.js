@@ -10,7 +10,7 @@ import { generate } from './data.js';
 import { mortgagePlan, annuity, isDeductible } from './mortgage-plan.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.27.0-mock';
+const VERSION = '1.28.0-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -550,7 +550,7 @@ function flows(pid, typical = false) {
       const ep = early.get(t0.id);
       const d = t0.book_date ?? t0.date;
       if (ep ? ep !== pid : (d < from || d > to)) continue;
-      const t = ep ? { ...t0, date: from } : (d === t0.date ? t0 : { ...t0, date: d });
+      let t = ep ? { ...t0, date: from } : (d === t0.date ? t0 : { ...t0, date: d });
       // interest on a savings or investment account is income (services/ledger.py bucket)
       const acc = accById(t.account_id);
       if (acc && (acc.type === 'savings' || acc.type === 'investment') && !acc.hidden && roleOf(acc) !== 'other' && t.method === 'interest' && t.amount_cents > 0) {
@@ -561,7 +561,13 @@ function flows(pid, typical = false) {
       }
       if (!isCashflow(t)) continue;
       if (links.has(t.id) || isSpread(t)) continue;
-      if (typical && t.once === 1) continue;
+      if (typical && t.once === 1) {
+        // one payment with the regular mortgage payment and an extra aflossing: only the extra
+        // part is Eenmalig, the regular payment stays a fixed cost (ledger.py regular_part, 1.28)
+        const x = extraOf(t0);
+        if (!(x > 0 && -t.amount_cents > x)) continue;
+        t = { ...t, amount_cents: t.amount_cents + x };
+      }
       const amt = t.amount_cents;
       if (t.kind === 'settlement') {
         const u = unexplained.get(t.id) || 0;
@@ -978,18 +984,37 @@ function checklistData() {
   const pays = db.transactions.filter((t) => isCashflow(t) && t.amount_cents < 0 && t.date >= since && !['internal', 'saving'].includes(catById(t.category_id)?.grp))
     .sort((a, b) => (a.date < b.date ? -1 : 1));
   const words = new Map(pays.map((t) => [t.id, clWords(t.merchant_name, t.merchant_key, t.description)]));
+  // 1.28: every fixed cost that fits, linked by hand first (by counterparty), then by keywords in
+  // the order of the posts, then by bakje; one fixed cost counts at one post only
+  const normIban = (x) => (x || '').replace(/ /g, '').toUpperCase();
+  const ibanOf = new Map(db.transactions.map((t) => [t.id, normIban(t.counterparty_iban)]));
+  const itemTxIds = (i) => i.tx_ids || (recTx.get(i.key) || []).map((t) => t.id);
+  const itemIbans = new Map(items.map((i) => [i.key, new Set(itemTxIds(i).map((id) => ibanOf.get(id)).filter(Boolean))]));
+  const linkedTo = (lk, mk, ibans) => !!((lk.merchant_key && mk === lk.merchant_key) || (lk.iban && ibans.has(lk.iban)));
+  const byKey = new Map();
+  for (const lk of db.checklist_links || []) byKey.set(lk.key, [...(byKey.get(lk.key) || []), lk]);
+  const assigned = new Map(CHECKLIST.map((e) => [e.key, []]));
+  const used = new Set();
+  const take = (e, fits) => { for (const i of items) if (!used.has(i.key) && fits(i)) { used.add(i.key); assigned.get(e.key).push(i); } };
+  for (const e of CHECKLIST) { const own = byKey.get(e.key) || []; if (own.length) take(e, (i) => own.some((lk) => linkedTo(lk, i.merchant_key, itemIbans.get(i.key)))); }
+  const linkedAny = new Set((db.checklist_links || []).map((lk) => lk.merchant_key).filter(Boolean));
+  for (const e of CHECKLIST) take(e, (i) => !linkedAny.has(i.merchant_key) && clMatch(e, clWords(i.name, i.merchant_key)));
+  for (const e of CHECKLIST) if (e.bakje && !assigned.get(e.key).length) take(e, (i) => catById(i.category_id)?.key === e.bakje);
   const sections = new Map(CHECKLIST_SECTIONS.map((x) => [x, []]));
   const counts = { found: 0, missing: 0, absent: 0 };
   for (const e of CHECKLIST) {
-    const out = { key: e.key, name: e.name, basic: !!e.basic, item: null, payment: null };
-    let hit = items.find((i) => clMatch(e, clWords(i.name, i.merchant_key)));
-    if (!hit && e.bakje) hit = items.find((i) => catById(i.category_id)?.key === e.bakje);
-    if (hit) out.item = clBrief(hit);
-    else {
-      const pay = [...pays].reverse().find((t) => clMatch(e, words.get(t.id), catById(t.category_id)?.grp === 'fixed') || (e.methods || []).includes(t.method));
+    const own = byKey.get(e.key) || [];
+    const hits = assigned.get(e.key).map(clBrief);
+    const out = { key: e.key, name: e.name, basic: !!e.basic, items: hits, item: hits[0] || null,
+      per_month_cents: hits.reduce((sum, i) => sum + (i.per_month_cents || 0), 0),
+      links: own.map((lk) => ({ id: lk.id, name: lk.name || lk.merchant_key || lk.iban, merchant_key: lk.merchant_key, iban: lk.iban })), payment: null };
+    if (!hits.length) {
+      const rev = [...pays].reverse();
+      const pay = rev.find((t) => own.some((lk) => linkedTo(lk, t.merchant_key, new Set([ibanOf.get(t.id)]))))
+        || rev.find((t) => !linkedAny.has(t.merchant_key) && (clMatch(e, words.get(t.id), catById(t.category_id)?.grp === 'fixed') || (e.methods || []).includes(t.method)));
       if (pay) out.payment = { id: pay.id, date: pay.date, amount_cents: pay.amount_cents, name: pay.merchant_name, category_id: pay.category_id };
     }
-    out.status = out.item || out.payment ? 'found' : absent.has(e.key) ? 'absent' : 'missing';
+    out.status = out.items.length || out.payment ? 'found' : absent.has(e.key) ? 'absent' : 'missing';
     counts[out.status]++;
     sections.get(e.section).push(out);
   }
@@ -3544,10 +3569,14 @@ const ROUTES = [
   ['POST', /^\/transactions\/bulk$/, ({ body }) => {
     const ids = new Set(body.ids || []);
     let n = 0;
+    const previous = [];
     for (const t of db.transactions) {
       if (!ids.has(t.id)) continue;
       n++;
-      if (body.category_id && !(savingsLinked(t) && catById(body.category_id)?.grp !== 'saving')) { t.category_id = body.category_id; t.category_source = 'user'; }
+      if (body.category_id && !(savingsLinked(t) && catById(body.category_id)?.grp !== 'saving')) {
+        previous.push({ id: t.id, category_id: t.category_id, category_source: t.category_source ?? null, category_reason: t.category_reason ?? null });
+        t.category_id = body.category_id; t.category_source = 'user';
+      }
       if (body.add_tag_ids?.length || body.remove_tag_ids?.length) {
         const cur = new Set(tagIdsOf(t.id));
         (body.add_tag_ids || []).forEach((x) => cur.add(x));
@@ -3555,7 +3584,16 @@ const ROUTES = [
         setTags(t.id, [...cur]);
       }
     }
-    return ok({ updated_count: n });
+    touch();
+    return ok(body.category_id ? { updated_count: n, previous } : { updated_count: n });
+  }],
+  ['POST', /^\/transactions\/bulk\/restore$/, ({ body }) => {
+    const by = new Map((body.items || []).map((i) => [i.id, i]));
+    for (const t of db.transactions) {
+      const i = by.get(t.id);
+      if (i) { t.category_id = i.category_id; t.category_source = i.category_source; t.category_reason = i.category_reason; }
+    }
+    touch(); return ok({ updated_count: by.size });
   }],
 
   /* Sorting */
@@ -3773,6 +3811,27 @@ const ROUTES = [
   }],
   ['GET', /^\/subscriptions$/, () => ok(subscriptionsData())],
   ['GET', /^\/checklist$/, () => ok(checklistData())],
+  ['POST', /^\/checklist\/([\w-]+)\/links$/, ({ params: [key], body }) => {
+    // the counterparty of a payment or a fixed cost belongs to this post (checklist.link, 1.28)
+    let t = null;
+    if (body.transaction_id != null) t = db.transactions.find((x) => x.id === Number(body.transaction_id));
+    else if (body.recurring_key) {
+      const it = recurringItems().concat(privateSubItems()).find((i) => i.key === body.recurring_key);
+      if (it) { const last = (recTx.get(it.key) || []).at(-1); t = last || { merchant_key: it.merchant_key, merchant_name: it.name, counterparty_iban: it.iban }; }
+    }
+    if (!CHECKLIST.some((e) => e.key === key) || !t || !(t.merchant_key || t.counterparty_iban)) return fail(404, 'not_found', 'Deze post of betaling bestaat niet.');
+    const mk = t.merchant_key || null, iban = (t.counterparty_iban || '').replace(/ /g, '').toUpperCase() || null;
+    db.checklist_links = (db.checklist_links || []).filter((lk) => !(mk && lk.merchant_key === mk) && !(iban && lk.iban === iban));
+    const id = Math.max(0, ...db.checklist_links.map((lk) => lk.id)) + 1;
+    db.checklist_links.push({ id, key, merchant_key: mk, iban, name: t.merchant_name || mk });
+    touch(); return ok({ id, key });
+  }],
+  ['DELETE', /^\/checklist\/links\/(\d+)$/, ({ params: [id] }) => {
+    const n = (db.checklist_links || []).length;
+    db.checklist_links = (db.checklist_links || []).filter((lk) => lk.id !== Number(id));
+    if (db.checklist_links.length === n) return fail(404, 'not_found', 'Deze koppeling bestaat niet.');
+    touch(); return ok({ ok: true });
+  }],
   ['PUT', /^\/checklist\/([\w-]+)\/absent$/, ({ params: [key] }) => {
     if (!CHECKLIST.some((e) => e.key === key)) return fail(404, 'not_found', 'Deze post bestaat niet.');
     db.checklist_absent = [...new Set([...(db.checklist_absent || []), key])]; return ok({ ok: true });

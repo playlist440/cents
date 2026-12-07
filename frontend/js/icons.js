@@ -79,6 +79,7 @@ const ICONS = {
   key: () => html`<circle cx="8" cy="15" r="4" /><path d="M11 12l8-8M16 7l2.5 2.5M14 9l2 2" />`,
   clock: () => html`<circle cx="12" cy="12" r="8.75" /><path d="M12 7.5V12l3 2" />`,
   sidebar: () => html`<rect x="3" y="4.5" width="18" height="15" rx="3" /><path d="M9.5 4.5v15M5.5 8.5h1.5M5.5 11.5h1.5" />`,
+  link: () => html`<path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1.2 1.2" /><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1.2-1.2" />`,
   share: () => html`<path d="M12 14.5V3.5M8 7.5l4-4 4 4" /><path d="M8 10.5H7a2.5 2.5 0 0 0-2.5 2.5v5A2.5 2.5 0 0 0 7 20.5h10a2.5 2.5 0 0 0 2.5-2.5v-5a2.5 2.5 0 0 0-2.5-2.5h-1" />`,
 };
 

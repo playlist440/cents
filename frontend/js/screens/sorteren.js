@@ -314,10 +314,15 @@ function answers(it) {
   if (it.kind === 'unlinked') {
     // not linked to a savings account by its account number: no part of Potjes "erbij" (1.24).
     // "Is een uitgave" puts them in a bakje (natelling M6); linking by hand does not exist.
+    // Herstel puts back each payment's own bakje, as the bulk answer reported it (1.28).
     return [
       { label: 'Bekijk', done: 'Niet gekoppeld', run: () => { navigate('/transacties', { query: { unlinked: 1 } }); return Promise.resolve(); } },
-      { label: 'Is een uitgave', pick: (c) => ({ label: c.name, emoji: c.emoji, done: `${it.name} → ${c.name}`,
-        run: () => api.bulkUpdate({ ids: it.tx_ids || [], category_id: c.id }) }) },
+      { label: 'Is een uitgave', pick: (c) => {
+        let saved = Promise.resolve({});
+        return { label: c.name, emoji: c.emoji, done: `${it.name} → ${c.name}`,
+          run: () => (saved = api.bulkUpdate({ ids: it.tx_ids || [], category_id: c.id })),
+          undo: () => saved.then((r) => (r.previous?.length ? api.bulkRestore(r.previous) : null)) };
+      } },
       { label: 'Klopt', done: 'Niet gekoppeld: klopt', run: () => api.reviewDone(it.key), undo: () => api.reviewUndo(it.key) },
     ];
   }

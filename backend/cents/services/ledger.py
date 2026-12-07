@@ -434,7 +434,24 @@ def build(conn: sqlite3.Connection) -> Ledger:
     saving.apply(conn, flows, sd, cat_ids, SAVING)
     once_ids = {r["id"] for r, _ in entries if r.get("once") == 1 and r.get("part") is None}
     if once_ids:
-        typical = _accumulate([(r, p) for r, p in entries if r["id"] not in once_ids or r.get("part")], unsorted_cat)
+        def regular_part(r: dict) -> dict | None:
+            # one payment with the regular mortgage payment and an extra aflossing: Eenmalig is
+            # only the extra part, the regular payment stays a fixed cost in every average (1.28)
+            extra, b = r.get("extra") or 0, r["bucket"]
+            if not extra or not b or b[2] <= extra:
+                return None
+            c = dict(r)
+            c["bucket"] = type(b)([*b[:2], b[2] - extra, *b[3:]])
+            if c.get("repaid"):
+                c["repaid"] = c["repaid"] - extra
+            return c
+        kept = []
+        for r, p in entries:
+            if r["id"] not in once_ids or r.get("part"):
+                kept.append((r, p))
+            elif (c := regular_part(r)) is not None:
+                kept.append((c, p))
+        typical = _accumulate(kept, unsorted_cat)
         saving.apply(conn, typical, sd, cat_ids, SAVING, skip=once_ids)
         for pid, f in flows.items():
             t = typical.get(pid)

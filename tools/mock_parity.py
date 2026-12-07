@@ -49,6 +49,7 @@ def requests_for(today: str) -> list[list]:
         past.append(f"{yy:04d}-{mm:02d}")
     out = [["overview", "/overview", {}], ["goals", "/goals", {}], ["recurring", "/recurring", {}],
            ["checks", "/checks", {}], ["besparen", "/besparen", {}],
+           ["checklist", "/checklist", {}],
            ["networth", "/networth", {}], ["trends", "/trends", {"periods": "24"}],
            [f"overview:{y}", "/overview", {"period": str(y)}],
            [f"recap:y{y}", "/recap", {"year": str(y)}]]
@@ -74,6 +75,7 @@ def requests_for(today: str) -> list[list]:
 
 SNIPPET = """(async () => {
   const m = await import('/js/mock/mock.js');
+  if (!m.debug.db) m.createMockHandler();      // the page may not have started the mock (yet)
   const today = m.debug.db.today;
   const reqs = await (await fetch('/parity/requests?today=' + today)).json();
   const dump = m.parityDump(reqs);
@@ -124,7 +126,7 @@ def collect(out: Path) -> None:
 
 # ---------------------------------------------------------------------------- load
 
-TABLES = ["accounts", "imports", "goals", "transactions", "goal_entries", "account_values",
+TABLES = ["accounts", "imports", "goals", "manual_subscriptions", "transactions", "goal_entries", "account_values",
           "securities", "trades", "cash_events", "prices", "mortgage_parts", "mortgage_years",
           "home_values", "assets", "asset_entries"]
 
@@ -140,8 +142,13 @@ def load(conn: sqlite3.Connection, mdb: dict) -> None:
     now = "2026-01-01T00:00:00"
     for table in TABLES:
         cols = _columns(conn, table)
-        for i, row in enumerate(mdb.get(table) or []):
+        # the mock keeps hand-entered subscriptions as `manual_subs` (prices inline); the card
+        # purchases Cents adds for them point at these rows (transactions.manual_sub_id)
+        rows = mdb.get("manual_subs" if table == "manual_subscriptions" else table) or []
+        for i, row in enumerate(rows):
             r = dict(row)
+            if table == "manual_subscriptions":
+                r["category_id"] = cat_map.get(r.get("category_id"))
             if table == "transactions":
                 r["category_id"] = cat_map.get(r.get("category_id"))
                 r.setdefault("dedupe_key", f"mock:{r['id']}")
@@ -164,6 +171,10 @@ def load(conn: sqlite3.Connection, mdb: dict) -> None:
             keep = {k: v for k, v in r.items() if k in cols and not isinstance(v, (dict, list))}
             q = f"INSERT INTO {table} ({', '.join(keep)}) VALUES ({', '.join('?' * len(keep))})"
             conn.execute(q, list(keep.values()))
+    for r in mdb.get("manual_subs") or []:
+        for p in r.get("prices") or []:
+            conn.execute("INSERT OR IGNORE INTO manual_sub_prices (sub_id, from_date, amount_cents) VALUES (?, ?, ?)",
+                         (r["id"], p["from_date"], p["amount_cents"]))
     for t in mdb.get("tags") or []:
         conn.execute("INSERT INTO tags (id, name, emoji, color, archived, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                      (t["id"], t["name"], t.get("emoji"), t.get("color"), int(bool(t.get("archived"))), now))
@@ -222,6 +233,7 @@ CHECK = {
     "mortgage": ["parts[", "years[", "summary.", "debt_cents", "repaid_cents", "home_cents"],
     "mortgage-plan": ["total.", "parts[", "years[", "tax.", "ltv.", "extra.", "resets["],
     "checks": ["coverage.", "issues", "transfers.count", "accounts["],
+    "checklist": ["counts.", "sections["],
     "besparen": ["subscriptions.per_year_cents", "price_rises.", "contracts.", "fees.", "higher.", "later."],
 }
 
@@ -230,8 +242,15 @@ SKIP_SUFFIX = (".name", ".label", ".as_of", ".stale", ".type", ".date", ".payday
                ".source", ".reason", ".emoji", ".kind", ".period", "partial", ".id", ".goal_id")
 
 
+# Within these answers only paths ending like this (the checklist: per post its status, how many
+# fixed costs and their sum; item keys differ between the two by design).
+ONLY_SUFFIX = {"checklist": (".status", ".items#", ".per_month_cents", ".found", ".missing", ".absent")}
+
+
 def wanted(key: str, path: str) -> bool:
     rules = CHECK.get(key) or CHECK.get(key.split(":")[0] + ":") or []
+    if key in ONLY_SUFFIX and not path.endswith(ONLY_SUFFIX[key]):
+        return False
     return any(path.startswith(r) or path == r.rstrip(".") for r in rules) and not path.endswith(SKIP_SUFFIX)
 
 

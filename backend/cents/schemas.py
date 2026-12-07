@@ -77,6 +77,24 @@ class TxBulk(BaseModel):
     remove_tag_ids: list[int] = []
 
 
+class TxRestoreItem(BaseModel):
+    id: int
+    category_id: int | None = None
+    category_source: str | None = None
+    category_reason: str | None = None
+
+
+class TxRestore(BaseModel):
+    """Undo of a bulk change of bakje: every payment back to what it was (1.28)."""
+    items: list[TxRestoreItem] = Field(min_length=1, max_length=5000)
+
+
+class ChecklistLinkBody(BaseModel):
+    """Link a payment (its counterparty) or a fixed cost to a post of the checklist (1.28)."""
+    transaction_id: int | None = None
+    recurring_key: str | None = None
+
+
 class SortBody(BaseModel):
     merchant_key: str = Field(min_length=1)
     category_id: int

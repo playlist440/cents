@@ -1,4 +1,5 @@
-"""Vaste lasten checklist (1.17): GET /checklist, PUT/DELETE /checklist/{key}/absent."""
+"""Vaste lasten checklist (1.17): GET /checklist, PUT/DELETE /checklist/{key}/absent,
+POST /checklist/{key}/links, DELETE /checklist/links/{id} (1.28)."""
 
 from __future__ import annotations
 
@@ -7,6 +8,7 @@ import sqlite3
 from fastapi import APIRouter, Depends
 
 from ..errors import not_found
+from ..schemas import ChecklistLinkBody
 from ..services import checklist
 from .deps import get_conn
 
@@ -29,4 +31,19 @@ def mark_absent(key: str, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
 def unmark_absent(key: str, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
     if not checklist.set_absent(conn, key, False):
         raise not_found("Deze post bestaat niet.")
+    return {"ok": True}
+
+
+@router.post("/checklist/{key}/links")
+def add_link(key: str, body: ChecklistLinkBody, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    out = checklist.link(conn, key, body.transaction_id, body.recurring_key)
+    if out is None:
+        raise not_found("Deze post of betaling bestaat niet.")
+    return out
+
+
+@router.delete("/checklist/links/{link_id}")
+def remove_link(link_id: int, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    if not checklist.unlink(conn, link_id):
+        raise not_found("Deze koppeling bestaat niet.")
     return {"ok": True}

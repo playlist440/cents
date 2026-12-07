@@ -15,7 +15,7 @@ from ..classify.library import get_library, norm_text
 from ..classify.reasons import reason_label
 from ..errors import ApiError, bad_request, not_found
 from ..importers.normalize import clean_merchant, tidy_name
-from ..schemas import MONEY_LIMIT, TxBulk, TxCreate, TxPatch, iso_date
+from ..schemas import MONEY_LIMIT, TxBulk, TxCreate, TxPatch, TxRestore, iso_date
 from ..services import learning, periods, spread, txquery
 from .deps import get_conn
 
@@ -316,6 +316,8 @@ def bulk_update(body: TxBulk, conn: sqlite3.Connection = Depends(get_conn)) -> d
         return {"updated_count": 0}
     if body.category_id is not None:
         check_category(conn, body.category_id)
+        prev = db.rows(conn, f"SELECT id, category_id, category_source, category_reason FROM transactions "
+                             f"WHERE id IN ({db.placeholders(existing)})", existing)
         to_set = existing
         if not_saving(conn, body.category_id):        # a savings transfer stays saving (1.27)
             locked = savings_linked(conn, existing)
@@ -331,4 +333,16 @@ def bulk_update(body: TxBulk, conn: sqlite3.Connection = Depends(get_conn)) -> d
         conn.execute(f"DELETE FROM transaction_tags WHERE transaction_id IN ({db.placeholders(existing)}) "
                      f"AND tag_id IN ({db.placeholders(body.remove_tag_ids)})",
                      (*existing, *body.remove_tag_ids))
-    return {"updated_count": len(existing)}
+    out = {"updated_count": len(existing)}
+    if body.category_id is not None:
+        # what each payment was, so "Herstel" can put it back exactly (1.28)
+        out["previous"] = [r for r in prev if r["id"] in set(to_set)]
+    return out
+
+
+@router.post("/transactions/bulk/restore")
+def bulk_restore(body: TxRestore, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    conn.executemany("UPDATE transactions SET category_id = ?, category_source = ?, category_reason = ?, updated_at = ? "
+                     "WHERE id = ?", [(i.category_id, i.category_source, i.category_reason, db.now_iso(), i.id)
+                                      for i in body.items])
+    return {"updated_count": len(body.items)}

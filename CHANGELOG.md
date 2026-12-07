@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.28.0 — 2026-12-07
+
+Checklist
+- Koppel betaling… per post: kies een vaste last of zoek een betaling. Volgende betalingen aan dezelfde partij tellen vanzelf mee. Ontkoppelen kan bij de post.
+- Bij een betaling: "Hoort bij checklist: …", met Andere post… en Ontkoppel.
+- Een post toont alle vaste lasten die erbij passen, zoals "3 posten · € 412 per maand", en klapt uit.
+- Elke vaste last telt bij één post: wat je zelf koppelt gaat voor, anders wint de eerste post in de lijst.
+
+Eenmalig
+- Zit een extra aflossing in je gewone termijn, dan is alleen het extra deel eenmalig. De gewone termijn blijft een vaste last in de gemiddelden.
+
+Beoordelen
+- "Is een uitgave" kun je herstellen: elke betaling krijgt zijn eigen bakje terug.
+
+Onder de motorkap
+- tools/mock_parity.py laadt weer (abonnementen via de creditcard) en vergelijkt ook de checklist. Geen verschillen tussen de testmodus en de backend.
+
 ## 1.27.0 — 2026-12-07
 
 Eenmalig

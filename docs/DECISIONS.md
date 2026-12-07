@@ -1108,3 +1108,17 @@ Audit "getallen, tijdvensters en woorden", de M-punten, volgens de woordenlijst 
   **L2** months without data in the erbij window are named. **L3** rows linked to a hidden
   savings account count as niet gekoppeld. **L6** freshness follows the checking account.
   **L7** a generated card-abo purchase makes no month (mock).
+- 2026-12-07 · **Checklist: koppelen en meer posten (1.28).** Table `checklist_links` (key →
+  merchant_key and/or IBAN, migration v27). Assignment per fixed cost, once: a hand link wins,
+  then keywords in CHECKLIST order (the first post wins; KPN therefore counts at Mobiel, not also
+  at Internet), then the bakje for an empty post. Linking a counterparty removes its other links.
+  A post with more fixed costs shows "N posten · € X per maand" and opens.
+- 2026-12-07 · **Extra aflossing in de termijn (1.28).** When a once-marked payment holds both
+  the regular payment and an extra aflossing (`r["extra"]` < amount), `typical` keeps the
+  regular part (amount − extra, repaid − extra): only the extra is Eenmalig.
+- 2026-12-07 · **Herstel bij "Is een uitgave" (1.28).** `POST /transactions/bulk` with a bakje
+  returns `previous` (id, category_id, source, reason per row it changed); `POST
+  /transactions/bulk/restore` puts them back. Generic, so other bulk actions can use it.
+- 2026-12-07 · **mock_parity (1.28).** The loader imports the mock's `manual_subs` (and their
+  prices) before transactions, so card purchases for a subscription find their row; the snippet
+  starts the mock when the page has not; the checklist is compared (status, count, sum per post).

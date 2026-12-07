@@ -1140,7 +1140,13 @@ subscription whose name has a keyword as whole word, or any item in its `bakje`;
 in the last year by name or `methods`; generic words (`weak`: gemeente, kosten, ns, …) count
 only for a recurring item or a payment in a fixed bakje), `missing` or `absent` (PUT/DELETE
 `/checklist/{key}/absent`, table `checklist_absent`); `basic` marks the posts of almost every
-household. `signals.once_in_fixed`: payments in a fixed bakje in the last year that belong to no
+household. Since 1.28 a post lists every fixed cost that fits (`items`, `per_month_cents` their
+sum, `item` the first): linked by hand first (table `checklist_links`: key → merchant_key and/or
+counterparty IBAN; `POST /checklist/{key}/links {transaction_id | recurring_key}`, `DELETE
+/checklist/links/{id}`; one counterparty belongs to one post, so a new link moves it), then by
+keyword in list order, then by bakje for a post still empty; a fixed cost counts at one post only.
+A linked counterparty is also the post's payment when it has no fixed cost; `links` lists them.
+`signals.once_in_fixed`: payments in a fixed bakje in the last year that belong to no
 recurring item and are the only payment to that name in all history, not when they may be
 yearly (they fit a checklist post, or there are less than 13 months of history before them); `signals.looks_fixed`: live recurring
 payments at a monthly to yearly rhythm, not variable, in a daily bakje (not Nog te sorteren).

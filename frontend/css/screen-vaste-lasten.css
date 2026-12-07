@@ -210,3 +210,10 @@
 .ph-change.is-up, .ph-step.is-up { color: var(--orange-text); }
 .ph-step { font-size: var(--fs-footnote); color: var(--tint); margin-left: 4px; }
 .ph-steps { display: block; width: 100%; height: 64px; color: var(--tint); }
+
+/* a post with its fixed costs opened (1.28) */
+.chk-row.is-fold .row-chev { transition: transform .2s ease; }
+.chk-row.is-fold.is-open .row-chev { transform: rotate(90deg); }
+.row.chk-sub { padding-left: 36px; }
+.chk-sub .row-title { font-size: var(--fs-subhead); }
+@media (prefers-reduced-motion: reduce) { .chk-row.is-fold .row-chev { transition: none; } }

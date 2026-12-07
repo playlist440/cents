@@ -107,6 +107,7 @@ export const api = {
   deleteTransaction: (id) => del(`/transactions/${id}`),
   bulkUpdate: ({ ids, category_id, add_tag_ids, remove_tag_ids }) =>
     post('/transactions/bulk', { ids, category_id, add_tag_ids, remove_tag_ids }),
+  bulkRestore: (items) => post('/transactions/bulk/restore', { items }),
 
   /* Sorting */
   sortQueue: () => get('/sort/queue'),
@@ -159,6 +160,8 @@ export const api = {
   subscriptions: () => get('/subscriptions'),
   checklist: () => get('/checklist'),
   checklistAbsent: (key, absent = true) => (absent ? put(`/checklist/${key}/absent`) : del(`/checklist/${key}/absent`)),
+  checklistLink: (key, body) => post(`/checklist/${key}/links`, body),
+  checklistUnlink: (id) => del(`/checklist/links/${id}`),
   createSubscription: (body) => post('/subscriptions', body),
   updateSubscription: (id, body) => patch(`/subscriptions/${id}`, body),
   deleteSubscription: (id) => del(`/subscriptions/${id}`),

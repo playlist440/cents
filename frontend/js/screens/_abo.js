@@ -4,17 +4,21 @@
 //   payment, since when and how the price went; "Gestopt?" apart; contracts > 1 year below.
 // - Checklist (GET /checklist): common fixed costs (Nibud and other public sources, see
 //   classify/checklist.py) found or not, "hebben we niet" remembered; plus what may be sorted
-//   wrongly: a one-off payment in a fixed bakje, a steady payment in a daily bakje.
+//   wrongly: a one-off payment in a fixed bakje, a steady payment in a daily bakje. A post holds
+//   every fixed cost that fits (opens to show them); "Koppel betaling…" links a counterparty by
+//   hand (1.28).
 
-import { html } from '../vendor/preact-htm.js';
+import { html, useEffect, useState } from '../vendor/preact-htm.js';
 import { listAction } from '../anim.js';
 import { api } from '../api.js';
 import { useQuery, categoryById, invalidate } from '../store.js';
-import { navigate } from '../router.js';
+import { navigate, openSheet } from '../router.js';
 import { euros, money, shortDate, freqLabel, plural } from '../format.js';
 import { List, ListRow } from '../components/List.js';
 import { EmptyState, Skeleton } from '../components/Feedback.js';
 import { openMenu } from '../components/Menu.js';
+import { Sheet } from '../components/Sheet.js';
+import { SearchField } from '../components/Controls.js';
 import { toast } from '../components/Toast.js';
 import { openTransaction } from '../shell/actions.js';
 import { openSubscription } from './_subs.js';
@@ -76,30 +80,98 @@ export function AboView({ onPick }) {
 /* ---------- Checklist ---------- */
 
 // The label is the row's value (C3): "Niet gevonden" orange only for what almost every household
-// has (`basic`), grey otherwise; "Hebben we niet" grey.
+// has (`basic`), grey otherwise; "Hebben we niet" grey. A found post opens to show its fixed
+// costs, "Koppel betaling…" and the links made by hand (1.28).
 function CheckRow({ e, onPick, reload }) {
+  const [opened, setOpened] = useState(false);
+  const items = e.items || (e.item ? [e.item] : []);
   const setAbsent = async (absent, again = true) => {
     try {
       await api.checklistAbsent(e.key, absent); listAction(); invalidate(); reload();
       if (again) toast({ text: absent ? `${e.name}: hebben we niet` : `${e.name}: weer op de lijst`, icon: 'check', action: { label: 'Herstel', onClick: () => setAbsent(!absent, false) } });
     } catch (err) { toast({ text: err.message, icon: 'warning' }); }
   };
+  const koppel = () => openLinkPicker(e, reload);
+  const unlink = async (lk) => {
+    try { await api.checklistUnlink(lk.id); invalidate(); reload(); toast({ text: `${lk.name} ontkoppeld`, icon: 'check' }); }
+    catch (err) { toast({ text: err.message, icon: 'warning' }); }
+  };
+  const linkRows = (e.links || []).map((lk) => ({ label: `Ontkoppel ${lk.name}`, icon: 'xmark', onSelect: () => unlink(lk) }));
   const open = (ev) => {
-    if (e.item) return onPick(e.item);
-    if (e.payment) return openTransaction(e.payment.id);
-    if (e.status === 'absent') return openMenu(ev.currentTarget, [{ label: 'Hebben we toch', icon: 'undo', onSelect: () => setAbsent(false) }]);
+    if (items.length) return setOpened(!opened);
+    const koppelRow = { label: 'Koppel betaling…', icon: 'link', onSelect: koppel };
+    if (e.payment) return openMenu(ev.currentTarget, [{ label: 'Bekijk betaling', icon: 'search', onSelect: () => openTransaction(e.payment.id) }, koppelRow, ...linkRows]);
+    if (e.status === 'absent') return openMenu(ev.currentTarget, [{ label: 'Hebben we toch', icon: 'undo', onSelect: () => setAbsent(false) }, koppelRow]);
     return openMenu(ev.currentTarget, [
+      koppelRow,
       { label: 'Zoek betalingen', icon: 'search', onSelect: () => navigate('/transacties', { query: { q: e.name.split(/[ (]/)[0] } }) },
       { label: 'Vaste last toevoegen…', icon: 'plus', onSelect: () => openSubscription(null, { name: e.name.replace(/ \(.*\)$/, '') }) },
       { label: 'Hebben we niet', icon: 'xmark', onSelect: () => setAbsent(true) },
+      ...linkRows,
     ]);
   };
-  const value = e.item ? perValue(e.item)
+  const many = items.length > 1;
+  const value = items.length === 1 ? perValue(items[0])
+    : many ? null
     : e.payment ? html`<span class="num">${shortDate(e.payment.date)}</span>`
     : e.status === 'absent' ? html`<span class="chk-label">Hebben we niet</span>`
     : html`<span class=${'chk-label' + (e.basic ? ' is-warn' : '')}>Niet gevonden</span>`;
-  const sub = e.item ? e.item.name : e.payment ? `${e.payment.name} · ${money(Math.abs(e.payment.amount_cents))}` : null;
-  return html`<${ListRow} flip=${'k' + e.key} class=${'chk-row is-' + e.status} chevron onClick=${open} title=${e.name} subtitle=${sub} value=${value} />`;
+  const sub = many ? `${items.length} posten · ${euros(Math.abs(e.per_month_cents))} per maand`
+    : items.length ? items[0].name : e.payment ? `${e.payment.name} · ${money(Math.abs(e.payment.amount_cents))}` : null;
+  return html`
+    <${ListRow} flip=${'k' + e.key} class=${'chk-row is-' + e.status + (items.length ? ' is-fold' + (opened ? ' is-open' : '') : '')} chevron onClick=${open}
+      title=${e.name} subtitle=${sub} value=${value} label=${items.length ? `${e.name}, ${opened ? 'klap in' : 'klap uit'}` : null} />
+    ${opened && items.map((it) => {
+      const c = cat(it.category_id);
+      return html`<${ListRow} key=${it.key} class="chk-sub" emoji=${c.emoji} color=${c.color} title=${it.name} value=${perValue(it)} chevron onClick=${() => onPick(it)} />`;
+    })}
+    ${opened && (e.links || []).map((lk) => html`<${ListRow} key=${'l' + lk.id} class="chk-sub" icon="link" title=${lk.name} value=${html`<span class="chk-label">Ontkoppel</span>`} onClick=${() => unlink(lk)} />`)}
+    ${opened && html`<${ListRow} class="chk-sub" icon="plus" title="Koppel betaling…" tint onClick=${koppel} />`}`;
+}
+
+/** "Koppel betaling…": pick a fixed cost or a payment; its counterparty belongs to post `e`. */
+function openLinkPicker(e, reload) {
+  openSheet(LinkPickerSheet, { e, reload });
+}
+
+function LinkPickerSheet({ e, reload, close }) {
+  const [q, setQ] = useState('');
+  const [found, setFound] = useState(null);
+  const { data: rec } = useQuery('recurring', () => api.recurring());
+  const needle = q.trim().toLowerCase();
+  useEffect(() => {
+    if (needle.length < 2) { setFound(null); return undefined; }
+    let live = true;
+    const t = setTimeout(() => api.transactions({ q: needle, limit: 40 })
+      .then((r) => {
+        // one row per counterparty (the latest payment): a link is per counterparty
+        const seen = new Set();
+        if (live) setFound(r.items.filter((x) => { const k = x.merchant_key || x.counterparty_iban; if (x.amount_cents >= 0 || seen.has(k)) return false; seen.add(k); return true; }));
+      }).catch(() => live && setFound([])), 200);
+    return () => { live = false; clearTimeout(t); };
+  }, [needle]);
+  const fixed = ((rec && rec.items) || []).filter((i) => i.direction === 'out' && i.status !== 'ended' && !i.own_account
+    && (!needle || i.name.toLowerCase().includes(needle))).slice(0, 30);
+  const pick = async (body, name) => {
+    try {
+      await api.checklistLink(e.key, body); close(); invalidate(); reload();
+      toast({ text: `${name} hoort bij ${e.name}`, icon: 'check' });
+    } catch (err) { toast({ text: err.message, icon: 'warning' }); }
+  };
+  return html`<${Sheet} title=${e.name} detents=${['medium', 'large']}>
+    <div class="sheet-pad">
+      <div class="tx-pick-search"><${SearchField} value=${q} onInput=${setQ} placeholder="Zoek betaling" autoFocus /></div>
+      ${fixed.length > 0 && html`<${List} header="Vaste lasten">${fixed.map((i) => {
+        const c = cat(i.category_id);
+        return html`<${ListRow} key=${i.key} emoji=${c.emoji} color=${c.color} title=${i.name} value=${perValue(i)} onClick=${() => pick({ recurring_key: i.key }, i.name)} />`;
+      })}</${List}>`}
+      ${found && html`<${List} header="Betalingen">${found.length ? found.map((t) => {
+        const c = cat(t.category_id);
+        return html`<${ListRow} key=${t.id} emoji=${c.emoji} color=${c.color} title=${t.merchant_name || t.description} subtitle=${shortDate(t.date)}
+          value=${html`<span class="num">${money(Math.abs(t.amount_cents))}</span>`} onClick=${() => pick({ transaction_id: t.id }, t.merchant_name || t.description)} />`;
+      }) : html`<${ListRow} title="Niets gevonden" />`}</${List}>`}
+    </div>
+  </${Sheet}>`;
 }
 
 export function ChecklistView({ onPick }) {

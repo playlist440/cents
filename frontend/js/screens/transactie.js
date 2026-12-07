@@ -12,6 +12,7 @@ import { api } from '../api.js';
 import { useQuery, useStore, categoryById, accountById, invalidate, getState } from '../store.js';
 import { freqLabel, money, euros, plural, longDate, dayLabel, addDays, shortDate } from '../format.js';
 import { Sheet } from '../components/Sheet.js';
+import { List, ListRow } from '../components/List.js';
 import { DateField } from '../components/Fields.js';
 import { EmojiTile } from '../components/EmojiTile.js';
 import { Switch, Button, Segmented } from '../components/Controls.js';
@@ -20,7 +21,7 @@ import { toast } from '../components/Toast.js';
 import { openMenu } from '../components/Menu.js';
 import { Sparkline } from '../charts/Sparkline.js';
 import { Icon } from '../icons.js';
-import { navigate } from '../router.js';
+import { navigate, openSheet } from '../router.js';
 import { useId, useLayout } from '../hooks.js';
 import { openBakjePopover } from './_txdesk.js';
 import { Iban } from '../components/Iban.js';
@@ -366,7 +367,47 @@ function MerchantLine({ t, m }) {
       <span class="row-chev"><${Icon} name="chevron-right" size=${14} stroke=${2.6} /></span>
     </button>
     ${m && !t.manual && !rec && t.merchant_key && pinnable(t) && html`<button class="section-link td-own-link" onClick=${() => openPin(t)}>Markeer als abonnement…</button>`}
+    ${t.amount_cents < 0 && (t.merchant_key || t.counterparty_iban) && html`<${ChecklistLink} t=${t} rec=${rec} />`}
   </section>`;
+}
+
+/* ---------- Checklist (1.28) ---------- */
+
+const normIban = (x) => (x || '').replace(/ /g, '').toUpperCase();
+
+/** "Hoort bij checklist: Waterschapsbelasting": the post of Vaste lasten › Checklist this
+ *  payment counts at; link its counterparty to another post, or unlink it. */
+function ChecklistLink({ t, rec }) {
+  const { data } = useQuery('checklist', () => api.checklist());
+  if (!data) return null;
+  const posts = data.sections.flatMap((s) => s.items);
+  const linkOf = (e) => (e.links || []).find((lk) => (lk.merchant_key && lk.merchant_key === t.merchant_key) || (lk.iban && lk.iban === normIban(t.counterparty_iban)));
+  const post = posts.find((e) => linkOf(e)) || posts.find((e) => (rec && (e.items || []).some((i) => i.key === rec.key)) || e.payment?.id === t.id);
+  const lk = post && linkOf(post);
+  const reload = () => invalidate();
+  const pickPost = () => openSheet(PickPostSheet, { sections: data.sections, current: post?.key, t });
+  const open = (ev) => {
+    if (!post) return pickPost();
+    openMenu(ev.currentTarget, [
+      { label: 'Bekijk checklist', icon: 'search', onSelect: () => navigate('/transacties/vaste-lasten', { query: { view: 'checklist' } }) },
+      { label: 'Andere post…', icon: 'link', onSelect: pickPost },
+      ...(lk ? [{ label: 'Ontkoppel', icon: 'xmark', onSelect: () => api.checklistUnlink(lk.id).then(() => { reload(); toast({ text: `${t.merchant_name} ontkoppeld`, icon: 'check' }); }, (err) => toast({ text: err.message, icon: 'warning' })) }] : []),
+    ]);
+  };
+  return html`<button class="section-link td-own-link" onClick=${open}>${post ? `Hoort bij checklist: ${post.name}` : 'Hoort bij checklist…'}</button>`;
+}
+
+function PickPostSheet({ sections, current, t, close }) {
+  const pick = (e) => api.checklistLink(e.key, { transaction_id: t.id }).then(() => {
+    close(); invalidate(); toast({ text: `${t.merchant_name} hoort bij ${e.name}`, icon: 'check' });
+  }, (err) => toast({ text: err.message, icon: 'warning' }));
+  return html`<${Sheet} title="Hoort bij" detents=${['medium', 'large']}>
+    <div class="sheet-pad">
+      ${sections.map((s) => html`<${List} key=${s.name} header=${s.name}>
+        ${s.items.map((e) => html`<${ListRow} key=${e.key} title=${e.name} selected=${e.key === current} onClick=${() => pick(e)} />`)}
+      </${List}>`)}
+    </div>
+  </${Sheet}>`;
 }
 
 /** The block of Vaste lasten the item is listed in, so the word matches what you find there. */

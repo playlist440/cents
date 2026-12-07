@@ -546,11 +546,27 @@ ALTER TABLE transactions ADD COLUMN once INTEGER;
 ALTER TABLE categories ADD COLUMN saving_kind TEXT;
 """
 
+# v27 (1.28): a fixed cost linked to a post of the checklist by hand (the user's wish of
+# 2026-12-07: the waterschap collected by "BSOB"). By the counterparty, not one payment: the
+# merchant and/or the account number, so the next payments count too. One counterparty belongs to
+# one post.
+SCHEMA_V27 = """
+CREATE TABLE checklist_links (
+    id INTEGER PRIMARY KEY,
+    key TEXT NOT NULL,
+    merchant_key TEXT,
+    iban TEXT,
+    name TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX checklist_links_key ON checklist_links (key);
+"""
+
 MIGRATIONS: list[str] = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8,
                          SCHEMA_V9, SCHEMA_V10, SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14,
                          SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18, SCHEMA_V19,
                          SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24, SCHEMA_V25,
-                         SCHEMA_V26]
+                         SCHEMA_V26, SCHEMA_V27]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 DEFAULT_SETTINGS: dict[str, Any] = {"month_start_day": 1, "household_name": ""}
