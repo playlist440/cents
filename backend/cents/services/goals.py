@@ -555,9 +555,10 @@ def room_for(conn: sqlite3.Connection, lg: ledger_mod.Ledger, pots: list[dict]) 
     Overzicht (outlook.tempo); the repaid part of the mortgage (saved, but not cash) and
     investing that is set up to repeat come off, each as its own number.
 
-    A Maand- or Seizoen-potje linked to a bakje pays for spending in that bakje, and that
-    spending is already off "over" (income − fixed − daily). Its deposit would count twice: what
-    such potjes paid in the same months comes back on, per month at most their deposit."""
+    A Maand-potje is no saving: filled and emptied in the same month, its spending is already off
+    "over" (income − fixed − daily), linked to a bakje or not. It stays out (`pass_cents`).
+    A Seizoen-potje linked to a bakje pays that bakje's peaks, also already off "over": what it
+    paid in the same months comes back on, per month at most its deposit."""
     from . import outlook                  # local import: outlook reads the goals
     tempo = outlook.tempo(lg)
     if tempo is None:
@@ -571,10 +572,11 @@ def room_for(conn: sqlite3.Connection, lg: ledger_mod.Ledger, pots: list[dict]) 
     # has left: it cannot go into a potje (SPEC 9, audit 2026-12 K1)
     recent = lg.complete_before(lg.current(), outlook.TEMPO_MONTHS)
     repaid = int(round(sum(lg.flows_for(p).repaid for p in recent) / len(recent))) if recent else 0
-    monthly = sum(g["monthly_advice_cents"] for g in pots)
-    deposit: dict[int, int] = {}           # per bakje: what its Maand-/Seizoen-potjes get a month
+    pass_cents = sum(g["monthly_advice_cents"] for g in pots if g["kind"] == "pass")
+    monthly = sum(g["monthly_advice_cents"] for g in pots if g["kind"] != "pass")
+    deposit: dict[int, int] = {}           # per bakje: what its Seizoen-potjes get a month
     for g in pots:
-        if g["kind"] in ("pass", "season") and g["category_id"] and g["monthly_advice_cents"] > 0:
+        if g["kind"] == "season" and g["category_id"] and g["monthly_advice_cents"] > 0:
             deposit[g["category_id"]] = deposit.get(g["category_id"], 0) + g["monthly_advice_cents"]
     skip = fuel_ids(conn) if deposit else set()
     covered = int(round(sum(min(deposit[cid], max(0, spent_in(lg, cid, p, skip)))
@@ -582,7 +584,7 @@ def room_for(conn: sqlite3.Connection, lg: ledger_mod.Ledger, pots: list[dict]) 
     available = over - repaid - investing + covered
     return {"avg_over_cents": over, "repaid_cents": repaid, "investing_cents": investing,
             "covered_cents": covered, "available_cents": available,
-            "monthly_cents": monthly, "fits": available >= monthly,
+            "monthly_cents": monthly, "pass_cents": pass_cents, "fits": available >= monthly,
             "difference_cents": available - monthly, "months": tempo["periods"]}
 
 

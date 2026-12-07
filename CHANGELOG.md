@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.13.5 — 2026-12-07
+
+Past het sparen?
+- Een Maandpotje is geen sparen: het gaat er elke maand in en diezelfde maand weer uit, en die uitgaven zitten al in "Gem. over". Maandpotjes tellen niet meer mee in het spaarbedrag, of ze nu aan een bakje hangen of niet. Ze staan op een eigen regel: "Maandpotjes, geen sparen". 1.13.4 trok alleen terug wat in het gekoppelde bakje werd uitgegeven; een maandpotje zonder bakje ging er nog helemaal af.
+
 ## 1.13.4 — 2026-12-07
 
 Past het sparen?

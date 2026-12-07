@@ -308,9 +308,11 @@ def test_season_month_comes_back_every_year(client, book, today):
     assert (again["advised_cents"], again["peak"]) == (100000, "2026-05")
 
 
-def test_room_does_not_count_a_linked_potje_twice(client, book, today):
-    """A Maand-potje for boodschappen pays for spending that is already off "over" (income −
-    fixed − daily): its deposit comes back on, per month at most the deposit."""
+
+def test_room_leaves_out_maandpotjes_and_counts_seizoen_spending_once(client, book, today):
+    """A Maand-potje is no saving: filled and emptied in the month, its spending already off
+    "over" (income − fixed − daily). A Seizoen-potje linked to a bakje pays spending that is also
+    already off "over": that comes back on, per month at most its deposit."""
     chk, sav = household(book, savings=1000000)
     for m in ("08", "09", "10"):
         book.tx(chk, f"2026-{m}-10", -70000, "boodschappen", "Jumbo", method="card")
@@ -319,15 +321,17 @@ def test_room_does_not_count_a_linked_potje_twice(client, book, today):
     cats = {c["key"]: c["id"] for c in client.get("/api/categories").json()}
     client.post("/api/goals", json={"name": "Boodschappen", "kind": "pass", "monthly_cents": 60000,
                                     "category_id": cats["boodschappen"]})
+    client.post("/api/goals", json={"name": "Huishoudgeld", "kind": "pass", "monthly_cents": 130000})
     client.post("/api/goals", json={"name": "Fiets", "kind": "goal", "target_cents": 120000,
                                     "target_date": "2027-11-01", "monthly_cents": 10000})
-    g = client.get("/api/goals").json()
-    room = g["room"]
-    assert room["covered_cents"] == 60000                   # € 700 spent, at most the € 600 deposit
+    room = client.get("/api/goals").json()["room"]
+    # neither Maand-potje, linked or not, is saving: only the Fiets has to fit
+    assert (room["pass_cents"], room["monthly_cents"], room["covered_cents"]) == (190000, 10000, 0)
+    assert room["available_cents"] == room["avg_over_cents"] - room["repaid_cents"] - room["investing_cents"]
+    # cadeaus: € 50 a month spent in Aug-Oct (household), € 100 a month into the Seizoen-potje
+    client.post("/api/goals", json={"name": "Cadeaus", "kind": "season", "category_id": cats["cadeaus"],
+                                    "target_cents": 120000})
+    room = client.get("/api/goals").json()["room"]
+    assert room["monthly_cents"] == 20000 and room["covered_cents"] == 5000
     assert room["available_cents"] == (room["avg_over_cents"] - room["repaid_cents"]
-                                       - room["investing_cents"] + 60000)
-    assert room["monthly_cents"] == g["total_advice_cents"] == 70000
-    # the same potje without a bakje: nothing known to be paid from it, nothing comes back
-    pot = next(x for x in g["goals"] if x["name"] == "Boodschappen")
-    client.patch(f"/api/goals/{pot['id']}", json={"category_id": None})
-    assert client.get("/api/goals").json()["room"]["covered_cents"] == 0
+                                       - room["investing_cents"] + 5000)

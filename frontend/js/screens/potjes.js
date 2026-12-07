@@ -120,8 +120,10 @@ function Summary({ data, goals }) {
   const fs = data.free_savings;
   const bal = plan.balance_cents;
   const room = data.room;
-  const monthly = data.total_advice_cents || 0;
-  const parts = goals.filter((g) => g.monthly_advice_cents > 0);
+  // a Maand-potje is no saving (filled and emptied in the month): its own line, not in the sum
+  const monthly = goals.filter((g) => g.kind !== 'pass').reduce((t, g) => t + (g.monthly_advice_cents || 0), 0);
+  const parts = goals.filter((g) => g.monthly_advice_cents > 0 && g.kind !== 'pass');
+  const passes = goals.filter((g) => g.monthly_advice_cents > 0 && g.kind === 'pass');
   const diff = plan.real_difference_cents;
   return html`<section class="pj-head" aria-label="Samenvatting">
     <div class="pj-head-label">${bal != null ? 'Spaarsaldo' : 'In potjes'}</div>
@@ -139,7 +141,7 @@ function Summary({ data, goals }) {
         <button type="button" class="section-link pj-real-btn" onClick=${() => openSheet(BalancesSheet, { goals, plan })}>Saldi invoeren</button>
       </span>
     </div>
-    ${monthly > 0 && html`<div class="pj-advice card">
+    ${(monthly > 0 || passes.length > 0) && html`<div class="pj-advice card">
       <span class="pj-advice-icon" aria-hidden="true"><${Icon} name="calendar" size=${20} stroke=${2} /></span>
       <span class="pj-advice-main">
         <span class="pj-advice-value num">${euros(monthly)}/mnd
@@ -149,6 +151,7 @@ function Summary({ data, goals }) {
         </span>
         ${room && html`<span class="pj-advice-note num">Gem. over ${euros(room.avg_over_cents)}${room.repaid_cents > 0 ? ` · aflossing −${euros(room.repaid_cents)}` : ''}${room.investing_cents > 0 ? ` · beleggen −${euros(room.investing_cents)}` : ''}${room.covered_cents > 0 ? ` · al uitgegeven uit potjes +${euros(room.covered_cents)}` : ''}</span>`}
         ${parts.length > 1 && html`<span class="pj-advice-note num">${parts.map((g) => `${g.name} ${euros(g.monthly_advice_cents)}`).join(' · ')}</span>`}
+        ${passes.length > 0 && html`<span class="pj-advice-note num">Maandpotjes, geen sparen: ${passes.map((g) => `${g.name} ${euros(g.monthly_advice_cents)}`).join(' · ')}</span>`}
       </span>
     </div>`}
   </section>`;
