@@ -335,3 +335,39 @@ def test_room_leaves_out_maandpotjes_and_counts_seizoen_spending_once(client, bo
     assert room["monthly_cents"] == 20000 and room["covered_cents"] == 5000
     assert room["available_cents"] == (room["avg_over_cents"] - room["repaid_cents"]
                                        - room["investing_cents"] + 5000)
+
+
+def test_gespaard_reads_the_savings_account_and_finds_misfiled_transfers(client, book, today):
+    """The user's case: the savings balance grows € 1.000 a month, but the transfers to it were
+    sorted by hand into another bakje. "Gespaard" comes from the savings account itself; the
+    transfers outside Sparen are listed, and once in Sparen, "over" no longer counts them as spending."""
+    chk, sav = household(book, savings=1000000)
+    for m in ("08", "09", "10"):
+        book.tx(chk, f"2026-{m}-25", -100000, "vakantie", "Spaarrekening", kind="transfer", to=sav, source="user")
+        book.tx(sav, f"2026-{m}-25", 100000, "intern", "Betaalrekening", kind="transfer", to=chk)
+        book.tx(sav, f"2026-{m}-27", 30000, "intern", "Partner")               # from an account Cents does not know
+    book.tx(sav, "2026-09-10", -20000, "intern", "Betaalrekening", kind="transfer", to=chk)
+    back = book.tx(chk, "2026-09-10", 20000, "sparen", "Spaarrekening", kind="transfer", to=sav)
+    # a transfer Cents did not recognise on the checking side (no account number): unsorted
+    book.tx(sav, "2026-07-03", 5000, "intern", "Betaalrekening", kind="transfer", to=chk)
+    unseen = book.tx(chk, "2026-07-03", -5000, "unsorted", "Overboeking")
+    book.commit()
+    today("2026-11-20")
+    client.post("/api/goals", json={"name": "Fiets", "kind": "goal", "target_cents": 120000,
+                                    "target_date": "2027-11-01", "monthly_cents": 10000})
+    room = client.get("/api/goals").json()["room"]
+    flow = room["savings_flow"]
+    assert (flow["from_checking_cents"], flow["from_elsewhere_cents"], flow["to_checking_cents"]) == (100000, 30000, 6667)
+    assert room["saved_cents"] == flow["net_cents"] == round((300000 + 90000 - 20000) / 3)
+    assert room["saved_via_sparen_cents"] == -6667                    # what the bakje Sparen showed
+    wrong = room["misfiled_ids"]
+    assert len(wrong) == 4 and unseen in wrong and back not in wrong
+    over = room["avg_over_cents"]
+    # put them in Sparen (what the button does): no spending any more, the bakje shows the saving
+    cats = {c["key"]: c["id"] for c in client.get("/api/categories").json()}
+    client.post("/api/transactions/bulk", json={"ids": wrong, "category_id": cats["sparen"]})
+    room = client.get("/api/goals").json()["room"]
+    assert room["misfiled_ids"] == []
+    assert room["avg_over_cents"] == over + 100000
+    assert room["saved_via_sparen_cents"] == round((300000 - 20000) / 3)
+    assert room["saved_cents"] == flow["net_cents"]

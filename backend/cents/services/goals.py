@@ -555,6 +555,99 @@ def irregular_suggestions(lg: ledger_mod.Ledger, names: str) -> list[dict]:
     return sorted(out, key=lambda s: -s["target_cents"])[:2]
 
 
+MIRROR_DAYS = 3        # the two sides of a transfer between own accounts: same amount, days apart
+
+
+def savings_flow(conn: sqlite3.Connection, recent: list) -> dict | None:
+    """What came onto the savings accounts in the periods `recent`, read from the savings
+    accounts themselves (their own bank rows), per month: from the checking account(s), from
+    elsewhere (an account Cents does not know: a partner, an employer), back to checking, to
+    elsewhere, interest. Moves between two savings accounts cancel out. None when no savings
+    account has a row in those periods (its bank file is not imported)."""
+    if not recent:
+        return None
+    first, end = min(p.start for p in recent).isoformat(), max(p.end for p in recent).isoformat()
+    rows = db.rows(conn, """
+        SELECT t.account_id, t.amount_cents, t.method, COALESCE(t.book_date, t.date) AS d, ta.type AS other
+        FROM transactions t JOIN accounts a ON a.id = t.account_id
+        LEFT JOIN accounts ta ON ta.id = t.transfer_account_id
+        WHERE a.type = 'savings' AND a.hidden = 0
+          AND COALESCE(t.book_date, t.date) >= ? AND COALESCE(t.book_date, t.date) < ?""", (first, end))
+    # transfers seen on the checking side: they fill in what the savings account's own bank file
+    # does not (yet) show, so a savings file imported up to an older date never counts too little
+    checking = db.rows(conn, """
+        SELECT t.transfer_account_id AS account_id, t.amount_cents, COALESCE(t.book_date, t.date) AS d
+        FROM transactions t JOIN accounts a ON a.id = t.account_id JOIN accounts s ON s.id = t.transfer_account_id
+        WHERE a.type = 'checking' AND a.hidden = 0 AND s.type = 'savings' AND s.hidden = 0
+          AND COALESCE(t.book_date, t.date) >= ? AND COALESCE(t.book_date, t.date) < ?""", (first, end))
+    if not rows and not checking:
+        return None
+    out = {"from_checking": 0, "from_elsewhere": 0, "to_checking": 0, "to_elsewhere": 0, "interest": 0}
+    mirrors = []
+    for r in rows:
+        a = r["amount_cents"]
+        if r["other"] == "savings":
+            continue
+        if r["method"] == "interest" and a > 0:
+            out["interest"] += a
+        elif r["other"] == "checking":
+            out["from_checking" if a > 0 else "to_checking"] += abs(a)
+            mirrors.append(r)
+        else:
+            r["_as"] = "from_elsewhere" if a > 0 else "to_elsewhere"
+            out[r["_as"]] += abs(a)
+            mirrors.append(r)              # an unrecognised own transfer can still be the mirror
+    for c in checking:
+        day = date.fromisoformat(c["d"])
+        m = next((r for r in mirrors if r["account_id"] == c["account_id"] and r["amount_cents"] == -c["amount_cents"]
+                  and abs((date.fromisoformat(r["d"]) - day).days) <= MIRROR_DAYS), None)
+        if m is not None:
+            mirrors.remove(m)
+            if m.get("_as"):               # it came from (or went to) checking after all
+                out[m["_as"]] -= abs(m["amount_cents"])
+                out["from_checking" if c["amount_cents"] < 0 else "to_checking"] += abs(c["amount_cents"])
+            continue
+        out["from_checking" if c["amount_cents"] < 0 else "to_checking"] += abs(c["amount_cents"])
+    n = len(recent)
+    res = {k + "_cents": int(round(v / n)) for k, v in out.items()}
+    res["net_cents"] = int(round((out["from_checking"] + out["from_elsewhere"] - out["to_checking"]
+                                  - out["to_elsewhere"]) / n))
+    return res
+
+
+def misfiled_transfers(conn: sqlite3.Connection, since: str) -> list[int]:
+    """Bank rows on a checking account that move money to or from an own savings account but are
+    not in bakje Sparen: they count as spending (or income) and lower "over". Found two ways:
+    recognised as a transfer to a savings account but sorted elsewhere (a bakje chosen by hand
+    wins), and the mirror of a savings-account row (same amount, a few days apart) that was not
+    recognised as a transfer at all."""
+    sparen = db.value(conn, "SELECT id FROM categories WHERE key = 'sparen'")
+    found = {r["id"] for r in db.rows(conn, """
+        SELECT t.id FROM transactions t
+        JOIN accounts a ON a.id = t.account_id JOIN accounts s ON s.id = t.transfer_account_id
+        WHERE a.type = 'checking' AND a.hidden = 0 AND s.type = 'savings' AND t.manual = 0
+          AND COALESCE(t.category_id, 0) != ? AND COALESCE(t.book_date, t.date) >= ?""", (sparen or 0, since))}
+    savings_side = db.rows(conn, """
+        SELECT t.amount_cents, COALESCE(t.book_date, t.date) AS d, t.transfer_account_id AS other
+        FROM transactions t JOIN accounts a ON a.id = t.account_id
+        WHERE a.type = 'savings' AND a.hidden = 0 AND t.method IS NOT 'interest'
+          AND COALESCE(t.book_date, t.date) >= ?""", (since,))
+    for r in savings_side:
+        mirror = db.row(conn, """
+            SELECT t.id, t.category_id, t.transfer_account_id FROM transactions t
+            JOIN accounts a ON a.id = t.account_id
+            WHERE a.type = 'checking' AND a.hidden = 0 AND t.amount_cents = ? AND t.manual = 0
+              AND ABS(julianday(COALESCE(t.book_date, t.date)) - julianday(?)) <= ?
+              AND (? IS NULL OR t.account_id = ?)
+            ORDER BY t.transfer_account_id IS NULL, ABS(julianday(COALESCE(t.book_date, t.date)) - julianday(?))
+            LIMIT 1""",
+            (-r["amount_cents"], r["d"], MIRROR_DAYS, r["other"], r["other"], r["d"]))
+        # only a mirror Cents did not see as an own transfer, or one sorted outside Sparen
+        if mirror and r["other"] is not None and mirror["category_id"] != sparen:
+            found.add(mirror["id"])
+    return sorted(found)
+
+
 def room_for(conn: sqlite3.Connection, lg: ledger_mod.Ledger, pots: list[dict]) -> dict | None:
     """Does the monthly saving for all potjes fit (audit A5)? "Over per maand" is the one of the
     Overzicht (outlook.tempo); the repaid part of the mortgage (saved, but not cash) and
@@ -590,8 +683,15 @@ def room_for(conn: sqlite3.Connection, lg: ledger_mod.Ledger, pots: list[dict]) 
     # what really goes to savings: transfers from checking to the savings accounts minus what
     # came back, a month on average over the same months (Maandpotjes go and return: ~0)
     sparen = lg.cat_ids.get("sparen")
-    saved = int(round(sum(lg.flows_for(p).saved_by_cat.get(sparen, 0) for p in recent) / len(recent))) if recent else 0
+    via_sparen = int(round(sum(lg.flows_for(p).saved_by_cat.get(sparen, 0) for p in recent) / len(recent))) if recent else 0
+    # what really went to savings: read from the savings account itself (net in, without interest),
+    # so a transfer sorted in the wrong bakje cannot hide it; without its bank rows: bakje Sparen
+    flow = savings_flow(conn, recent)
+    saved = flow["net_cents"] if flow else via_sparen
+    since = lg.shift(lg.current(), -12).start.isoformat()
+    misfiled = misfiled_transfers(conn, since)
     return {"avg_over_cents": over, "repaid_cents": repaid, "investing_cents": investing, "saved_cents": saved,
+            "saved_via_sparen_cents": via_sparen, "savings_flow": flow, "misfiled_ids": misfiled,
             "covered_cents": covered, "available_cents": available,
             "monthly_cents": monthly, "pass_cents": pass_cents, "fits": available >= monthly,
             "difference_cents": available - monthly, "months": tempo["periods"]}

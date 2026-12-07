@@ -10,7 +10,7 @@ import { generate } from './data.js';
 import { mortgagePlan, annuity, isDeductible } from './mortgage-plan.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.14.0-mock';
+const VERSION = '1.14.1-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -1745,7 +1745,29 @@ function goalsData() {
       // what really goes to savings, net (goals.py room_for)
       const sparen = catByKey('sparen')?.id;
       const saved = Math.round(recent.reduce((s, x) => s + (flows(x).savedCats.get(sparen) || 0), 0) / recent.length);
-      room = { avg_over_cents: over, repaid_cents: repaid, investing_cents: investing, covered_cents: covered, saved_cents: saved, available_cents: available, monthly_cents: saving, pass_cents: passCents,
+      // what came onto the savings accounts, read from their own rows (goals.py savings_flow)
+      const accType = (id) => db.accounts.find((a) => a.id === id)?.type;
+      const from = periodBounds(recent[recent.length - 1]).from, to = periodBounds(recent[0]).to;
+      const savRows = db.transactions.filter((t) => accType(t.account_id) === 'savings' && t.date >= from && t.date <= to);
+      let flow = null;
+      if (savRows.length) {
+        const f = { from_checking: 0, from_elsewhere: 0, to_checking: 0, to_elsewhere: 0, interest: 0 };
+        for (const t of savRows) {
+          const other = t.transfer_account_id != null ? accType(t.transfer_account_id) : null;
+          if (other === 'savings') continue;
+          if (t.method === 'interest' && t.amount_cents > 0) f.interest += t.amount_cents;
+          else if (other === 'checking') f[t.amount_cents > 0 ? 'from_checking' : 'to_checking'] += Math.abs(t.amount_cents);
+          else f[t.amount_cents > 0 ? 'from_elsewhere' : 'to_elsewhere'] += Math.abs(t.amount_cents);
+        }
+        flow = Object.fromEntries(Object.entries(f).map(([k, v]) => [k + '_cents', Math.round(v / recent.length)]));
+        flow.net_cents = Math.round((f.from_checking + f.from_elsewhere - f.to_checking - f.to_elsewhere) / recent.length);
+      }
+      // transfers to or from savings outside bakje Sparen (goals.py misfiled_transfers)
+      const since = shiftPeriod(cur, -12) + '-01';
+      const misfiled = db.transactions.filter((t) => accType(t.account_id) === 'checking' && t.transfer_account_id != null && !t.manual
+        && accType(t.transfer_account_id) === 'savings' && t.category_id !== sparen && t.date >= since).map((t) => t.id);
+      room = { avg_over_cents: over, repaid_cents: repaid, investing_cents: investing, covered_cents: covered,
+        saved_cents: flow ? flow.net_cents : saved, saved_via_sparen_cents: saved, savings_flow: flow, misfiled_ids: misfiled, available_cents: available, monthly_cents: saving, pass_cents: passCents,
         fits: available >= saving, difference_cents: available - saving, months: recent.length };
     }
     const suggestions = [];

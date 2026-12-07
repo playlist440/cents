@@ -12,7 +12,9 @@ import { Screen, NavButton } from '../components/Screen.js';
 import { Amount } from '../components/Amount.js';
 import { Card } from '../components/Card.js';
 import { Section, List, ListRow } from '../components/List.js';
-import { Chip, Switch, Segmented } from '../components/Controls.js';
+import { Chip, Switch, Segmented, Button } from '../components/Controls.js';
+import { TxRow } from '../components/TxRow.js';
+import { openTransaction } from '../shell/actions.js';
 import { Skeleton, EmptyState, ProgressRing } from '../components/Feedback.js';
 import { Sheet, SheetButton } from '../components/Sheet.js';
 import { TextField, AmountField, DateField } from '../components/Fields.js';
@@ -201,13 +203,22 @@ function MonthCard({ room }) {
   if (saved > room.available_cents + MARGIN) {
     lines.push({ ok: false, text: `Jullie sparen ${euros(saved - room.available_cents)} meer dan er gemiddeld over is` });
   }
+  const wrong = room.misfiled_ids || [];
+  const flow = room.savings_flow;
+  // where the money on the savings account came from, a month on average
+  const from = flow ? [
+    flow.from_checking_cents > 0 && `van betaalrekening +${euros(flow.from_checking_cents)}`,
+    flow.from_elsewhere_cents > 0 && `van elders +${euros(flow.from_elsewhere_cents)}`,
+    flow.to_checking_cents > 0 && `terug naar betaalrekening −${euros(flow.to_checking_cents)}`,
+    flow.to_elsewhere_cents > 0 && `naar elders −${euros(flow.to_elsewhere_cents)}`,
+  ].filter(Boolean) : [];
   const parts = [`Gem. over ${euros(room.avg_over_cents)}`];
   if (room.repaid_cents > 0) parts.push(`aflossing −${euros(room.repaid_cents)}`);
   if (room.investing_cents > 0) parts.push(`beleggen −${euros(room.investing_cents)}`);
   if (room.covered_cents > 0) parts.push(`al uitgegeven uit jaarpotjes +${euros(room.covered_cents)}`);
   return html`<div class="pj-month card">
     <div class="pj-month-stats">
-      <${Stat} label="Gespaard" value=${saved} sub=${`per maand · gem. ${room.months} mnd`} />
+      <${Stat} label="Gespaard" value=${saved} sub=${flow ? `per maand op je spaarrekening · gem. ${room.months} mnd` : `per maand · gem. ${room.months} mnd`} />
       <${Stat} label="Advies" value=${advice} sub="jaarpotjes en doelen" />
       <${Stat} label="Ruimte" value=${room.available_cents} sub="per maand over" />
     </div>
@@ -215,8 +226,43 @@ function MonthCard({ room }) {
       ${lines.map((l) => html`<li class=${l.ok ? 'is-ok' : 'is-warn'}>
         <${Icon} name=${l.ok ? 'check' : 'warning'} size=${14} stroke=${2.4} /><span>${l.text}</span></li>`)}
     </ul>`}
+    ${wrong.length > 0 && html`<button type="button" class="pj-misfiled" onClick=${() => openSheet(MisfiledSheet, { ids: wrong })}>
+      <${Icon} name="warning" size=${16} stroke=${2.2} />
+      <span>${wrong.length === 1 ? '1 overboeking' : `${wrong.length} overboekingen`} naar of van je spaarrekening ${wrong.length === 1 ? 'staat' : 'staan'} niet in Sparen en ${wrong.length === 1 ? 'telt' : 'tellen'} als uitgave</span>
+      <${Icon} name="chevron-right" size=${14} stroke=${2.6} />
+    </button>`}
+    ${from.length > 0 && html`<p class="pj-advice-note num">Spaarrekening: ${from.join(' · ')}</p>`}
     <p class="pj-advice-note num">${parts.join(' · ')}</p>
   </div>`;
+}
+
+/** Transfers to or from the savings account outside bakje Sparen: they count as spending and
+ *  lower "over". One button puts them all in Sparen; each can also be opened on its own. */
+function MisfiledSheet({ close, ids }) {
+  const { data } = useQuery('misfiled:' + ids.join(','), () => Promise.all(ids.map((id) => api.transaction(id))));
+  const [busy, setBusy] = useState(false);
+  const txs = (data || []).map((r) => r.transaction || r).filter(Boolean);
+  const fix = async () => {
+    setBusy(true);
+    try {
+      await api.bulkUpdate({ ids, category_id: categoryByKey('sparen').id });
+      invalidate();
+      close();
+      toast({ icon: 'check', text: `${ids.length === 1 ? 'Overboeking' : `${ids.length} overboekingen`} in Sparen` });
+    } catch (err) {
+      toast({ icon: 'warning', text: err.message });
+      setBusy(false);
+    }
+  };
+  return html`<${Sheet} title="Overboekingen naar sparen" detents=${['large']}
+      leading=${html`<${SheetButton} onClick=${close}>Sluit</${SheetButton}>`}>
+    <div class="sheet-pad">
+      <p class="ps-intro">Geld naar je spaarrekening is geen uitgave. Deze staan nu in een ander bakje.</p>
+      ${!data ? html`<${Skeleton} h=${160} r=${12} />`
+        : html`<ul class="inset">${txs.map((tx) => html`<${TxRow} key=${tx.id} tx=${tx} date onClick=${() => openTransaction(tx)} />`)}</ul>`}
+      <div class="ps-actions"><${Button} block onClick=${fix} loading=${busy} disabled=${!data}>Zet ${ids.length === 1 ? 'hem' : `alle ${ids.length}`} in Sparen</${Button}></div>
+    </div>
+  </${Sheet}>`;
 }
 
 /** "€ 150 Spulletjes → Cadeaus": the transfers that bring the typed balances to the advice. */

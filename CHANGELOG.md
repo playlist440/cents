@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.14.1 — 2026-12-07
+
+Gespaard klopt met je spaarrekening
+- "Gespaard" op Potjes komt nu van de spaarrekening zelf: wat er netto bij kwam (zonder rente), gemiddeld per maand. Overboekingen die de betaalrekening toont maar die in het bankbestand van de spaarrekening (nog) ontbreken, tellen ook mee. Tot nu toe telde alleen het bakje Sparen; een overboeking naar je spaarrekening in een ander bakje viel daardoor weg.
+- Daaronder staat waar het geld vandaan kwam: van de betaalrekening, van elders (een rekening die Cents niet kent), terug naar de betaalrekening.
+- Nieuw: Cents zoekt overboekingen naar of van je spaarrekening die niet in Sparen staan (met de hand in een ander bakje gezet, of niet als overboeking herkend). Die telden als uitgave en drukten "Gem. over" en de Ruimte. Tik op de melding om ze te zien en zet ze met één knop in Sparen.
+
 ## 1.14.0 — 2026-12-07
 
 Potjes: wat jullie echt sparen
