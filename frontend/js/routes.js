@@ -48,6 +48,7 @@ export const routes = [
   // Transacties: three views (Lijst | Inzichten | Vaste lasten, segments on the phone, sub items
   // in the sidebar) and one task, Beoordelen (1.16)
   { path: '/transacties', screen: Transacties, title: 'Transacties', tab: 'transacties', sidebarRoot: true },
+  { path: '/transacties/inzichten/bakje/:id', screen: Bakje, title: 'Bakje', tab: 'transacties', sidebar: 'tx-inzichten', parent: '/transacties/inzichten' },
   { path: '/transacties/inzichten', screen: Jaaroverzicht, title: 'Inzichten', tab: 'transacties', sidebar: 'tx-inzichten', sidebarRoot: true },
   { path: '/transacties/vaste-lasten', screen: VasteLasten, title: 'Vaste lasten', tab: 'transacties', sidebar: 'tx-vaste-lasten', sidebarRoot: true },
   { path: '/transacties/beoordelen', screen: Sorteren, title: 'Beoordelen', tab: null, sidebar: 'tx-beoordelen', presentation: 'cover', parent: '/transacties' },

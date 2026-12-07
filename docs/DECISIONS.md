@@ -793,3 +793,22 @@ A financial advisor and a UI designer reviewed Cents for simplification without 
     score 72, mutable), opens Inzichten. Overzicht's "Waar kunnen we besparen?" became
     "Om naar te kijken".
 - No calculation changed.
+
+## Inzichten: Maand | 12 mnd (2026-12-07, 1.16.1)
+
+- **Two modes in one screen** (`/transacties/inzichten`): Maand (default, `?period=`, a
+  MonthSwitcher) and 12 mnd (`?mode=12`, the former Laatste-12-maanden content). The mode and
+  month are in the URL (`replaceQuery`), so back and bookmarks keep them.
+- **Kern = the Overzicht numbers**: Inkomen, Vaste lasten (waarvan aflossing), Dagelijks,
+  Gespaard and Over/tekort all come from GET /overview of that period; 12 mnd from /trends.
+  No new calculation rule.
+- **Per bakje**: this month, aandeel (of all spending), normaal (`avg_cents`, the median over
+  the history, as Overzicht) and a 12-month sparkline from /trends. Over normaal (> 10 % and
+  ≥ € 25) is orange. Spread parts and waardeverlies: GET /overview categories now expose
+  `parts_cents` (the period's parts already counted in `spent_cents`), shown as
+  "waarvan € X verdeeld". Largest payments and top winkels come from GET /recap?period.
+- **Bakje-detail under Transacties**: `/transacties/inzichten/bakje/:id?period=` (push on
+  iPhone and Mac, parent Inzichten; the sidebar keeps Inzichten selected). `/overzicht/bakje/:id`
+  stays for Overzicht. No inspector on the Mac: the detail has a chart and lists that need the
+  width. "Toon betalingen" opens the Lijst filtered on `category_id` + `period`.
+- Terugblik's index card is now "Inzichten · 12 mnd" and opens that mode.

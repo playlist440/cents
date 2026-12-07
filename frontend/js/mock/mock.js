@@ -10,7 +10,7 @@ import { generate } from './data.js';
 import { mortgagePlan, annuity, isDeductible } from './mortgage-plan.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.16.0-mock';
+const VERSION = '1.16.1-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -722,7 +722,8 @@ function overview(pid) {
   }
 
   const categories = [...f.cats.entries()]
-    .map(([category_id, e]) => ({ category_id, spent_cents: e.cents, avg_cents: categoryAvg(category_id, pid), count: e.count, repaid_cents: f.repaidCats.get(category_id) || 0 }))
+    .map(([category_id, e]) => ({ category_id, spent_cents: e.cents, avg_cents: categoryAvg(category_id, pid), count: e.count, repaid_cents: f.repaidCats.get(category_id) || 0,
+      parts_cents: periodParts(pid).filter((x) => x.category_id === category_id).reduce((s, x) => s + x.cents, 0) }))
     .filter((c) => c.spent_cents !== 0)
     .sort((a, b) => b.spent_cents - a.spent_cents);
   const income = [...f.incomeCats.entries()].map(([category_id, e]) => ({ category_id, cents: e.cents })).sort((a, b) => b.cents - a.cents);

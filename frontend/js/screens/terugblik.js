@@ -1,6 +1,6 @@
 // Terugblik (SPEC §14 "Recap"): a calm one-page story per period or year.
 //
-//   #/terugblik                 index: the last 12 months (#/transacties/inzichten), a card per year and
+//   #/terugblik                 index: the last 12 months (#/transacties/inzichten?mode=12), a card per year and
 //                               per complete period, newest first;
 //                               the teaser (first highlight) is fetched when the card scrolls in.
 //   #/terugblik/:period         e.g. #/terugblik/2026-10
@@ -91,12 +91,12 @@ function useSeen() {
   return [ref, seen];
 }
 
-/** The rolling twelve months (#/transacties/inzichten): the year view that does not stop at 1 January. */
+/** The rolling twelve months (Inzichten › 12 mnd, #/transacties/inzichten?mode=12): the year view that does not stop at 1 January. */
 function TwelveCard() {
   return html`<div class="rb-ix-cell">
-    <${Card} class="rb-ix-card is-big" onClick=${() => navigate('/transacties/inzichten')} label="Laatste 12 maanden">
+    <${Card} class="rb-ix-card is-big" onClick=${() => navigate('/transacties/inzichten', { query: { mode: '12' } })} label="Inzichten · 12 mnd">
       <span class="rb-ix-top">
-        <span class="rb-ix-label">Laatste 12 maanden</span>
+        <span class="rb-ix-label">Inzichten · 12 mnd</span>
         <span class="rb-ix-chev" aria-hidden="true"><${Icon} name="chevron-right" size=${12} stroke=${2.6} /></span>
       </span>
       <span class="rb-ix-teaser"><span class="rb-ix-emoji" aria-hidden="true">📊</span><span>Per maand, per bakje en vorig jaar</span></span>

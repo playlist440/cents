@@ -1,17 +1,25 @@
-// Inzichten (#/transacties/inzichten; until 1.16 'Laatste 12 maanden' at #/jaaroverzicht; DESIGN §3): twelve periods as stacked bars (vast, dagelijks, gespaard) with
-// income as a line; scrub to read a month, then open it in Overzicht. Bakjes with sparklines and
-// totals, top winkels, and "zelfde maand vorig jaar" when the data reaches back far enough.
-// Opvallend (1.16, from Besparen): achteraf betalen, bakjes boven vorig jaar, kosten.
+// Inzichten (#/transacties/inzichten, 1.16.1; until 1.16 'Laatste 12 maanden' at #/jaaroverzicht;
+// DESIGN §3): Transacties per periode en per soort. Two modes, `?mode=12`:
+// - Maand (default, `?period=`): the kern of the month (Inkomen, Vaste lasten, Dagelijks,
+//   Gespaard, Over — /overview, the same figures as the Overzicht), the bakjes with share,
+//   normaal (median) and a 12-month sparkline, parts of spread costs marked "deel van …",
+//   the largest single payments and top winkels (/recap, as the Terugblik).
+// - 12 mnd: twelve periods as stacked bars with income as a line, bakjes with sparklines,
+//   top winkels, "zelfde maand vorig jaar".
+// A bakje opens its detail (#/transacties/inzichten/bakje/:id). Opvallend (1.16, from Besparen).
 
 import { html, useState } from '../vendor/preact-htm.js';
 import { api } from '../api.js';
-import { useQuery, categoryById } from '../store.js';
-import { navigate } from '../router.js';
-import { euros, monthLabel, monthSmart, shiftPeriod, plural, capitalize, number } from '../format.js';
+import { useQuery, useStore, categoryById } from '../store.js';
+import { navigate, replaceQuery } from '../router.js';
+import { euros, monthLabel, monthSmart, shiftPeriod, plural, capitalize, number, percent } from '../format.js';
 import { Screen } from '../components/Screen.js';
 import { Card } from '../components/Card.js';
 import { Section, List, ListRow } from '../components/List.js';
 import { Skeleton, EmptyState } from '../components/Feedback.js';
+import { Segmented } from '../components/Controls.js';
+import { MonthSwitcher } from '../components/MonthSwitcher.js';
+import { TxRow } from '../components/TxRow.js';
 import { Icon } from '../icons.js';
 import { useMedia, useLayout } from '../hooks.js';
 import { EmojiTile } from '../components/EmojiTile.js';
@@ -20,6 +28,7 @@ import { Sparkline } from '../charts/Sparkline.js';
 import { colorVar } from '../colors.js';
 import { drawIn, useFirstRender } from '../anim.js';
 import { useTable, SortHead, TableTools } from '../components/SortableTable.js';
+import { openTransaction } from '../shell/actions.js';
 import { TxViews, txTitle } from './_txnav.js';
 import { Opvallend } from './_bespaar.js';
 
@@ -29,50 +38,196 @@ const SERIES = [
   { key: 'saved_cents', name: 'Gespaard', color: 'var(--chart-saved)' },
 ];
 const INCOME = { name: 'Inkomen', color: 'var(--green)' };
+const MODES = [['maand', 'Maand'], ['12', '12 mnd']];
 
-export function Jaaroverzicht() {
-  // 24 months for "zelfde maand vorig jaar"; the chart, the bakjes and top winkels show 12
-  const { data, error, reload } = useQuery('trends:24', () => api.trends(24));
-  const [sel, setSel] = useState(null);
+/** The bakje detail under Inzichten (back goes to Inzichten). */
+export const bakjeHref = (id, period) => `/transacties/inzichten/bakje/${id}${period ? `?period=${period}` : ''}`;
+
+export function Jaaroverzicht({ query = {} }) {
+  const boot = useStore((s) => s.boot);
+  const periods = boot?.periods || {};
+  const mode = query.mode === '12' ? '12' : 'maand';
+  const period = query.period || periods.current;
+  // 24 months: the sparklines of the month view and "zelfde maand vorig jaar" of the 12-month view
+  const trends = useQuery('trends:24', () => api.trends(24));
+  const [sel, setSel] = useState(null);         // the scrubbed month of the 12-month chart
   const desk = useLayout() === 'wide';
   const title = txTitle('Inzichten', desk);
   const views = html`<${TxViews} current="inzichten" />`;
+  const setMode = (m) => replaceQuery({ mode: m === '12' ? '12' : undefined });
+  const setPeriod = (p) => replaceQuery({ period: p === periods.current ? undefined : p });
+  const bar = html`<div class="iz-bar">
+    <${Segmented} value=${mode} onChange=${setMode} label="Periode" options=${MODES} size="small" />
+    ${mode === 'maand' && periods.first && html`<${MonthSwitcher} value=${period} first=${periods.first} last=${periods.last} onChange=${setPeriod} />`}
+  </div>`;
 
-  if (!data) {
+  if (!trends.data) {
     return html`<${Screen} title=${title}>
-      ${views}
-      ${error ? html`<${EmptyState} emoji="📊" title="Inzichten laden niet" subtitle=${error.message} action=${{ label: 'Probeer opnieuw', variant: 'tinted', onClick: () => reload() }} />` : html`<${JOSkeleton} />`}
+      ${views}${bar}
+      ${trends.error ? html`<${EmptyState} emoji="📊" title="Inzichten laden niet" subtitle=${trends.error.message} action=${{ label: 'Probeer opnieuw', variant: 'tinted', onClick: () => trends.reload() }} />` : html`<${JOSkeleton} />`}
     </${Screen}>`;
   }
-  const all = data.periods || [];
+  const all = trends.data.periods || [];
   if (!all.length) return html`<${Screen} title=${title}>${views}<${EmptyState} emoji="📊" title="Nog geen gegevens" /></${Screen}>`;
-  const periods = all.slice(-12);
-  const offset = all.length - periods.length;
+  if (mode === 'maand') {
+    return html`<${Screen} title=${title} class="jo iz">
+      ${views}${bar}
+      <${MonthView} period=${period} trends=${trends.data} desk=${desk} />
+    </${Screen}>`;
+  }
+  const data = trends.data;
+  const twelve = all.slice(-12);
+  const offset = all.length - twelve.length;
   const byId = new Map(all.map((p) => [p.period, p]));
 
   if (desk) {
     // Mac: the chart full width, then bakjes (with sparklines) and the comparisons side by side.
-    return html`<${Screen} title=${title} class="jo">
-      <${ChartCard} periods=${periods} sel=${sel} setSel=${setSel} desk />
+    return html`<${Screen} title=${title} class="jo iz">
+      ${bar}
+      <${ChartCard} periods=${twelve} sel=${sel} setSel=${setSel} desk />
       <div class="dk-grid jo-grid">
-        <div class="dk-col-7"><${BakjesTable} cats=${data.categories || []} offset=${offset} n=${periods.length} periods=${periods} /></div>
+        <div class="dk-col-7"><${BakjesTable} cats=${data.categories || []} offset=${offset} n=${twelve.length} periods=${twelve} /></div>
         <div class="dk-col-5 dk-stack">
           <${Opvallend} />
-          <${LastYear} periods=${periods} byId=${byId} sel=${sel} desk />
+          <${LastYear} periods=${twelve} byId=${byId} sel=${sel} desk />
           <${TopMerchants} items=${data.top_merchants || []} months=${data.top_merchants_months} desk />
         </div>
       </div>
     </${Screen}>`;
   }
 
-  return html`<${Screen} title=${title} class="jo">
-    ${views}
-    <${ChartCard} periods=${periods} sel=${sel} setSel=${setSel} />
+  return html`<${Screen} title=${title} class="jo iz">
+    ${views}${bar}
+    <${ChartCard} periods=${twelve} sel=${sel} setSel=${setSel} />
     <${Opvallend} />
-    <${LastYear} periods=${periods} byId=${byId} sel=${sel} />
-    <${Bakjes} cats=${data.categories || []} offset=${offset} n=${periods.length} periods=${periods} />
+    <${LastYear} periods=${twelve} byId=${byId} sel=${sel} />
+    <${Bakjes} cats=${data.categories || []} offset=${offset} n=${twelve.length} periods=${twelve} />
     <${TopMerchants} items=${data.top_merchants || []} months=${data.top_merchants_months} />
   </${Screen}>`;
+}
+
+/* ---------- Maand ---------- */
+
+function MonthView({ period, trends, desk }) {
+  const ov = useQuery('overview:' + period, () => api.overview(period));
+  const rc = useQuery('recap:' + period, () => api.getRecap({ period }));
+  const o = ov.data;
+  if (!o) return ov.error ? html`<${EmptyState} emoji="📊" title="Deze maand laadt niet" subtitle=${ov.error.message} />` : html`<${JOSkeleton} />`;
+  const all = trends.periods || [];
+  const at = all.findIndex((p) => p.period === period);
+  const spark = (cid) => {
+    const c = (trends.categories || []).find((x) => x.category_id === cid);
+    if (!c || at < 0) return null;
+    return (c.cents || []).slice(Math.max(0, at - 11), at + 1);
+  };
+  const cats = (o.categories || []).filter((c) => c.spent_cents > 0 || c.avg_cents > 0);
+  const spent = cats.reduce((s, c) => s + Math.max(0, c.spent_cents), 0);
+  const rows = cats.map((c) => ({ c, cat: categoryById(c.category_id), share: spent > 0 ? Math.max(0, c.spent_cents) / spent : 0, values: spark(c.category_id) }));
+  const r = rc.data;
+  const core = html`<${MonthCore} o=${o} period=${period} />`;
+  const bakjes = html`<${MonthBakjes} rows=${rows} period=${period} spent=${spent} desk=${desk} />`;
+  const largest = r?.largest?.length > 0 && html`<${desk ? DeskCard : Section} title="Grootste uitgaven">
+    <ul class="inset">${r.largest.map((tx) => html`<${TxRow} key=${tx.id} tx=${tx} date onClick=${() => openTransaction(tx)} />`)}</ul>
+  </${desk ? DeskCard : Section}>`;
+  const top = r?.merchants?.length > 0 && html`<${desk ? DeskCard : Section} title="Top winkels">
+    <${List}>
+      ${r.merchants.slice(0, 6).map((m, i) => html`<${ListRow} key=${m.merchant_key}
+        leading=${html`<span class="jo-rank num" aria-hidden="true">${i + 1}</span>`}
+        title=${m.merchant_name} subtitle=${[categoryById(m.category_id)?.name, `${number(m.count)}×`].filter(Boolean).join(' · ')}
+        value=${html`<span class="num jo-total">${euros(m.cents)}</span>`}
+        chevron onClick=${() => navigate('/transacties', { query: { merchant_key: m.merchant_key, period } })} />`)}
+    </${List}>
+  </${desk ? DeskCard : Section}>`;
+  if (desk) {
+    return html`${core}
+      <div class="dk-grid jo-grid">
+        <div class="dk-col-7">${bakjes}</div>
+        <div class="dk-col-5 dk-stack"><${Opvallend} />${largest}${top}</div>
+      </div>`;
+  }
+  return html`${core}${bakjes}<${Opvallend} />${largest}${top}`;
+}
+
+/** The kern of a month: the same figures (and words) as the Overzicht and the Terugblik. */
+function MonthCore({ o, period }) {
+  const result = o.result_cents;
+  return html`<${Card} class="jo-chart iz-core">
+    <div class="jo-chart-head">
+      <div class="jo-title-wrap">
+        <div class="jo-title">${capitalize(monthSmart(period))}</div>
+        <div class=${'jo-result num' + (result < 0 ? ' is-short' : '')}>${euros(Math.abs(result))} ${result < 0 ? 'tekort' : 'over'}</div>
+      </div>
+      <button class="jo-open" onClick=${() => navigate('/overzicht', { query: { period } })}>
+        Overzicht<${Icon} name="chevron-right" size=${13} stroke=${2.6} /></button>
+    </div>
+    <div class="jo-stats iz-stats">
+      <${Stat} color="var(--green)" label="Inkomen" cents=${o.income_cents} />
+      <${Stat} color="var(--chart-fixed)" label="Vaste lasten" cents=${o.fixed_cents}
+        sub=${o.repaid_cents > 0 ? `waarvan aflossing ${euros(o.repaid_cents)}` : null} />
+      <${Stat} color="var(--chart-daily)" label="Dagelijks" cents=${o.daily_cents} />
+      <${Stat} color="var(--chart-saved)" label="Gespaard" cents=${o.saved_cents} />
+    </div>
+  </${Card}>`;
+}
+
+const IZ_COLS = [
+  { key: 'name', label: 'Bakje', value: (r) => (r.cat || { name: 'Onbekend' }).name },
+  { key: 'trend', label: '12 mnd', value: (r) => (r.values ? trendOf(r.values) : 0), num: true, text: () => '' },
+  { key: 'spent', label: 'Deze maand', value: (r) => r.c.spent_cents, num: true, text: (r) => euros(r.c.spent_cents) },
+  { key: 'share', label: 'Aandeel', value: (r) => r.share, num: true, text: (r) => percent(r.share) },
+  { key: 'avg', label: 'Normaal', value: (r) => r.c.avg_cents, num: true, text: (r) => euros(r.c.avg_cents) },
+];
+
+/** "deel van …": this month holds parts of spread costs or waardeverlies. */
+const partsNote = (c) => (c.parts_cents > 0 ? `waarvan ${euros(c.parts_cents)} verdeeld` : null);
+
+function MonthBakjes({ rows, period, spent, desk }) {
+  const [all, setAll] = useState(false);
+  const t = useTable('iz-bakjes', IZ_COLS, { key: 'spent', dir: -1 });
+  if (!rows.length) return null;
+  const sorted = t.rows(rows);
+  const open = (cid) => navigate(bakjeHref(cid, period));
+  const total = html`<span class="section-value num">${euros(spent)}</span>`;
+  if (desk) {
+    return html`<section class="dk-card jo-card" aria-labelledby="iz-bk-h">
+      <div class="dk-card-h"><h2 id="iz-bk-h">Bakjes</h2>${total}</div>
+      <${TableTools} t=${t} placeholder="Filter bakjes" />
+      <div class="dt jo-dt iz-dt" role="table" aria-label="Bakjes deze maand">
+        <div class="dt-head" role="row">${IZ_COLS.map((col) => html`<${SortHead} t=${t} col=${col} />`)}</div>
+        ${sorted.map(({ c, cat, share, values }) => {
+          const k = cat || { name: 'Onbekend', emoji: '❔', color: 'gray', key: 'unsorted' };
+          const over = c.avg_cents > 0 && c.spent_cents > c.avg_cents * 1.1 && c.spent_cents - c.avg_cents >= 2500;
+          return html`<button class="dt-row" role="row" key=${c.category_id} disabled=${!cat}
+              onClick=${() => cat && open(c.category_id)} aria-label=${`${k.name}, ${euros(c.spent_cents)}, normaal ${euros(c.avg_cents)}`}>
+            <span class="dt-cell jo-dt-name" role="cell"><${EmojiTile} emoji=${k.emoji} color=${k.color} dashed=${k.key === 'unsorted'} size=${24} />
+              <span class="iz-name"><span>${k.name}</span>${partsNote(c) && html`<small class="iz-parts num" title="Deel van verdeelde kosten of waardeverlies">${partsNote(c)}</small>`}</span></span>
+            <span class="dt-cell jo-dt-spark" role="cell">${values && html`<${Sparkline} values=${values} width=${120} height=${22} color=${colorVar(k.color)} />`}</span>
+            <span class=${'dt-cell is-num num' + (over ? ' c-warn' : '')} role="cell">${euros(c.spent_cents)}</span>
+            <span class="dt-cell is-num num c-2" role="cell">${percent(share)}</span>
+            <span class="dt-cell is-num num c-2" role="cell">${euros(c.avg_cents)}</span>
+          </button>`;
+        })}
+      </div>
+    </section>`;
+  }
+  const shown = all || t.filter || sorted.length <= 9 ? sorted : sorted.slice(0, 8);
+  return html`<${Section} title="Bakjes" trailing=${total}>
+    <${List}>
+      ${shown.map(({ c, cat, share, values }) => {
+        const k = cat || { name: 'Onbekend', emoji: '❔', color: 'gray', key: 'unsorted' };
+        const over = c.avg_cents > 0 && c.spent_cents > c.avg_cents * 1.1 && c.spent_cents - c.avg_cents >= 2500;
+        const sub = [`normaal ${euros(c.avg_cents)}`, partsNote(c)].filter(Boolean).join(' · ');
+        return html`<${ListRow} key=${c.category_id} emoji=${k.key === 'unsorted' ? null : k.emoji} color=${k.color}
+          leading=${k.key === 'unsorted' ? html`<span class="etile is-dashed" style=${{ '--size': '32px' }} aria-hidden="true"></span>` : null}
+          title=${k.name}
+          subtitle=${html`<span class="iz-sub">${values && html`<${Sparkline} values=${values} width=${56} height=${16} color=${colorVar(k.color)} />`}<span class="num">${sub}</span></span>`}
+          value=${html`<span class="iz-val"><span class=${'num jo-total' + (over ? ' c-warn' : '')}>${euros(c.spent_cents)}</span><small class="num c-2">${percent(share)}</small></span>`}
+          chevron onClick=${cat ? () => open(c.category_id) : undefined}
+          label=${`${k.name}, ${euros(c.spent_cents)}, ${percent(share)}, normaal ${euros(c.avg_cents)}`} />`;
+      })}
+    </${List}>
+    ${shown.length < sorted.length && html`<button class="show-all" onClick=${() => setAll(true)}>Toon alle ${sorted.length}</button>`}
+  </${Section}>`;
 }
 
 /* ---------- Chart ---------- */
@@ -102,7 +257,7 @@ function ChartCard({ periods, sel, setSel, desk = false }) {
       ${p && html`<button class="jo-open" onClick=${() => navigate('/overzicht', { query: { period: p.period } })}>
         Open<${Icon} name="chevron-right" size=${13} stroke=${2.6} /></button>`}
     </div>
-    <div class="jo-stats">
+    <div class="jo-stats iz-stats">
       <${Stat} color="var(--green)" label="Inkomen" cents=${v.income} />
       <${Stat} color="var(--chart-fixed)" label="Vaste lasten" cents=${v.fixed}
         sub=${v.repaid > 0 ? `waarvan aflossing ${euros(v.repaid)}` : null} />
@@ -206,7 +361,7 @@ function Bakjes({ cats, offset, n, periods }) {
           title=${k.name}
           subtitle=${html`<span class="jo-spark"><${Sparkline} values=${values} width=${96} height=${20} color=${colorVar(k.color)} /></span>`}
           value=${html`<span class="num jo-total">${euros(total)}</span>`}
-          chevron onClick=${cat ? () => navigate(`/overzicht/bakje/${c.category_id}`) : undefined}
+          chevron onClick=${cat ? () => navigate(bakjeHref(c.category_id)) : undefined}
           label=${`${k.name}, ${euros(total)} in ${plural(n, 'maand', 'maanden')}`} />`;
       })}
     </${List}>
@@ -253,7 +408,7 @@ function BakjesTable({ cats, offset, n, periods }) {
       ${rows.map(({ c, cat, values, total, avg }) => {
         const k = cat || { name: 'Onbekend', emoji: '❔', color: 'gray', key: 'unsorted' };
         return html`<button class="dt-row" role="row" key=${c.category_id} disabled=${!cat}
-            onClick=${() => cat && navigate(`/overzicht/bakje/${c.category_id}`)} aria-label=${`${k.name}, ${euros(total)} in ${plural(n, 'maand', 'maanden')}`}>
+            onClick=${() => cat && navigate(bakjeHref(c.category_id))} aria-label=${`${k.name}, ${euros(total)} in ${plural(n, 'maand', 'maanden')}`}>
           <span class="dt-cell jo-dt-name" role="cell"><${EmojiTile} emoji=${k.emoji} color=${k.color} dashed=${k.key === 'unsorted'} size=${24} /><span>${k.name}</span></span>
           <span class="dt-cell jo-dt-spark" role="cell"><${Sparkline} values=${values} width=${140} height=${22} color=${colorVar(k.color)} /></span>
           <span class="dt-cell is-num num c-2" role="cell">${euros(avg)}</span>
@@ -270,7 +425,7 @@ function JOSkeleton() {
   return html`<div aria-busy="true" aria-label="Laden">
     <div class="card jo-chart">
       <${Skeleton} w=${180} h=${20} />
-      <div class="jo-stats">${[0, 1, 2, 3].map(() => html`<div class="jo-stat"><${Skeleton} w="70%" h=${12} /><${Skeleton} w="85%" h=${18} style=${{ marginTop: '6px' }} /></div>`)}</div>
+      <div class="jo-stats iz-stats">${[0, 1, 2, 3].map(() => html`<div class="jo-stat"><${Skeleton} w="70%" h=${12} /><${Skeleton} w="85%" h=${18} style=${{ marginTop: '6px' }} /></div>`)}</div>
       <${Skeleton} h=${200} r=${10} />
     </div>
     <div class="section"><${Skeleton} w=${100} h=${22} />

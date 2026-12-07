@@ -44,6 +44,9 @@ def test_spread_payment_counts_in_parts(client, book):
     # a month with only parts is no imported month: averages stay on real months
     o = client.get("/api/overview?period=2026-03").json()
     assert o["categories"]
+    # Inzichten shows the part as "deel van …" per bakje (1.16.1)
+    row = next(c for c in o["categories"] if c["category_id"] == win["id"])
+    assert row["parts_cents"] == 10000 and row["spent_cents"] == 10000
     client.patch(f"/api/transactions/{laptop}", json={"spread_months": None})
     assert spent(client, "2026-02") == feb
 

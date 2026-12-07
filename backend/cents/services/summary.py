@@ -146,7 +146,9 @@ def build_overview(conn: sqlite3.Connection, lg: Ledger, p: Period) -> dict:
         count = f.counts.get(cid, 0)
         if spent or avg or count:
             cats.append({"category_id": cid, "spent_cents": spent, "avg_cents": avg, "count": count,
-                         "repaid_cents": repaid_in(f, cid)})
+                         "repaid_cents": repaid_in(f, cid),
+                         # this period's parts of spread costs and waardeverlies ("deel van …")
+                         "parts_cents": sum(r["bucket"][2] for r in f.rows if r.get("part") and r["bucket"][1] == cid)})
     cats.sort(key=lambda c: (-c["spent_cents"], -c["avg_cents"], c["category_id"]))
 
     unsorted_rows = db.row(conn, """

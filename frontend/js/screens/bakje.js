@@ -1,5 +1,7 @@
-// Bakje detail (push from Overzicht): emoji tile, name, this month vs normaal, 12-month bars
-// with scrubbing, top winkels, the month's payments. "Wijzig": name, emoji, colour.
+// Bakje detail (push from Overzicht, #/overzicht/bakje/:id, or from Transacties › Inzichten,
+// #/transacties/inzichten/bakje/:id): emoji tile, name, this month vs normaal, 12-month bars
+// with scrubbing, top winkels, the month's payments, "Toon betalingen" (the Lijst filtered on
+// this bakje and month). "Wijzig": name, emoji, colour.
 
 import { html, useState } from '../vendor/preact-htm.js';
 import { api } from '../api.js';
@@ -16,7 +18,7 @@ import { Sheet, SheetButton } from '../components/Sheet.js';
 import { TextField } from '../components/Fields.js';
 import { EmojiPicker, ColorPicker } from '../components/Pickers.js';
 import { BarChart } from '../charts/BarChart.js';
-import { openSheet } from '../router.js';
+import { openSheet, navigate } from '../router.js';
 import { openTransaction } from '../shell/actions.js';
 import { toast } from '../components/Toast.js';
 import { colorVar } from '../colors.js';
@@ -82,6 +84,7 @@ export function Bakje({ params, query }) {
             ? html`<${PartRow} key=${'p' + x.part.tx_id + ':' + x.part.asset_id + ':' + x.part.index} p=${x.part} />`
             : html`<${TxRow} key=${x.tx.id} tx=${x.tx} hideCategory date onClick=${() => openTransaction(x.tx)} />`))}</ul>`
         : html`<p class="quiet">Geen betalingen</p>`}
+      <button type="button" class="show-all" onClick=${() => navigate('/transacties', { query: { category_id: id, period } })}>Toon betalingen</button>
     </${Section}>`}
   </${Screen}>`;
 }

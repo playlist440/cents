@@ -33,3 +33,14 @@
 .jo-total { color: var(--label); }
 .jo-rank { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: var(--fill-4); font: 600 var(--fs-subhead)/1 var(--font-rounded); color: var(--label-2); }
 .jo-note { white-space: normal; margin: -6px 0 12px; font: 400 var(--fs-footnote)/1.35 var(--font); color: var(--label-2); }
+
+/* Inzichten (1.16.1): Maand | 12 mnd and the month switcher; the month view's bakje rows */
+.iz-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 4px 0 12px; }
+.iz-bar .segmented { flex: none; width: 180px; }
+.iz-sub { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.iz-sub .spark { flex: none; }
+.iz-sub > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iz-val { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 1px; }
+.iz-val small, .iz-parts { font: 400 var(--fs-caption1)/1.2 var(--font); }
+.iz-parts { color: var(--label-2); }
+.screen:not(.is-desk) .iz-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 12px; }

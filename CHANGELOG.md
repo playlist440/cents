@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.16.1 — 2026-12-07
+
+Inzichten per maand
+- Inzichten heeft nu twee standen: Maand en 12 mnd. Per maand zie je bovenaan dezelfde getallen als op Overzicht: inkomen, vaste lasten, dagelijks, gespaard en wat er over is. Met de pijltjes blader je door de maanden.
+- Per bakje zie je het bedrag, het aandeel, wat normaal is en hoe het de afgelopen 12 maanden ging. Een bakje dat duidelijk boven normaal zit is oranje. Een deel van een verdeelde uitgave of waardeverlies staat erbij als "waarvan € X verdeeld".
+- Daarnaast de grootste uitgaven en de winkels waar het meeste heen ging.
+- Tik op een bakje voor de details. Met "Toon betalingen" zie je de betalingen van dat bakje in die maand.
+- De kaart in Terugblik heet nu "Inzichten · 12 mnd".
+
 ## 1.16.0 — 2026-12-07
 
 Nieuwe indeling: alles over je betalingen onder Transacties

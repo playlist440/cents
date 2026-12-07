@@ -769,6 +769,10 @@
   .jo-dt-name { display: flex; align-items: center; gap: 10px; }
   .jo-dt-name span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .jo-dt-spark { display: flex; }
+  .jo-dt.iz-dt { --dt-cols: minmax(150px, 1.4fr) minmax(64px, 120px) 96px 64px 88px; }
+  .iz-name { display: flex; flex-direction: column; min-width: 0; }
+  .iz-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .iz .iz-bar { margin: 0 0 16px; }
   .jo-dt-spark .spark { max-width: 100%; }
   .dt-row:disabled { opacity: 1; }
 
