@@ -7,7 +7,8 @@ A big purchase you use for years distorts the month you paid it. Two ways to cou
 - **Bezitting** (`assets` kind `possession`): something you sell again later (a car). The
   purchase price minus the expected resale value (`residual_cents`) counts as waardeverlies,
   in equal parts over `life_months`, in the bakje `category_id`. The purchase payment itself
-  (`tx_id`, optional) does not count as spending. On a sale (`sale_tx_id` or `sale_date` +
+  (`tx_id`, optional) does not count as spending, nor do further payments for it
+  (`asset_payments`: an aanbetaling and the rest, paid in parts). On a sale (`sale_tx_id` or `sale_date` +
   `sale_cents`) the parts stop; in the sale's period the book value minus the sale price
   counts once (negative = sold for more than expected). The sale payment is not income.
   The value on Vermogen goes down linearly per day from the price to the residual value.
@@ -139,10 +140,28 @@ def possessions(conn: sqlite3.Connection) -> list[tuple[dict, Plan]]:
     return out
 
 
+def purchase_payments(conn: sqlite3.Connection) -> dict[int, list[int]]:
+    """Possession id -> its purchase payments: the first (`assets.tx_id`), then the others in
+    date order."""
+    out: dict[int, list[int]] = {}
+    for a in db.rows(conn, "SELECT id, tx_id FROM assets WHERE kind = 'possession' AND tx_id IS NOT NULL"):
+        out.setdefault(a["id"], []).append(a["tx_id"])
+    for r in db.rows(conn, """SELECT p.asset_id, p.tx_id FROM asset_payments p
+                              JOIN transactions t ON t.id = p.tx_id
+                              ORDER BY COALESCE(t.book_date, t.date), t.id"""):
+        out.setdefault(r["asset_id"], []).append(r["tx_id"])
+    return out
+
+
+def owner_of(conn: sqlite3.Connection, tx_id: int) -> int | None:
+    """The possession a payment belongs to (as a purchase payment or as the sale), if any."""
+    return db.value(conn, """SELECT id FROM assets WHERE tx_id = ? OR sale_tx_id = ?
+                             UNION SELECT asset_id FROM asset_payments WHERE tx_id = ?""", (tx_id,) * 3)
+
+
 def spread_plans(conn: sqlite3.Connection) -> dict[int, Plan]:
     """Spread payments by transaction id (not the purchases of possessions)."""
-    taken = {r["tx_id"] for r in db.rows(conn, "SELECT tx_id FROM assets WHERE kind = 'possession' "
-                                               "AND tx_id IS NOT NULL")}
+    taken = {t for ids in purchase_payments(conn).values() for t in ids}
     return {r["id"]: Plan(kind="spread", months=r["spread_months"], tx_id=r["id"])
             for r in db.rows(conn, "SELECT id, spread_months FROM transactions WHERE spread_months > 1")
             if r["id"] not in taken}
@@ -151,9 +170,10 @@ def spread_plans(conn: sqlite3.Connection) -> dict[int, Plan]:
 def links(conn: sqlite3.Connection) -> dict[int, dict]:
     """Transaction id -> {asset_id, name, role} for purchases and sales of possessions."""
     out: dict[int, dict] = {}
+    paid = purchase_payments(conn)
     for a in db.rows(conn, "SELECT id, name, tx_id, sale_tx_id FROM assets WHERE kind = 'possession'"):
-        if a["tx_id"]:
-            out[a["tx_id"]] = {"asset_id": a["id"], "name": a["name"], "role": "purchase"}
+        for t in paid.get(a["id"], []):
+            out[t] = {"asset_id": a["id"], "name": a["name"], "role": "purchase"}
         if a["sale_tx_id"]:
             out[a["sale_tx_id"]] = {"asset_id": a["id"], "name": a["name"], "role": "sale"}
     return out
@@ -182,7 +202,7 @@ def check_spreadable(conn: sqlite3.Connection, tx: dict) -> None:
     if (tx["amount_cents"] >= 0 or tx["kind"] != "normal" or cat.get("grp") not in SPENDING_GROUPS
             or cat.get("key") == "creditcard" or acc.get("type") not in ("checking", "credit")):
         raise bad_request("Alleen een uitgave kun je over maanden verdelen.", "spread_not_spending")
-    if db.value(conn, "SELECT 1 FROM assets WHERE kind = 'possession' AND tx_id = ?", (tx["id"],)):
+    if owner_of(conn, tx["id"]):
         raise bad_request("Deze betaling hoort bij een bezitting.", "spread_possession")
 
 
@@ -204,7 +224,7 @@ def describe(conn: sqlite3.Connection, tx: dict) -> dict | None:
                 "value_cents": value_on(plan, total, periods.today().isoformat(), sd),
                 "from": first.id, "to": end_period(plan, first, sd).id,
                 "sold": bool(plan.sale_date), "sale_date": plan.sale_date, "sale_cents": plan.sale_cents,
-                "category_id": a["category_id"]}
+                "category_id": a["category_id"], "payments": len(purchase_payments(conn).get(a["id"], []))}
     months = tx.get("spread_months")
     if not months or months < 2 or tx["amount_cents"] >= 0:
         return None

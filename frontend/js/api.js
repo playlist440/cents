@@ -194,6 +194,8 @@ export const api = {
   createAsset: (body) => post('/assets', body),
   updateAsset: (id, changes) => patch(`/assets/${id}`, changes),
   deleteAsset: (id) => del(`/assets/${id}`),
+  addAssetPayment: (id, txId) => post(`/assets/${id}/payments`, { tx_id: txId }),
+  removeAssetPayment: (id, txId) => del(`/assets/${id}/payments/${txId}`),
   addAssetEntry: (id, body) => post(`/assets/${id}/entries`, body),
   deleteAssetEntry: (id, entryId) => del(`/assets/${id}/entries/${entryId}`),
 

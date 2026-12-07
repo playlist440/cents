@@ -159,6 +159,7 @@ def possession_out(conn: sqlite3.Connection, it: Item, today: str) -> dict:
             "lost_cents": (total - value) if value is not None and not plan.sale_date else None,
             "end_period": spread.end_period(plan, first, sd).id if first else None,
             "purchase": _tx_brief(conn, a["tx_id"]),
+            "payments": [b for b in (_tx_brief(conn, t) for t in spread.purchase_payments(conn).get(a["id"], [])) if b],
             "sale": ({"date": plan.sale_date, "cents": plan.sale_cents, "tx": sale_tx,
                       "result_cents": next((v for _, _, v, role in spread.schedule(plan, total, first, sd)
                                             if role == "sale"), None) if first else None}
@@ -184,7 +185,7 @@ def purchase_candidates(conn: sqlite3.Connection, today: date) -> list[dict]:
     """Big payments (at least € 500) of the last three years that may be a purchase: one per
     merchant (its largest), no merchant paid that much three times or more (rent, mortgage)."""
     since = date(today.year - 3, today.month, 1).isoformat()
-    taken = {r["tx_id"] for r in db.rows(conn, "SELECT tx_id FROM assets WHERE tx_id IS NOT NULL")}
+    taken = {t for ids in spread.purchase_payments(conn).values() for t in ids}
     rows = db.rows(conn, """
         SELECT t.id, COALESCE(t.book_date, t.date) AS date, t.amount_cents, t.merchant_name,
                t.merchant_key, t.category_id

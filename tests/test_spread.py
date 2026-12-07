@@ -141,3 +141,50 @@ def test_front_loaded_depreciation():
     assert spread.amounts(1_000_000, 4, 0) == [250000] * 4
     odd = spread.amounts(1001, 3, 0, "front")
     assert sum(odd) == 1001 and odd[0] > odd[1] > odd[2]
+
+
+def test_possession_bought_in_parts(client, book):
+    """An aanbetaling and the rest: both payments belong to one possession, neither counts as
+    spending, and there is one waardeverlies (not two)."""
+    chk, _ = household(book)
+    down = book.tx(chk, "2026-01-20", -500000, "vervoer", "Autobedrijf")
+    rest = book.tx(chk, "2026-02-03", -2000000, "vervoer", "Autobedrijf")
+    other = book.tx(chk, "2026-02-04", -60000, "vervoer", "Garage")
+    book.commit()
+    jan, feb = spent(client, "2026-01"), spent(client, "2026-02")
+    aid = client.post("/api/assets", json={"kind": "possession", "name": "Auto", "tx_id": down,
+                                           "life_months": 96, "residual_cents": 0}).json()["id"]
+    r = client.post(f"/api/assets/{aid}/payments", json={"tx_id": rest})
+    assert r.status_code == 200, r.text
+    item = next(i for i in r.json()["items"] if i["id"] == aid)
+    # the price was the first payment: it follows the payments; one waardeverlies over the total
+    assert item["price_cents"] == 2500000 and item["monthly_cents"] == 2500000 // 96 + 1
+    assert [p["id"] for p in item["payments"]] == [down, rest]
+    assert spent(client, "2026-01") == jan - 500000 + item["monthly_cents"]
+    assert spent(client, "2026-02") == feb - 2000000 + spread.amounts(2500000, 96)[1]
+    assert len(client.get("/api/assets").json()["items"]) == 1
+    tx = client.get(f"/api/transactions/{rest}").json()
+    assert tx["possession"] == {"asset_id": aid, "name": "Auto", "role": "purchase"}
+    assert tx["spread"]["kind"] == "possession" and tx["spread"]["price_cents"] == 2500000
+    # not twice, not to another possession, not spread, not offered again as a purchase
+    assert client.post(f"/api/assets/{aid}/payments", json={"tx_id": rest}).status_code == 200
+    bike = client.post("/api/assets", json={"kind": "possession", "name": "Fiets", "price_cents": 100000,
+                                            "start_date": "2026-01-01"}).json()["id"]
+    r = client.post(f"/api/assets/{bike}/payments", json={"tx_id": rest})
+    assert r.json()["error"]["code"] == "tx_linked"
+    assert client.patch(f"/api/transactions/{rest}", json={"spread_months": 12}).json()["error"]["code"] == "spread_possession"
+    cands = {c["id"] for c in client.get("/api/assets").json()["purchase_candidates"]}
+    assert down not in cands and rest not in cands
+    # unlink the first: the rest stays, the price follows, the payment is spending again
+    r = client.delete(f"/api/assets/{aid}/payments/{down}")
+    item = next(i for i in r.json()["items"] if i["id"] == aid)
+    assert item["price_cents"] == 2000000 and [p["id"] for p in item["payments"]] == [rest]
+    assert item["purchase"]["id"] == rest
+    assert client.get(f"/api/transactions/{down}").json()["possession"] is None
+    # a price typed by hand stays when a payment is added
+    client.patch(f"/api/assets/{aid}", json={"price_cents": 2300000})
+    r = client.post(f"/api/assets/{aid}/payments", json={"tx_id": other})
+    assert next(i for i in r.json()["items"] if i["id"] == aid)["price_cents"] == 2300000
+    # deleting the possession makes all its payments spending again
+    client.delete(f"/api/assets/{aid}")
+    assert all(client.get(f"/api/transactions/{t}").json()["possession"] is None for t in (down, rest, other))

@@ -487,3 +487,8 @@ li.ps-actions.is-row { margin: 0; padding: 10px 16px; }
 .ps-meter { max-width: 320px; margin: 14px auto 0; text-align: left; }
 .ps-form, .ps-form * { min-width: 0; }
 .td-cost-sum { overflow-wrap: anywhere; }
+/* Bezitting: hoort bij een bezitting die al in Cents staat, of een nieuwe */
+.ps-join { margin-top: 14px; }
+.ps-join > .ps-life-label { display: block; margin: 0 4px 6px; }
+.ps-join .list-group { margin: 0 -12px; border-radius: 0; background: transparent; box-shadow: inset 0 var(--hair) 0 var(--sep), inset 0 calc(-1 * var(--hair)) 0 var(--sep); }
+.td-costs > .td-own-link { margin: 12px 4px 0; }

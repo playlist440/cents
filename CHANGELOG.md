@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.13.6 — 2026-12-07
+
+Bezitting in delen betaald
+- Een auto met een aanbetaling en de rest (of in meer betalingen) hoort nu bij één bezitting. Kies bij een betaling onder Kosten "Bezitting" en dan de bezitting die al in Cents staat; geen tweede bezitting met een tweede waardeverlies meer. Geen van de betalingen telt als uitgave.
+- De aankoopprijs groeit mee met de betalingen, tenzij je hem zelf hebt ingevuld. Het bezittingsblad toont alle betalingen. "Hoort niet bij …" maakt een betaling weer een gewone uitgave.
+- Database: nieuwe tabel voor de extra betalingen (schema 18), gaat vanzelf bij het opstarten.
+
 ## 1.13.5 — 2026-12-07
 
 Past het sparen?

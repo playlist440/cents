@@ -291,6 +291,10 @@ class AssetCreate(BaseModel):
     emoji: str | None = Field(default=None, max_length=16)
 
 
+class AssetPaymentBody(BaseModel):
+    tx_id: int                                  # another payment for the same possession
+
+
 class AssetPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=60)
     debt_kind: Literal["studieschuld", "lening", "overig"] | None = None

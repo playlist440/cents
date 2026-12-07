@@ -10,7 +10,7 @@ import { generate } from './data.js';
 import { mortgagePlan, annuity, isDeductible } from './mortgage-plan.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.13.5-mock';
+const VERSION = '1.13.6-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -276,11 +276,21 @@ function spreadAmounts(total, months, keep = 0, curve = null) {
   const q = Math.floor(base / months); const r = base % months;
   return Array.from({ length: months }, (_, i) => q + (i < r ? 1 : 0));
 }
+/** The purchase payments of a possession: the first (tx_id), then the others by date (asset_payments). */
+function purchasePayments(a) {
+  const extra = (a.extra_tx_ids || []).map((id) => db.transactions.find((t) => t.id === id)).filter(Boolean)
+    .sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : x.id - y.id)).map((t) => t.id);
+  return [...(a.tx_id ? [a.tx_id] : []), ...extra];
+}
+const paidFor = (a) => -purchasePayments(a).reduce((s, id) => s + (db.transactions.find((t) => t.id === id)?.amount_cents || 0), 0);
+function assetOwnerOf(txId) {
+  return db.assets.find((a) => a.kind === 'possession' && (a.sale_tx_id === txId || purchasePayments(a).includes(txId)))?.id ?? null;
+}
 function possessionLinks() {
   return cached('poss:links', () => {
     const m = new Map();
     for (const a of db.assets) if (a.kind === 'possession') {
-      if (a.tx_id) m.set(a.tx_id, { asset_id: a.id, name: a.name, role: 'purchase' });
+      for (const t of purchasePayments(a)) m.set(t, { asset_id: a.id, name: a.name, role: 'purchase' });
       if (a.sale_tx_id) m.set(a.sale_tx_id, { asset_id: a.id, name: a.name, role: 'sale' });
     }
     return m;
@@ -346,7 +356,7 @@ function spreadInfo(t) {
     const first = periodOf(plan.start);
     return { kind: 'possession', role: link.role, asset_id: a.id, name: a.name, emoji: a.emoji, months: plan.months, residual_cents: plan.keep,
       price_cents: plan.total, monthly_cents: spreadAmounts(plan.total, plan.months, plan.keep, plan.curve)[0], value_cents: possessionValue(a, db.today),
-      from: first, to: shiftPeriod(first, plan.months - 1), sold: !!plan.sale_date, sale_date: plan.sale_date, sale_cents: plan.sale_cents, category_id: a.category_id };
+      from: first, to: shiftPeriod(first, plan.months - 1), sold: !!plan.sale_date, sale_date: plan.sale_date, sale_cents: plan.sale_cents, category_id: a.category_id, payments: purchasePayments(a).length };
   }
   if (!isSpread(t)) return null;
   const first = periodOf(t.date);
@@ -2033,7 +2043,7 @@ function possessionOut(a) {
     as_of: db.today, estimated: false, repaid_since_cents: 0, repaid_share: null, payment: null, debt_kind: null, entries: [],
     price_cents: plan.total, start_date: plan.start, life_months: plan.months, residual_cents: plan.keep, curve: plan.curve || 'linear', category_id: a.category_id,
     monthly_cents: spreadAmounts(plan.total, plan.months, plan.keep, plan.curve)[0], lost_cents: value != null && !plan.sale_date ? plan.total - value : null,
-    end_period: shiftPeriod(first, plan.months - 1), purchase: txBrief(a.tx_id),
+    end_period: shiftPeriod(first, plan.months - 1), purchase: txBrief(a.tx_id), payments: purchasePayments(a).map(txBrief).filter(Boolean),
     sale: plan.sale_date ? { date: plan.sale_date, cents: plan.sale_cents, tx: txBrief(a.sale_tx_id), result_cents: sale?.cents ?? null } : null,
     sale_candidates: plan.sale_date ? undefined : db.transactions.filter((t) => t.amount_cents >= 10000 && t.kind === 'normal' && t.date >= plan.start && !taken.has(t.id)
         && db.transactions.filter((x) => x.merchant_key === t.merchant_key && x.amount_cents > 0).length < 3)
@@ -2041,7 +2051,7 @@ function possessionOut(a) {
 }
 function purchaseCandidates() {
   const since = shiftPeriod(db.today.slice(0, 7), -36) + '-01';
-  const taken = new Set(db.assets.map((x) => x.tx_id).filter(Boolean));
+  const taken = new Set(db.assets.filter((x) => x.kind === 'possession').flatMap(purchasePayments));
   const big = db.transactions.filter((t) => t.amount_cents <= -50000 && t.kind === 'normal' && t.date >= since && ['fixed', 'daily'].includes(catById(t.category_id)?.grp || 'daily'))
     .sort((x, y) => x.amount_cents - y.amount_cents);
   const count = new Map();
@@ -2995,6 +3005,36 @@ const ROUTES = [
       if (body.debt_kind) a.debt_kind = body.debt_kind;
       if ('merchant_key' in body) { if (body.merchant_key) checkAssetMerchant(body.merchant_key, id); a.merchant_key = body.merchant_key || null; }
     }
+    touch();
+    return ok(assetsOut());
+  }],
+  // a possession bought in parts (api/assets.py add_payment / remove_payment)
+  ['POST', /^\/assets\/(\d+)\/payments$/, ({ params: [id], body }) => {
+    const a = need(db.assets.find((x) => x.id === id && x.kind === 'possession'), 'Deze bezitting bestaat niet (meer).');
+    const tx = need(db.transactions.find((t) => t.id === body.tx_id && t.amount_cents < 0), 'Kies de betaling waarmee je het kocht.');
+    const owner = assetOwnerOf(tx.id);
+    if (owner === id) return ok(assetsOut());
+    if (owner != null) fail(409, 'tx_linked', 'Deze betaling hoort al bij een andere bezitting.');
+    const paid = paidFor(a);
+    if (!a.tx_id && !paid) a.tx_id = tx.id; else a.extra_tx_ids = [...(a.extra_tx_ids || []), tx.id];
+    if (paid && a.price_cents === paid) a.price_cents = paid - tx.amount_cents;
+    tx.spread_months = null;
+    touch();
+    return ok(assetsOut());
+  }],
+  ['DELETE', /^\/assets\/(\d+)\/payments\/(\d+)$/, ({ params: [id, txId] }) => {
+    const a = need(db.assets.find((x) => x.id === id && x.kind === 'possession'), 'Deze bezitting bestaat niet (meer).');
+    const ids = purchasePayments(a);
+    if (!ids.includes(txId)) fail(404, 'not_found', 'Deze betaling hoort niet bij deze bezitting.');
+    const paid = paidFor(a);
+    const amount = -(db.transactions.find((t) => t.id === txId)?.amount_cents || 0);
+    if (a.tx_id === txId) {
+      const rest = ids.filter((t) => t !== txId);
+      a.tx_id = rest[0] ?? null;
+      a.extra_tx_ids = rest.slice(1);
+    } else a.extra_tx_ids = (a.extra_tx_ids || []).filter((t) => t !== txId);
+    const price = paid - amount;
+    if (ids.length > 1 && a.price_cents === paid && price >= (a.residual_cents || 0) && price > 0) a.price_cents = price;
     touch();
     return ok(assetsOut());
   }],

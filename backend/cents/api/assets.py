@@ -8,8 +8,8 @@ from fastapi import APIRouter, Depends
 
 from .. import db
 from ..errors import ApiError, not_found
-from ..schemas import AssetCreate, AssetEntryBody, AssetPatch, iso_date
-from ..services import assets, mortgage, periods
+from ..schemas import AssetCreate, AssetEntryBody, AssetPatch, AssetPaymentBody, iso_date
+from ..services import assets, mortgage, periods, spread
 from ..services import ledger as ledger_mod
 from .deps import get_conn
 
@@ -62,8 +62,8 @@ def _purchase_tx(conn: sqlite3.Connection, tx_id: int, asset_id: int | None) -> 
     tx = db.row(conn, "SELECT * FROM transactions WHERE id = ?", (tx_id,))
     if not tx or tx["amount_cents"] >= 0:
         raise ApiError(422, "not_a_purchase", "Kies de betaling waarmee je het kocht.")
-    if db.value(conn, "SELECT 1 FROM assets WHERE (tx_id = ? OR sale_tx_id = ?) AND id != ?",
-                (tx_id, tx_id, asset_id or 0)):
+    owner = spread.owner_of(conn, tx_id)
+    if owner and owner != asset_id:
         raise ApiError(409, "tx_linked", "Deze betaling hoort al bij een andere bezitting.")
     return tx
 
@@ -176,8 +176,8 @@ def _patch_possession(conn: sqlite3.Connection, a: dict, body: AssetPatch, sent:
             tx = db.row(conn, "SELECT * FROM transactions WHERE id = ?", (body.sale_tx_id,))
             if not tx or tx["amount_cents"] <= 0:
                 raise ApiError(422, "not_a_sale", "Kies de betaling waarmee je het geld kreeg.")
-            if db.value(conn, "SELECT 1 FROM assets WHERE (tx_id = ? OR sale_tx_id = ?) AND id != ?",
-                        (tx["id"], tx["id"], a["id"])):
+            owner = spread.owner_of(conn, tx["id"])
+            if owner and owner != a["id"]:
                 raise ApiError(409, "tx_linked", "Deze betaling hoort al bij een andere bezitting.")
             if (tx["book_date"] or tx["date"]) < (merged["start_date"] or ""):
                 raise ApiError(422, "sale_before_purchase", "Deze betaling is van vóór de aankoop.")
@@ -189,6 +189,60 @@ def _patch_possession(conn: sqlite3.Connection, a: dict, body: AssetPatch, sent:
             changes.update(sale_tx_id=None, sale_date=day, sale_cents=body.sale_cents)
         else:
             changes.update(sale_tx_id=None, sale_date=None, sale_cents=None)
+
+
+def _possession(conn: sqlite3.Connection, asset_id: int) -> dict:
+    a = db.row(conn, "SELECT * FROM assets WHERE id = ? AND kind = 'possession'", (asset_id,))
+    if not a:
+        raise not_found("Deze bezitting bestaat niet (meer).")
+    return a
+
+
+def _paid(conn: sqlite3.Connection, asset_id: int) -> int:
+    ids = spread.purchase_payments(conn).get(asset_id, [])
+    return -sum(db.value(conn, "SELECT amount_cents FROM transactions WHERE id = ?", (t,)) or 0 for t in ids)
+
+
+@router.post("/assets/{asset_id}/payments")
+def add_payment(asset_id: int, body: AssetPaymentBody, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """Another payment for the same possession (aanbetaling + rest): it stops counting as
+    spending. A price that was the sum of the payments grows with it; a price typed by hand stays."""
+    a = _possession(conn, asset_id)
+    tx = _purchase_tx(conn, body.tx_id, asset_id)
+    if spread.owner_of(conn, tx["id"]) == asset_id:
+        return _out(conn)                          # already one of its payments
+    paid = _paid(conn, asset_id)
+    if a["tx_id"] is None and not paid:
+        db.update(conn, "assets", asset_id, {"tx_id": tx["id"]})
+    else:
+        conn.execute("INSERT INTO asset_payments (asset_id, tx_id) VALUES (?, ?)", (asset_id, tx["id"]))
+    if paid and a["price_cents"] == paid:
+        db.update(conn, "assets", asset_id, {"price_cents": paid - tx["amount_cents"]})
+    if tx["spread_months"]:
+        db.update(conn, "transactions", tx["id"], {"spread_months": None})
+    return _out(conn)
+
+
+@router.delete("/assets/{asset_id}/payments/{tx_id}")
+def remove_payment(asset_id: int, tx_id: int, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """Unlink a purchase payment: it counts as spending again. The price follows as above."""
+    a = _possession(conn, asset_id)
+    ids = spread.purchase_payments(conn).get(asset_id, [])
+    if tx_id not in ids:
+        raise not_found("Deze betaling hoort niet bij deze bezitting.")
+    paid = _paid(conn, asset_id)
+    amount = -(db.value(conn, "SELECT amount_cents FROM transactions WHERE id = ?", (tx_id,)) or 0)
+    if a["tx_id"] == tx_id:                         # the first: the next one takes its place
+        rest = [t for t in ids if t != tx_id]
+        db.update(conn, "assets", asset_id, {"tx_id": rest[0] if rest else None})
+        if rest:
+            conn.execute("DELETE FROM asset_payments WHERE tx_id = ?", (rest[0],))
+    else:
+        conn.execute("DELETE FROM asset_payments WHERE tx_id = ?", (tx_id,))
+    price = paid - amount
+    if len(ids) > 1 and a["price_cents"] == paid and price >= (a["residual_cents"] or 0) and price > 0:
+        db.update(conn, "assets", asset_id, {"price_cents": price})
+    return _out(conn)
 
 
 @router.delete("/assets/{asset_id}")

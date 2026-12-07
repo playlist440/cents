@@ -421,9 +421,19 @@ SCHEMA_V17 = """
 ALTER TABLE mortgage_parts ADD COLUMN deductible INTEGER;
 """
 
+# 1.13.6: a possession bought in more than one payment (aanbetaling + rest): the payments after
+# the first (`assets.tx_id`). None of them counts as spending.
+SCHEMA_V18 = """
+CREATE TABLE asset_payments (
+    asset_id INTEGER NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+    tx_id INTEGER NOT NULL UNIQUE REFERENCES transactions(id) ON DELETE CASCADE
+);
+CREATE INDEX asset_payments_asset ON asset_payments(asset_id);
+"""
+
 MIGRATIONS: list[str] = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8,
                          SCHEMA_V9, SCHEMA_V10, SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14,
-                         SCHEMA_V15, SCHEMA_V16, SCHEMA_V17]
+                         SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 DEFAULT_SETTINGS: dict[str, Any] = {"month_start_day": 1, "household_name": ""}

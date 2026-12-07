@@ -123,18 +123,63 @@ export function CostSection({ t, info, account, spreadable = true, anchor, onTx 
           <strong>${money(firstPart(total, months))}</strong> per maand
           ${info?.kind === 'spread' && info.months === months ? html` · ${monthLabel(info.from, { short: true })} t/m ${monthLabel(info.to, { short: true })}` : ''}
         </p>`}`}
-      ${mode === 'possession' && html`<${PossessionForm} key=${t.id} name=${t.merchant_name} txId=${t.id} price=${total} inline
-        onCreated=${(id, name) => {
-          invalidate();
-          toast({ icon: 'check', text: `${name} staat nu bij Vermogen`, action: { label: 'Bekijk', onClick: () => openSheet(PossessionSheet, { id }) } });
-        }} />`}
+      ${mode === 'possession' && html`<${PossessionChoice} key=${t.id} t=${t} total=${total} />`}
     </div>
   </section>`;
+}
+
+/** Bezitting: one already in Cents (an aanbetaling and the rest are one car), or a new one. */
+function PossessionChoice({ t, total }) {
+  const { data } = useQuery('assets', () => api.assets());
+  const [fresh, setFresh] = useState(false);
+  const [busy, setBusy] = useState(null);
+  if (!data) return html`<${Skeleton} h=${88} r=${12} />`;
+  const owned = (data.items || []).filter((a) => a.kind === 'possession' && !a.sale);
+  const created = (id, name) => {
+    invalidate();
+    toast({ icon: 'check', text: `${name} staat nu bij Vermogen`, action: { label: 'Bekijk', onClick: () => openSheet(PossessionSheet, { id }) } });
+  };
+  if (!owned.length || fresh) {
+    return html`${owned.length > 0 && html`<button type="button" class="section-link td-own-link" onClick=${() => setFresh(false)}>Hoort bij een bezitting die al in Cents staat…</button>`}
+      <${PossessionForm} name=${t.merchant_name} txId=${t.id} price=${total} inline onCreated=${created} />`;
+  }
+  const join = async (a) => {
+    if (busy) return;
+    setBusy(a.id);
+    try {
+      const res = await api.addAssetPayment(a.id, t.id);
+      invalidate();
+      const now = res.items?.find((x) => x.id === a.id);
+      toast({
+        icon: 'check',
+        text: now && now.price_cents !== a.price_cents ? `Hoort bij ${a.name} · aankoopprijs nu ${euros(now.price_cents)}` : `Hoort bij ${a.name}`,
+        action: { label: 'Herstel', onClick: () => api.removeAssetPayment(a.id, t.id).then(invalidate, fail) },
+      });
+    } catch (err) { fail(err); }
+    setBusy(null);
+  };
+  return html`<div class="ps-join">
+    <span class="ps-life-label">Hoort bij</span>
+    <ul class="list-group inset">
+      ${owned.map((a) => html`<${ListRow} key=${a.id} emoji=${a.emoji || '🚗'} color="green" title=${a.name}
+        subtitle=${`gekocht voor ${euros(a.price_cents)} · ${shortDate(a.start_date)}`} chevron
+        onClick=${() => join(a)} />`)}
+      <${ListRow} icon="plus" title="Nieuwe bezitting" chevron onClick=${() => setFresh(true)} />
+    </ul>
+  </div>`;
 }
 
 function LinkedPossession({ t, link, info, anchor }) {
   const purchase = link.role === 'purchase';
   const cat = categoryById(info?.category_id);
+  const unlink = async () => {
+    try {
+      await api.removeAssetPayment(link.asset_id, t.id);
+      invalidate();
+      toast({ icon: 'check', text: 'Telt weer als uitgave',
+        action: { label: 'Herstel', onClick: () => api.addAssetPayment(link.asset_id, t.id).then(invalidate, fail) } });
+    } catch (err) { fail(err); }
+  };
   const sub = !info ? null : purchase
     ? (info.sold ? `verkocht op ${shortDate(info.sale_date)}` : `nu ${euros(info.value_cents ?? 0)} waard · ${money(info.monthly_cents)} waardeverlies per maand${cat ? ` in ${cat.name}` : ''}`)
     : `verkocht voor ${money(t.amount_cents)}`;
@@ -151,6 +196,7 @@ function LinkedPossession({ t, link, info, anchor }) {
         <span class="row-chev"><${Icon} name="chevron-right" size=${14} stroke=${2.6} /></span>
       </button>
     </li></ul>
+    ${purchase && info?.payments > 1 && html`<button type="button" class="section-link td-own-link" onClick=${unlink}>Hoort niet bij ${link.name}</button>`}
   </section>`;
 }
 
@@ -272,8 +318,9 @@ function PossessionDetail({ a, onChange, close }) {
       ${!sold && html`<${ListRow} title="Waardeverlies" value=${html`<span class="num">${money(a.monthly_cents)} per maand</span>`} />`}
       ${!sold && html`<${ListRow} title="Tot en met" value=${a.end_period ? monthLabel(a.end_period) : '—'} />`}
       <${ListRow} title="Telt in bakje" value=${cat ? `${cat.emoji} ${cat.name}` : 'Kies'} chevron onClick=${pickCat} />
-      ${a.purchase && html`<${ListRow} title="Aankoop" subtitle=${`${a.purchase.merchant_name} · ${shortDate(a.purchase.date)}`}
-        value=${html`<span class="num">${money(a.purchase.amount_cents)}</span>`} chevron onClick=${() => openTransaction(a.purchase.id)} />`}
+      ${(a.payments || (a.purchase ? [a.purchase] : [])).map((p, i, all) => html`<${ListRow} key=${p.id}
+        title=${all.length > 1 ? `Betaling ${i + 1}` : 'Aankoop'} subtitle=${`${p.merchant_name} · ${shortDate(p.date)}`}
+        value=${html`<span class="num">${money(p.amount_cents)}</span>`} chevron onClick=${() => openTransaction(p.id)} />`)}
     </${List}>
 
     ${editing
