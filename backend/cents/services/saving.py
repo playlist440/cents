@@ -9,7 +9,8 @@ and their sum. Saving, investing and paying off a loan are different things.
   two savings accounts cancel out. Interest is income, no saving. A row in bakje Sparen without
   the link is not the savings account: it counts nowhere here (`unlinked`, asked in Beoordelen).
   Without any savings account in Cents, bakje Sparen is the source (`source = "bakjes"`).
-  A saving bakje of the user's own (not Sparen, not Beleggen) counts as Gespaard.
+  A saving bakje of the user's own (not Sparen, not Beleggen) counts as Gespaard, or as Belegd
+  when the user says so (`categories.saving_kind`, natelling M5 1.27).
 - Belegd: what went to the investment accounts, net: payments in bakje Beleggen or linked to an
   investment account, and moves from a savings account to an investment account (Gespaard
   −€ X, Belegd +€ X: the opbouw stays the same).
@@ -100,18 +101,39 @@ def accounts_by_period(conn: sqlite3.Connection, start_day: int,
     return out, counted
 
 
-def apply(conn: sqlite3.Connection, flows: dict, start_day: int, cat_ids: dict[str, int], saving_grp: str) -> None:
-    """Set `saved` (Gespaard), `invested` (Belegd), `unlinked` and `saving` (the breakdown) on
-    every period's Flows. `repaid` (Afgelost) is set by the ledger."""
+def once_minus(conn: sqlite3.Connection, start_day: int, counted: set[int]) -> dict[str, dict]:
+    """period id -> {from_checking, to_checking}: the one-offs (Eenmalig) among the checking rows
+    counted for the savings accounts, to leave out of averages (1.27)."""
+    rows = db.rows(conn, "SELECT id, amount_cents, COALESCE(book_date, date) AS d FROM transactions WHERE once = 1")
+    out: dict[str, dict] = {}
+    for r in rows:
+        if r["id"] not in counted:
+            continue
+        pid = periods.period_for(date.fromisoformat(r["d"]), start_day).id
+        e = out.setdefault(pid, dict.fromkeys(KEYS, 0))
+        e["from_checking" if r["amount_cents"] < 0 else "to_checking"] += abs(r["amount_cents"])
+    return out
+
+
+def apply(conn: sqlite3.Connection, flows: dict, start_day: int, cat_ids: dict[str, int], saving_grp: str,
+          skip: set[int] | None = None) -> None:
+    """Set `saved` (Gespaard), `invested` (Belegd), `unlinked`, `aside` and `saving` (the
+    breakdown) on every period's Flows. `repaid` (Afgelost) is set by the ledger.
+    `aside` is what left the checking account for it (natelling HOOG-1): money taken from the
+    savings account straight to elsewhere (a kitchen paid from it, a partner's deposit onto it)
+    never was on the checking account, so it does not change what is left there.
+    `skip`: one-offs (Eenmalig) left out, for the typical flows (1.27)."""
     acc = accounts_by_period(conn, start_day)
     sparen, beleggen = cat_ids.get("sparen"), cat_ids.get("beleggen")
+    minus = once_minus(conn, start_day, acc[1]) if acc is not None and skip else {}
     for pid, f in flows.items():
         rest = invested = unlinked = 0
         for r in f.rows:
             b = r["bucket"]
             if b[0] != saving_grp or (acc is not None and r["id"] in acc[1]):
                 continue
-            if b[1] == beleggen or r.get("transfer_account_type") == "investment":
+            if b[1] == beleggen or r.get("transfer_account_type") == "investment" \
+                    or r.get("saving_kind") == "invested":
                 invested += b[2]
             elif b[1] == sparen and acc is not None:
                 unlinked += b[2]            # bakje Sparen, but not linked to a savings account
@@ -120,10 +142,13 @@ def apply(conn: sqlite3.Connection, flows: dict, start_day: int, cat_ids: dict[s
         s = dict.fromkeys((*KEYS, "to_investment", "from_investment"), 0)
         if acc is not None:
             s.update({k: v for k, v in acc[0].get(pid, {}).items() if k in s})
+        for k, v in minus.get(pid, {}).items():
+            s[k] -= v
         net = s["from_checking"] + s["from_elsewhere"] - s["to_checking"] - s["to_elsewhere"]
         f.saved = net + rest
         f.invested = invested + s["to_investment"] - s["from_investment"]
         f.unlinked = unlinked
+        f.aside = s["from_checking"] - s["to_checking"] + rest + invested + unlinked
         f.saving = {**{k: s[k] for k in KEYS}, "net": net, "other": rest, "unlinked": unlinked,
                     "to_investment": s["to_investment"], "from_investment": s["from_investment"],
                     "source": "accounts" if acc is not None else "bakjes"}

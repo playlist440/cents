@@ -15,7 +15,9 @@ monthly pattern):
   lasten screen keeps its list "per maand"; this is what the months cost.) What is over per
   month is outlook.tempo (one definition), not repeated here.
 - `saving`: the Vermogensopbouw (services/saving.py, 1.25): Gespaard + Belegd + Afgelost per
-  month, each also on its own, and the sum as a share of income.
+  month, each also on its own, and the sum as a share of income. The 10 % norm marker compares
+  Gespaard + Belegd only (`norm_share`, natelling M3 1.27): paying off the mortgage has no norm.
+  Averages leave one-offs out (Eenmalig, 1.27).
 - `debts`: the mortgage and the debts on Vermogen; `known` is false when there are none.
 """
 
@@ -49,7 +51,7 @@ def income(lg: Ledger) -> dict | None:
     history = window(lg)
     if not history:
         return None
-    flows = [lg.flows_for(p) for p in history]
+    flows = [lg.typical_for(p) for p in history]
     return {"income_cents": int(round(sum(f.income - f.unsorted_income for f in flows) / len(flows))),
             "repaid_cents": int(round(sum(f.repaid for f in flows) / len(flows))),
             "months": len(flows)}
@@ -69,7 +71,7 @@ def compute(conn: sqlite3.Connection, lg: Ledger, buffer: dict | None,
     history = window(lg)
     if not history:
         return None
-    flows = [lg.flows_for(p) for p in history]
+    flows = [lg.typical_for(p) for p in history]
     n = len(flows)
     if not any(f.fixed or f.daily for f in flows):
         return None         # no spending seen (only a savings account): nothing to say yet
@@ -129,7 +131,9 @@ def compute(conn: sqlite3.Connection, lg: Ledger, buffer: dict | None,
         "housing": {"cents": rnd(housing), "share": _share(housing, inc)},
         "fixed": {"cents": rnd(fixed), "share": _share(fixed, inc)},
         "saving": {"cents": rnd(built), "share": _share(built, inc), "saved_cents": rnd(saved),
-                   "invested_cents": rnd(invested), "repaid_cents": rnd(repaid)},
+                   "invested_cents": rnd(invested), "repaid_cents": rnd(repaid),
+                   # the 10 % norm is about Gespaard + Belegd; Afgelost has no norm (natelling M3)
+                   "norm_share": _share(saved + invested, inc)},
         "debts": {"known": bool(debts), "total_cents": sum(d["cents"] for d in debts),
                   "items": debts, "unlisted": unlisted, "later": besparen.later_payments(lg)},
     }

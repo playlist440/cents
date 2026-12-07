@@ -178,7 +178,7 @@ def monthly_fixed(lg: Ledger, items: list[dict]) -> float:
         return live
     history = lg.complete_before(lg.current(), 6)
     if history:
-        vals = sorted(lg.flows_for(p).fixed - lg.flows_for(p).spread_fixed for p in history)
+        vals = sorted(lg.typical_for(p).fixed - lg.typical_for(p).spread_fixed for p in history)
         n = len(vals)
         return vals[n // 2] if n % 2 else (vals[n // 2 - 1] + vals[n // 2]) / 2
     return 0.0
@@ -187,7 +187,7 @@ def monthly_fixed(lg: Ledger, items: list[dict]) -> float:
 def monthly_daily(lg: Ledger) -> float:
     """Normal daily spending per month: the median of the last up to six complete periods,
     without one-off purchases that are spread."""
-    vals = sorted(lg.flows_for(p).daily - lg.flows_for(p).spread_daily
+    vals = sorted(lg.typical_for(p).daily - lg.typical_for(p).spread_daily
                   for p in lg.complete_before(lg.current(), TYPICAL_MONTHS))
     if not vals:
         return 0.0
@@ -272,8 +272,8 @@ def daily_rate(lg: Ledger, skip: frozenset[int] = frozenset(),
     (fuel: paid from the checking account, also when the bakje has an auto potje)."""
     rates = []
     for p in lg.complete_before(lg.current(), TYPICAL_MONTHS):
-        f = lg.flows_for(p)
-        from_pots = sum(max(0, goals_mod.spent_in(lg, c, p, keep)) for c in skip)
+        f = lg.typical_for(p)
+        from_pots = sum(max(0, goals_mod.spent_in(lg, c, p, keep, typical=True)) for c in skip)
         rates.append(max(0, f.daily - f.spread_daily - sum(_card_lump(r) for r in f.rows) - from_pots)
                      / p.days_total)
     return float(statistics.median(rates)) if rates else 0.0
@@ -601,7 +601,7 @@ def _bakje_rates(lg: Ledger, skip: frozenset[int]) -> dict[int, float]:
     for cid, cat in lg.categories.items():
         if cat.get("grp") != DAILY or cid in skip or cat.get("key") not in EASY:
             continue
-        per[cid] = [max(0, goals_mod.spent_in(lg, cid, p)) / p.days_total for p in periods]
+        per[cid] = [max(0, goals_mod.spent_in(lg, cid, p, typical=True)) / p.days_total for p in periods]
     return {cid: float(statistics.median(v)) for cid, v in per.items() if v and statistics.median(v) > 0}
 
 

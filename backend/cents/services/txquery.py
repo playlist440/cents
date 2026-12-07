@@ -17,7 +17,7 @@ from .. import db
 TX_FIELDS = ["id", "account_id", "date", "amount_cents", "merchant_name", "merchant_key",
              "counterparty_iban", "description", "method", "city", "category_id",
              "category_source", "kind", "transfer_account_id", "goal_id", "note", "manual",
-             "balance_after_cents", "book_date", "spread_months", "manual_sub_id"]
+             "balance_after_cents", "book_date", "spread_months", "manual_sub_id", "once"]
 
 # Cash flow counts checking accounts and manual credit-card purchases only (SPEC 7).
 CASHFLOW_WHERE = "(a.type = 'checking' OR (a.type = 'credit' AND t.manual = 1))"
@@ -49,6 +49,7 @@ def tx_json(row: dict, tag_ids: list[int] | None = None, possession: dict | None
     out["possession"] = possession          # {asset_id, name, role: purchase|sale} or None
     if possession and possession["role"] == "purchase":
         out["spread_months"] = None
+    out["once"] = None if row.get("once") is None else bool(row.get("once"))
     return out
 
 
@@ -105,7 +106,8 @@ def like_escape(text: str) -> str:
 # Not (or no longer) linked to a savings account (1.24, Beoordelen): what lost its link when
 # savings accounts went to account-number-only, and checking rows in bakje Sparen without a link.
 # They do not count for Potjes "erbij". Columns of `t` (transactions) and `a` (its account).
-UNLINKED_WHERE = ("""(t.transfer_account_id IS NULL AND (
+UNLINKED_WHERE = ("""((t.transfer_account_id IS NULL
+    OR t.transfer_account_id IN (SELECT id FROM accounts WHERE type = 'savings' AND hidden = 1)) AND (
     t.id IN (SELECT transaction_id FROM unlinked_transfers)
     OR (a.type = 'checking' AND t.category_id = (SELECT id FROM categories WHERE key = 'sparen'))))""")
 

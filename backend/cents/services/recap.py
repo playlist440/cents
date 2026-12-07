@@ -37,12 +37,15 @@ class Range:
         t = {"income_cents": sum(f.income for f in fs), "fixed_cents": sum(f.fixed for f in fs),
              "daily_cents": sum(f.daily for f in fs), "saved_cents": sum(f.saved for f in fs),
              "invested_cents": sum(f.invested for f in fs), "repaid_cents": sum(f.repaid for f in fs),
-             "unlinked_cents": sum(f.unlinked for f in fs)}
+             "unlinked_cents": sum(f.unlinked for f in fs), "aside": sum(f.aside for f in fs),
+             "once_cents": sum(f.once for f in fs), "once_built_cents": sum(f.once_built for f in fs)}
         t["built_cents"] = t["saved_cents"] + t["invested_cents"] + t["repaid_cents"]
         # over / tekort (SPEC 9): saving is not spending. `net_cents` (after saving) is kept for
         # compatibility; the screens use `result_cents`.
         t["result_cents"] = t["income_cents"] - t["fixed_cents"] - t["daily_cents"]
-        t["net_cents"] = t["result_cents"] - t["saved_cents"] - t["invested_cents"] - t.pop("unlinked_cents")
+        # what left the checking account for it only (natelling HOOG-1)
+        t["net_cents"] = t["result_cents"] - t.pop("aside")
+        t.pop("unlinked_cents")
         return t
 
     def spent(self) -> dict[int, int]:
@@ -106,7 +109,7 @@ def _recurring(conn: sqlite3.Connection, lg: Ledger, r: Range) -> dict:
     complete = {q.id for q in lg.complete_before(lg.current(), 10000)}
     full = [q for q in r.periods if q.id in complete and lg.has_data(q.id)]
     if full:
-        per_month = int(round(sum(lg.flows_for(q).fixed for q in full) / len(full)))
+        per_month = int(round(sum(lg.typical_for(q).fixed for q in full) / len(full)))
     else:
         per_month = sum(lg.flows_for(q).fixed for q in r.periods)
     return {"per_month_cents": per_month, "months": len(full), "new": new, "ended": ended, "changed": changed}
@@ -280,6 +283,13 @@ def build(conn: sqlite3.Connection, lg: Ledger, r: Range, prev: Range | None) ->
         tx = {t["id"]: t for t in db.rows(conn, f"SELECT * FROM transactions WHERE id IN ({db.placeholders(ids)})", ids)}
         largest = txquery.tx_list_json(conn, [tx[i] for i in ids if i in tx])
     goals = _goals(conn, r)
+    # Eenmalig (1.27): the one-offs of this stretch, in their own month and out of every average
+    once_rows = [x for x in r.rows() if x.get("once") == 1 and not x.get("part")]
+    once = []
+    if once_rows:
+        ids = [x["id"] for x in once_rows]
+        tx = {t["id"]: t for t in db.rows(conn, f"SELECT * FROM transactions WHERE id IN ({db.placeholders(ids)})", ids)}
+        once = txquery.tx_list_json(conn, [tx[i] for i in sorted(ids, key=lambda i: tx[i]["date"]) if i in tx])
     out = {
         "kind": r.kind, "label": r.label,
         "from": r.start.isoformat(), "to": (r.end - timedelta(days=1)).isoformat(),
@@ -290,6 +300,7 @@ def build(conn: sqlite3.Connection, lg: Ledger, r: Range, prev: Range | None) ->
         "movers": movers,
         "merchants": sorted(merchants.values(), key=lambda m: (-m["cents"], m["merchant_key"]))[:10],
         "largest": largest,
+        "once": once,
         "counts": {"payments": len(spend_rows),
                    "merchants": len({x["merchant_key"] for x in spend_rows if x["merchant_key"]}),
                    "days_without_spending": _days_without_spending(r)},
@@ -297,6 +308,7 @@ def build(conn: sqlite3.Connection, lg: Ledger, r: Range, prev: Range | None) ->
         # Vermogensopbouw (1.25): Gespaard, Belegd and Afgelost; `rate` is their sum over income
         "savings": {"saved_cents": totals["saved_cents"], "invested_cents": totals["invested_cents"],
                     "repaid_cents": totals["repaid_cents"], "built_cents": totals["built_cents"],
+                    "once": {"built_cents": totals["once_built_cents"]},
                     "rate": round(min(1.0, max(0.0, totals["built_cents"] / totals["income_cents"])), 4)
                     if totals["income_cents"] > 0 else 0.0,
                     "goals": goals},

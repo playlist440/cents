@@ -533,10 +533,24 @@ INSERT INTO unlinked_transfers (transaction_id, account_id, created_at)
 UPDATE accounts SET match = '[]' WHERE type = 'savings';
 """
 
+# v26 (1.27, the user's choices of 2026-12-07):
+# - `transactions.once`: a large one-off (an extra aflossing, a car, a bonus onto the savings
+#   account) that must not move averages: NULL = not asked, 1 = Eenmalig, 0 = Gewoon. It still
+#   counts in its own month.
+# - `categories.saving_kind`: a saving bakje of one's own counts as Gespaard or Belegd
+#   ('saved' | 'invested', NULL = saved).
+# - the account number leads: a checking row linked to an own savings account is saving, also
+#   when a spending bakje was chosen by hand (_savings_lead classifies again).
+SCHEMA_V26 = """
+ALTER TABLE transactions ADD COLUMN once INTEGER;
+ALTER TABLE categories ADD COLUMN saving_kind TEXT;
+"""
+
 MIGRATIONS: list[str] = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8,
                          SCHEMA_V9, SCHEMA_V10, SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14,
                          SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18, SCHEMA_V19,
-                         SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24, SCHEMA_V25]
+                         SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24, SCHEMA_V25,
+                         SCHEMA_V26]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 DEFAULT_SETTINGS: dict[str, Any] = {"month_start_day": 1, "household_name": ""}
@@ -577,6 +591,8 @@ def migrate(conn: sqlite3.Connection) -> None:
             _rekey_recurring(conn)
         if number + 1 == 25:
             _relink_savings(conn)
+        if number + 1 == 26:
+            _savings_lead(conn)
 
 
 def _relink_savings(conn: sqlite3.Connection) -> None:
@@ -589,6 +605,16 @@ def _relink_savings(conn: sqlite3.Connection) -> None:
     conn.execute("""DELETE FROM unlinked_transfers WHERE transaction_id IN
                     (SELECT id FROM transactions WHERE transfer_account_id IS NOT NULL)""")
     set_setting(conn, "_state", uuid.uuid4().hex)      # derived data computed before is stale
+    conn.commit()
+
+
+def _savings_lead(conn: sqlite3.Connection) -> None:
+    """Classify again: a transfer to an own savings account in a spending bakje becomes Sparen."""
+    if conn.execute("SELECT 1 FROM transactions LIMIT 1").fetchone() is None:
+        return
+    from .classify import engine           # local import: the engine imports this module
+    engine.classify_all(conn)
+    set_setting(conn, "_state", uuid.uuid4().hex)
     conn.commit()
 
 

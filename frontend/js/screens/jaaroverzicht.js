@@ -80,8 +80,11 @@ export function Jaaroverzicht({ query = {} }) {
     </${Screen}>`;
   }
   const data = trends.data;
-  const twelve = all.slice(-12);
-  const offset = all.length - twelve.length;
+  // 12 mnd = the last twelve full months, the running one not included (natelling M4)
+  let end = all.length - 1;
+  while (end > 0 && all[end].partial) end--;
+  const twelve = all.slice(Math.max(0, end - 11), end + 1);
+  const offset = Math.max(0, end - 11);
   const byId = new Map(all.map((p) => [p.period, p]));
 
   if (desk) {
@@ -168,8 +171,9 @@ function MonthCore({ o, period }) {
     <div class="jo-stats iz-stats">
       <${Stat} color="var(--green)" label="Inkomen" cents=${o.income_cents} />
       <${Stat} color="var(--chart-fixed)" label="Vaste lasten" cents=${o.fixed_cents}
-        sub=${o.repaid_cents > 0 ? `waarvan aflossing ${euros(o.repaid_cents)}` : null} />
-      <${Stat} color="var(--chart-daily)" label="Dagelijks" cents=${o.daily_cents} />
+        sub=${[o.repaid_cents > 0 && `waarvan aflossing ${euros(o.repaid_cents)}`, o.once?.fixed_cents > 0 && `waarvan eenmalig ${euros(o.once.fixed_cents)}`].filter(Boolean).join(' · ') || null} />
+      <${Stat} color="var(--chart-daily)" label="Dagelijks" cents=${o.daily_cents}
+        sub=${o.once?.daily_cents > 0 ? `waarvan eenmalig ${euros(o.once.daily_cents)}` : null} />
       <${Stat} color="var(--chart-saved)" label="Vermogensopbouw" cents=${builtOf(o)} sub=${html`<${OpbouwLines} x=${o} />`} />
     </div>
   </${Card}>`;

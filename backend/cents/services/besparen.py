@@ -65,7 +65,7 @@ def _higher(lg: ledger_mod.Ledger) -> list[dict]:
     def habits(q, cid: int) -> int:
         """Spending in a bakje without spread parts and waardeverlies: a car's depreciation
         or a kitchen paid off over months is no habit you can cut back on."""
-        return sum(r["bucket"][2] for r in lg.flows_for(q).rows if r["bucket"][1] == cid and not r.get("part"))
+        return sum(r["bucket"][2] for r in lg.typical_for(q).rows if r["bucket"][1] == cid and not r.get("part"))
 
     out = []
     for cid, cat in lg.categories.items():

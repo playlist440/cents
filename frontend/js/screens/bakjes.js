@@ -57,6 +57,8 @@ function BakjeSheet({ close, cat = null }) {
   const [emoji, setEmoji] = useState(cat?.emoji || '📦');
   const [color, setColor] = useState(cat?.color || 'blue');
   const [grp, setGrp] = useState(cat?.grp || 'daily');
+  // an own saving bakje counts as Gespaard or as Belegd (natelling M5)
+  const [kind, setKind] = useState(cat?.saving_kind || 'saved');
   const [shown, setShown] = useState(!cat?.hidden);
   const [busy, setBusy] = useState(false);
   const custom = isNew || !cat.builtin;
@@ -66,11 +68,13 @@ function BakjeSheet({ close, cat = null }) {
     setBusy(true);
     try {
       if (isNew) {
-        await api.createCategory({ name: name.trim(), emoji, color, grp });
+        const made = await api.createCategory({ name: name.trim(), emoji, color, grp });
+        if (grp === 'saving' && kind === 'invested' && made?.id) await api.updateCategory(made.id, { saving_kind: kind });
         toast({ emoji, text: `${name.trim()} toegevoegd` });
       } else {
         const changes = { name: name.trim(), emoji, color, hidden: !shown };
         if (custom && grp !== cat.grp) changes.grp = grp;
+        if (custom && grp === 'saving' && kind !== (cat.saving_kind || 'saved')) changes.saving_kind = kind;
         await api.updateCategory(cat.id, changes);
       }
       invalidate();
@@ -99,6 +103,9 @@ function BakjeSheet({ close, cat = null }) {
       </${List}>
       ${custom && html`<${List} header="Soort">
         <li class="field-row is-block bk-seg"><${Segmented} value=${grp} onChange=${setGrp} options=${SOORT} label="Soort" /></li>
+      </${List}>`}
+      ${custom && grp === 'saving' && html`<${List} header="Telt als">
+        <li class="field-row is-block bk-seg"><${Segmented} value=${kind} onChange=${setKind} options=${[['saved', 'Gespaard'], ['invested', 'Belegd']]} label="Telt als" /></li>
       </${List}>`}
       <${List} header="Kleur"><li class="field-row is-block"><${ColorPicker} value=${color} onChange=${setColor} /></li></${List}>
       ${!isNew && html`<${List}>

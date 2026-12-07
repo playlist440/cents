@@ -21,6 +21,11 @@ Rules (SPEC 4.1 and 7):
   sale payments do not count. Parts are rows with `part`; `Flows.real` counts the other rows,
   so a period with only parts is no imported month (`has_data`).
 
+Eenmalig (1.27, the user's choice 2026-12-07): a payment marked as a one-off (`once = 1`: an
+extra aflossing, a car, a bonus onto the savings account) counts in its own month (`Flows.once`,
+"waarvan eenmalig") but not in averages, medians and norms: those read `Ledger.typical_for`, the
+same flows without the one-offs.
+
 All totals in `Flows` are positive magnitudes: `fixed` = money spent on fixed costs, `saved` =
 Gespaard, `invested` = Belegd, `repaid` = Afgelost; together the Vermogensopbouw (`built`,
 services/saving.py; Gespaard and Belegd are negative when more was taken out than put in).
@@ -55,6 +60,11 @@ class Flows:
     invested: int = 0                                          # Belegd (services/saving.py)
     unlinked: int = 0                                          # bakje Sparen without a linked savings account
     unsorted_income: int = 0                                   # part of `income`: unsorted money in ≥ € 500 (M12)
+    aside: int = 0                                             # what left the checking account for saving/investing
+    once: int = 0                                              # part of fixed + daily: one-offs (Eenmalig, 1.27)
+    once_built: int = 0                                        # part of the opbouw: one-offs (extra aflossing, a bonus saved)
+    once_income: int = 0                                       # part of income: one-offs
+    once_fixed: int = 0                                        # part of `once`: in a fixed bakje
     spent: dict[int, int] = field(default_factory=dict)        # fixed + daily, per bakje
     counts: dict[int, int] = field(default_factory=dict)       # transactions per bakje
     income_by_cat: dict[int, int] = field(default_factory=dict)
@@ -69,8 +79,10 @@ class Flows:
 
     @property
     def net(self) -> int:
-        """What is left after everything put aside (Gespaard, Belegd and Sparen without a link)."""
-        return self.income - self.fixed - self.daily - self.saved - self.invested - self.unlinked
+        """What is left on the checking account after everything put aside from it (Gespaard,
+        Belegd and Sparen without a link, as far as it left the checking account: money taken
+        straight from the savings account to elsewhere never was on it, natelling HOOG-1)."""
+        return self.income - self.fixed - self.daily - self.aside
 
     @property
     def built(self) -> int:
@@ -109,6 +121,7 @@ class Ledger:
     last_imported: date | None = None     # latest imported transaction date (not in the future)
     last_import_at: date | None = None    # day of the latest import
     early_income: dict[int, str] = field(default_factory=dict)  # tx id -> period it counts in
+    typical: dict[str, Flows] = field(default_factory=dict)     # flows without the one-offs (1.27)
 
     # -- periods -----------------------------------------------------------------------
     def period(self, period_id: str) -> Period:
@@ -133,6 +146,13 @@ class Ledger:
         if found is not None:
             return found
         return Flows(p, daily_by_day=[0] * p.days_total, result_by_day=[0] * p.days_total)
+
+    def typical_for(self, p: Period) -> Flows:
+        """The period without its one-offs (Eenmalig): for averages, medians and norms."""
+        found = self.typical.get(p.id)
+        if found is not None:
+            return found
+        return self.flows_for(p)
 
     def first_complete(self) -> Period | None:
         """The first period fully covered by data. Fixed costs come right after payday, so data
@@ -171,7 +191,7 @@ _SELECT = """
            t.method, t.kind, t.account_id, t.transfer_account_id, t.manual, t.manual_sub_id, t.description,
            t.counterparty_iban, ta.name AS transfer_account_name, ta.role AS transfer_account_role,
            ta.type AS transfer_account_type,
-           a.type AS account_type, c.key AS category_key, c.grp AS grp
+           a.type AS account_type, c.key AS category_key, c.grp AS grp, t.once, c.saving_kind
     FROM transactions t
     JOIN accounts a ON a.id = t.account_id
     LEFT JOIN accounts ta ON ta.id = t.transfer_account_id
@@ -251,6 +271,9 @@ def bucket(r: dict, cat_ids: dict[str, int], unexplained: dict[int, int],
         if amount <= 0:
             return None
         return INCOME, (cat if grp == INCOME else cat_ids.get("inkomen-overig", cat)), amount
+    if r["account_type"] == "checking" and r.get("transfer_account_type") == "investment":
+        # to or from the investment account is Belegd, whatever its bakje (natelling M1, 1.27)
+        return SAVING, (cat if grp == SAVING else cat_ids.get("beleggen", cat)), -amount
     if key == "creditcard":
         return DAILY, cat, unexplained.get(r["id"], -amount)
     if key is None or key == "unsorted":
@@ -362,6 +385,8 @@ def build(conn: sqlite3.Connection) -> Ledger:
                 alone = any(abs((d - day).days) <= EXTRA_NEAR_DAYS for d in regular_days[r["merchant_key"]])
                 base = 0 if alone else regular[r["merchant_key"]]
             repaid = int(round(base * share)) + (b[2] - base)
+            if b[2] > base:
+                r["extra"] = b[2] - base           # the extra aflossing in it (a one-off suggestion)
             if repaid:
                 r["repaid"] = repaid               # stays a fixed cost: only a note for "waarvan aflossing"
 
@@ -404,6 +429,33 @@ def build(conn: sqlite3.Connection) -> Ledger:
         for q, k, v, role in spread_mod.schedule(plan, plan.total, start, sd):
             entries.append((_part(base, q, k, v, role, plan, plan.total, grp, cat), q))
 
+    flows = _accumulate(entries, unsorted_cat)
+    from . import saving                         # Gespaard from the accounts themselves (1.15)
+    saving.apply(conn, flows, sd, cat_ids, SAVING)
+    once_ids = {r["id"] for r, _ in entries if r.get("once") == 1 and r.get("part") is None}
+    if once_ids:
+        typical = _accumulate([(r, p) for r, p in entries if r["id"] not in once_ids or r.get("part")], unsorted_cat)
+        saving.apply(conn, typical, sd, cat_ids, SAVING, skip=once_ids)
+        for pid, f in flows.items():
+            t = typical.get(pid)
+            if t is None:
+                t = typical[pid] = Flows(f.period, daily_by_day=[0] * f.period.days_total,
+                                         result_by_day=[0] * f.period.days_total, real=f.real)
+            f.once = (f.fixed + f.daily) - (t.fixed + t.daily)
+            f.once_fixed = f.fixed - t.fixed
+            f.once_built = f.built - t.built
+            f.once_income = f.income - t.income
+            t.real = f.real                        # a month with only one-offs is still a month
+    else:
+        typical = flows
+    last_import = db.value(conn, "SELECT MAX(imported_at) FROM imports")
+    return Ledger(sd, today, data_today, first, last, categories, cat_ids, rows, flows, credit,
+                  unsorted_cat, periods.last_imported(conn, today),
+                  date.fromisoformat(last_import[:10]) if last_import else None,
+                  {r["id"]: r["period"] for r in rows if r["id"] in early}, typical)
+
+
+def _accumulate(entries: list[tuple[dict, Period]], unsorted_cat: int) -> dict[str, Flows]:
     flows: dict[str, Flows] = {}
     for r, p in entries:
         b = r["bucket"]
@@ -446,13 +498,7 @@ def build(conn: sqlite3.Connection) -> Ledger:
             f.spent[cat] = f.spent.get(cat, 0) + value
         if r.get("repaid"):
             f.repaid += r["repaid"]
-    from . import saving                         # Gespaard from the accounts themselves (1.15)
-    saving.apply(conn, flows, sd, cat_ids, SAVING)
-    last_import = db.value(conn, "SELECT MAX(imported_at) FROM imports")
-    return Ledger(sd, today, data_today, first, last, categories, cat_ids, rows, flows, credit,
-                  unsorted_cat, periods.last_imported(conn, today),
-                  date.fromisoformat(last_import[:10]) if last_import else None,
-                  {r["id"]: r["period"] for r in rows if r["id"] in early})
+    return flows
 
 
 def _part(r: dict, q: Period, k: int, value: int, role: str, plan, total: int, grp: str,

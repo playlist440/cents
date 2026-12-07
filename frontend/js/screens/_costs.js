@@ -77,7 +77,7 @@ export function canPossess(t, account) {
 
 export function CostSection({ t, info, account, spreadable = true, anchor, onTx }) {
   const link = t.possession;
-  const saved = link?.role === 'purchase' ? 'possession' : t.spread_months > 1 ? 'spread' : 'once';
+  const saved = link?.role === 'purchase' ? 'possession' : t.spread_months > 1 ? 'spread' : t.once === true ? 'oneoff' : 'once';
   const [mode, setMode] = useState(saved);
   const [months, setMonths] = useState(t.spread_months || null);
   useEffect(() => { setMode(saved); setMonths(t.spread_months || null); }, [t.id, saved, t.spread_months]);
@@ -107,14 +107,17 @@ export function CostSection({ t, info, account, spreadable = true, anchor, onTx 
   const pickMode = (m) => {
     setMode(m);
     if (m === 'once' && saved === 'spread') setSpread(null);
+    if (m === 'oneoff' && saved !== 'oneoff') setOnce(t, true, onTx);
+    if (m === 'once' && saved === 'oneoff') setOnce(t, false, onTx);
   };
 
   return html`<section class="td-sec" id=${anchor}>
     <h3 class="list-header">Kosten</h3>
     <div class="td-card td-costs">
       <${Segmented} value=${mode} onChange=${pickMode} size="small" label="Hoe telt deze uitgave mee"
-        options=${spreadable ? [['once', 'In één keer'], ['spread', 'Verdelen'], ['possession', 'Bezitting']]
-          : [['once', 'In één keer'], ['possession', 'Bezitting']]} />
+        options=${spreadable ? [['once', 'Gewoon'], ['oneoff', 'Eenmalig'], ['spread', 'Uitsmeren'], ['possession', 'Bezitting']]
+          : [['once', 'Gewoon'], ['oneoff', 'Eenmalig'], ['possession', 'Bezitting']]} />
+      ${mode === 'oneoff' && html`<p class="td-cost-sum">Telt in ${monthLabel(t.date.slice(0, 7), { short: true })}, niet in gemiddelden.</p>`}
       ${mode === 'spread' && html`
         <div class="td-cost-chips" role="group" aria-label="Verdelen over">
           ${SPREAD_CHOICES.map((m) => html`<${Chip} key=${m} selected=${months === m} onClick=${() => m !== months && setSpread(m)}>${chipLabel(m)}</${Chip}>`)}
@@ -124,6 +127,35 @@ export function CostSection({ t, info, account, spreadable = true, anchor, onTx 
           ${info?.kind === 'spread' && info.months === months ? html` · ${monthLabel(info.from, { short: true })} t/m ${monthLabel(info.to, { short: true })}` : ''}
         </p>`}`}
       ${mode === 'possession' && html`<${PossessionChoice} key=${t.id} t=${t} total=${total} />`}
+    </div>
+  </section>`;
+}
+
+/** Eenmalig (1.27): a one-off counts in its own month, not in averages; Gewoon = asked and answered. */
+export async function setOnce(t, on, onTx, { undo = true } = {}) {
+  const prev = t.once ?? null;
+  const prevSpread = t.spread_months || null;
+  onTx?.({ once: on, ...(on ? { spread_months: null } : {}) });
+  try {
+    await api.updateTransaction(t.id, { once: on });
+    invalidate();
+    if (!undo) return;
+    toast({ icon: 'check', text: on ? 'Eenmalig: telt niet in gemiddelden' : 'Telt weer gewoon mee',
+      action: { label: 'Herstel', onClick: () => api.updateTransaction(t.id, prevSpread && on ? { spread_months: prevSpread } : { once: prev }).then(() => { onTx?.({ once: prev, spread_months: prevSpread }); invalidate(); }, fail) } });
+  } catch (err) {
+    onTx?.({ once: prev, spread_months: prevSpread });
+    fail(err);
+  }
+}
+
+/** The Eenmalig switch for a payment without a Kosten section (a deposit onto the savings account). */
+export function OnceRow({ t, onTx }) {
+  return html`<section class="td-sec">
+    <div class="td-card">
+      <label class="td-switch">
+        <span>Eenmalig</span>
+        <${Switch} checked=${t.once === true} onChange=${(v) => setOnce(t, v, onTx)} label="Eenmalig: telt niet in gemiddelden" />
+      </label>
     </div>
   </section>`;
 }

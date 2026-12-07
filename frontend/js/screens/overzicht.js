@@ -414,6 +414,7 @@ function Hero({ o, canPrev, canNext, setPeriod, desk = false }) {
             <${Amount} key=${p.id} cents=${m.cents} whole animate negative />
           </div>`}
       <div class="hero-sub num">${m.sub}</div>
+      ${o.once?.spent_cents > 0 && html`<div class="hero-sub hero-once num">waarvan eenmalig ${euros(o.once.spent_cents)}</div>`}
       ${p.kind === 'year' && o.months?.length > 0 && html`<${YearBars} o=${o} desk=${desk} />`}
       ${pace && html`<div class="hero-pace">
         <div class="pace-head">
@@ -562,10 +563,10 @@ function YearTiles({ o }) {
   const perMonth = (c) => html`<span class="tile-sub-line">${euros(c)} per maand</span>${pm.months ? html`<span class="tile-sub-line">gem. ${pm.months} mnd</span>` : null}`;
   return html`<div class="tiles">
     <${Tile} label="Inkomen" icon="euro" color="green" cents=${o.income_cents} sub=${perMonth(pm.income_cents || 0)} />
-    <${Tile} label="Vaste lasten" icon="vaste-lasten" color="indigo" cents=${o.fixed_cents} sub=${perMonth(pm.fixed_cents || 0)}
+    <${Tile} label="Vaste lasten" icon="vaste-lasten" color="indigo" cents=${o.fixed_cents} sub=${html`${perMonth(pm.fixed_cents || 0)}${onceLine(o.once?.fixed_cents)}`}
       onClick=${() => navigate('/transacties/vaste-lasten')} />
     <${Tile} label="Dagelijks" icon="creditcard" color="blue" cents=${dailyShown(o)}
-      sub=${py ? `vorig jaar ${euros(Math.round(py.daily_cents * scale))}` : perMonth(pm.daily_cents || 0)} />
+      sub=${html`${py ? `vorig jaar ${euros(Math.round(py.daily_cents * scale))}` : perMonth(pm.daily_cents || 0)}${onceLine(o.once?.daily_cents)}`} />
     <${Tile} label="Vermogens­opbouw" icon="piggy" color="teal" cents=${builtOf(o)}
       sub=${html`<${OpbouwLines} x=${o} />`}
       aria=${`Vermogensopbouw ${euros(builtOf(o))}: ${opbouwText(o) || 'niets'}`}
@@ -593,11 +594,11 @@ function Tiles({ o }) {
       onClick=${() => navigate('/transacties', { query: { period: p.id, flow: 'in' } })} />
     <${Tile} label="Vaste lasten" icon="vaste-lasten" color="indigo" cents=${o.fixed_cents}
       progress=${p.is_current && fixedTotal ? o.fixed_cents / fixedTotal : null}
-      sub=${p.is_current ? fixedSub(o) : ''}
+      sub=${html`${p.is_current ? fixedSub(o) : ''}${onceLine(o.once?.fixed_cents)}`}
       onClick=${() => navigate('/transacties/vaste-lasten')} />
     <${Tile} label="Dagelijks" icon="creditcard" color="blue" cents=${dailyShown(o)}
       progress=${normalEnd ? o.daily_cents / normalEnd : null} mark=${p.is_current && normalEnd ? normalNow / normalEnd : null}
-      sub=${status ? html`<span class=${status.warn ? 'c-warn' : ''}>${status.text}</span>` : normalEnd ? `normaal ${euros(normalEnd)}` : ''}
+      sub=${html`${status ? html`<span class=${status.warn ? 'c-warn' : ''}>${status.text}</span>` : normalEnd ? `normaal ${euros(normalEnd)}` : ''}${onceLine(o.once?.daily_cents)}`}
       aria=${normalEnd ? `Dagelijks ${euros(dailyShown(o))}, normaal ${p.is_current ? `${euros(normalNow)} tot vandaag, ` : ''}${euros(normalEnd)} in een hele maand` : null}
       onClick=${() => navigate('/transacties', { query: { period: p.id, flow: 'out' } })} />
     <${Tile} label="Vermogens­opbouw" icon="piggy" color="teal" cents=${built}
@@ -607,6 +608,9 @@ function Tiles({ o }) {
       onClick=${() => navigate('/transacties/inzichten', { query: { period: p.id } })} />
   </div>`;
 }
+
+/** Eenmalig (1.27): the one-offs in this tile; they count here, not in "normaal". */
+const onceLine = (c) => (c > 0 ? html`<span class="tile-sub-line tile-once num">waarvan eenmalig ${euros(c)}</span>` : null);
 
 /** "nog € X" = fixed costs until payday (outlook.due_until_payday, as the hero's popup); the
  *  overdue ones (outlook.overdue_fixed) get the orange clock. */
@@ -828,15 +832,17 @@ function healthRows(h) {
       label: `Vaste lasten: ${pctText(h.fixed.share)} van je netto inkomen, ${euros(h.fixed.cents)} per maand. Boven de 60 procent wordt het meestal krap.`,
       to: '/transacties/vaste-lasten',
     });
-    // Vermogensopbouw (1.25): gespaard + belegd + afgelost, gem. per maand
+    // Vermogensopbouw (1.25): gespaard + belegd + afgelost, gem. per maand; the 10 % norm is about
+    // gespaard + belegd only, aflossen has no norm (natelling M3)
     const sv = h.saving;
+    const normed = sv.norm_share ?? sv.share;
     const parts = opbouwText(sv);
     rows.push({
       key: 'saving', emoji: '🏗️', color: 'pink', title: 'Vermogensopbouw',
       value: sv.cents > 0 ? pctText(sv.share) : 'Niets opzij',
-      sub: html`${hlSub(sv.cents > 0 && html`<${NormBar} value=${sv.share} norm=${0.1} scale=${0.4} more />`,
+      sub: html`${hlSub(sv.cents > 0 && html`<${NormBar} value=${Math.max(0, normed || 0)} norm=${0.1} scale=${0.4} more />`,
         `${sv.cents >= 0 ? '' : '− '}${euros(Math.abs(sv.cents))} per maand · ${gem}`)}${parts && html`<span class="hl-sub"><span class="hl-sub-text num">${parts}</span></span>`}`,
-      label: `Vermogensopbouw: ${sv.cents > 0 ? pctText(sv.share) + ' van je netto inkomen' : 'niets opzij'}, ${euros(sv.cents)} per maand${parts ? `: ${parts}` : ''}. Vuistregel: 10 procent.`,
+      label: `Vermogensopbouw: ${sv.cents > 0 ? pctText(sv.share) + ' van je netto inkomen' : 'niets opzij'}, ${euros(sv.cents)} per maand${parts ? `: ${parts}` : ''}. Vuistregel: 10 procent gespaard en belegd, nu ${pctText(normed)}; aflossen heeft geen norm.`,
       to: '/transacties/inzichten?mode=12',
     });
   }

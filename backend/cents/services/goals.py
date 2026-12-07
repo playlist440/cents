@@ -209,9 +209,11 @@ def fuel_ids(conn: sqlite3.Connection) -> set[int]:
     return {r["id"] for r in db.rows(conn, sql, (*FUEL_MCC, *keys))}
 
 
-def spent_in(lg: ledger_mod.Ledger, cid: int, p, skip: set[int] | frozenset = frozenset()) -> int:
-    """Spending in one bakje in one period, without the payments in `skip`."""
-    return sum(r["bucket"][2] for r in lg.flows_for(p).rows
+def spent_in(lg: ledger_mod.Ledger, cid: int, p, skip: set[int] | frozenset = frozenset(),
+             typical: bool = False) -> int:
+    """Spending in one bakje in one period, without the payments in `skip`. `typical`: without
+    one-offs too (Eenmalig, 1.27), for every average and pattern."""
+    return sum(r["bucket"][2] for r in (lg.typical_for(p) if typical else lg.flows_for(p)).rows
                if r["bucket"][1] == cid and r["bucket"][0] in ledger_mod.SPENDING and r["id"] not in skip)
 
 
@@ -219,7 +221,7 @@ def learned_pattern(lg: ledger_mod.Ledger, cid: int,
                     skip: set[int] | frozenset = frozenset()) -> list[int] | None:
     """Spending in a bakje per calendar month (index 0 = January) over the last 12 complete
     periods; a month without data gets the average of the others. None without spending."""
-    by_month = {int(p.id[5:7]): max(0, spent_in(lg, cid, p, skip))
+    by_month = {int(p.id[5:7]): max(0, spent_in(lg, cid, p, skip, typical=True))
                 for p in lg.complete_before(lg.current(), 12)}
     if not any(by_month.values()):
         return None
@@ -651,7 +653,7 @@ def irregular_suggestions(lg: ledger_mod.Ledger, names: str) -> list[dict]:
         cat = lg.categories.get(cid) if cid else None
         if not cat or norm_text(cat["name"]).split()[0] in names.split():
             continue
-        months = [max(0, lg.flows_for(p).spent.get(cid, 0)) for p in history]
+        months = [max(0, lg.typical_for(p).spent.get(cid, 0)) for p in history]
         total = sum(months)
         if total < IRREGULAR_MIN or max(months) < IRREGULAR_PEAK * total:
             continue
@@ -724,7 +726,11 @@ def room_for(conn: sqlite3.Connection, lg: ledger_mod.Ledger, pots: list[dict]) 
     rows = [acc[0].get(p.id, zero) if acc is not None else zero for p in recent]
     per = [r["from_checking"] + r["from_elsewhere"] + r["interest"] - r["to_checking"] - r["to_elsewhere"]
            if acc is not None else lg.flows_for(p).saved_by_cat.get(sparen, 0) for r, p in zip(rows, recent)]
-    saved = int(round(sum(per) / n))
+    # the average leaves one-offs out (a bonus put on the savings account, 1.27)
+    gone = saving.once_minus(conn, lg.start_day, acc[1]) if acc is not None else {}
+    typ = [c - gone.get(p.id, {}).get("from_checking", 0) + gone.get(p.id, {}).get("to_checking", 0)
+           if acc is not None else lg.typical_for(p).saved_by_cat.get(sparen, 0) for c, p in zip(per, recent)]
+    saved = int(round(sum(typ) / n))
     flow = {k + "_cents": int(round(sum(r[k] for r in rows) / n)) for k in keys}
     chrono = sorted(zip(recent, per), key=lambda x: x[0].start)
     months = [{"period": p.id, "from": p.start.isoformat(), "to": (p.end - timedelta(days=1)).isoformat(),
@@ -737,6 +743,10 @@ def room_for(conn: sqlite3.Connection, lg: ledger_mod.Ledger, pots: list[dict]) 
             "difference_cents": saved - advice, "months": n,
             "window": {"from": months[0]["from"], "to": months[-1]["to"]}, "per_month": months,
             "accounts": [{"id": a["id"], "name": a["name"], "iban": a.get("iban")} for a in accounts],
+            # interest is only known from a savings account's own imported rows (natelling L1)
+            "interest_known": source == "accounts" and bool(accounts) and all(
+                db.value(conn, "SELECT 1 FROM transactions WHERE account_id = ? AND manual = 0 LIMIT 1", (a["id"],))
+                for a in accounts),
             "balance_check_cents": _balance_check(conn, accounts, months)}
 
 

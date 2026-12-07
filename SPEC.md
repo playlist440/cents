@@ -542,6 +542,11 @@ fly and cached until the next write:
 
 **Overview** (`services/summary.py`) for a period:
 - `income`, `fixed`, `daily` from category groups (§4.1), transfers per §7.
+- **Eenmalig** (1.27, `transactions.once`): a one-off counts in its own month (`once` in
+  /overview, /trends, /recap) and in no average, median, norm, tempo, health or 12-month figure
+  (`Ledger.typical_for`). Review kind `once` (Eenmalig / Gewoon / Uitsmeren). The account number
+  leads: a row linked to an own savings account is always saving. Left (Nog te besteden) and
+  net subtract only what left the checking account (`Flows.aside`).
 - **Vermogensopbouw** (1.25, `services/saving.py`, one definition everywhere): `built_cents` =
   `saved_cents` (Gespaard) + `invested_cents` (Belegd) + `repaid_cents` (Afgelost).
   Gespaard = net onto the savings and deposito accounts, by account number only, read from their

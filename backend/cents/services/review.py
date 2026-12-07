@@ -9,12 +9,19 @@
    no longer count as open on the card: one question per card with the total. Klopt / Bekijk.
    `unlinked` (1.24): transfers not linked to a savings account by its account number (they lost
    a keyword link, or sit in bakje Sparen without one): they do not count for Potjes "erbij".
-   One question with the number and the total. Bekijk / Klopt; asked again when the set changes.
+   One question with the number and the total. Bekijk / Is een uitgave (pick a bakje, natelling
+   M6) / Klopt; asked again when the set changes. Not asked without a savings account (M2).
 3. `recurring`: a newly recognised fixed cost (live, money out, not to an own account, not
    marked by hand) that was not confirmed yet: Ja (confirmed) / Geen vaste last (ignored).
    What was recognised before this queue existed starts confirmed (the baseline, taken once):
    only what is really new is asked. Whether it counts as a fixed cost follows from its bakje.
-4. `price`: a marked payment with a new price (Overnemen / Klopt niet), or a recognised one that
+4. `once` (1.27): eenmalig? A payment that looks like a one-off: at least € 1.000 and more than
+   3× what its bakje normally costs a month (the median of the last twelve complete months), an
+   extra aflossing, or a large deposit onto the savings account (at least € 1.000 and more than
+   3× what normally goes there a month). Eenmalig (`once = 1`) / Gewoon (`once = 0`) /
+   Uitsmeren (spread_months; a choice next to Eenmalig). Answered = `once` is no longer null.
+   A possession's purchase needs no question: it never counts as spending.
+5. `price`: a marked payment with a new price (Overnemen / Klopt niet), or a recognised one that
    became more expensive in the last three months (Gezien; older is no news, 1.19.1). The item
    keeps its key through a price change, so the question belongs to that one subscription.
 
@@ -34,7 +41,10 @@ from .txquery import UNLINKED_WHERE
 BASELINE = "_review_baseline"
 OWN_DAYS = 365
 PRICE_DAYS = 92             # a price rise older than about three months is not asked
-KINDS = ("own", "pots", "card", "unlinked", "recurring", "price")
+KINDS = ("own", "pots", "card", "unlinked", "recurring", "once", "price")
+ONCE_MIN = 100000           # € 1.000
+ONCE_TIMES = 3              # more than 3× the normal month
+ONCE_MONTHS = 12
 
 
 def done_keys(conn: sqlite3.Connection) -> set[str]:
@@ -120,6 +130,10 @@ def _cards(conn: sqlite3.Connection, lg: ledger_mod.Ledger, done: set[str]) -> l
 
 
 def _unlinked(conn: sqlite3.Connection, done: set[str]) -> list[dict]:
+    # without a savings account bakje Sparen is the source of Gespaard: nothing to link (natelling M2)
+    if not db.value(conn, "SELECT 1 FROM accounts WHERE type = 'savings' AND hidden = 0 "
+                          "AND role IN ('pots', 'fixed') LIMIT 1"):
+        return []
     r = db.row(conn, f"""SELECT COUNT(*) AS n, COALESCE(SUM(t.amount_cents), 0) AS total,
                                 MIN(COALESCE(t.book_date, t.date)) AS since, MAX(COALESCE(t.book_date, t.date)) AS until
                          FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE {UNLINKED_WHERE}""")
@@ -129,8 +143,10 @@ def _unlinked(conn: sqlite3.Connection, done: set[str]) -> list[dict]:
     if key in done:
         return []
     name = "1 overboeking" if r["n"] == 1 else f"{r['n']} overboekingen"
+    ids = [x["id"] for x in db.rows(conn, f"SELECT t.id FROM transactions t JOIN accounts a ON a.id = t.account_id "
+                                          f"WHERE {UNLINKED_WHERE}")]
     return [{"kind": "unlinked", "key": key, "name": name, "count": r["n"], "total_cents": r["total"],
-             "since": r["since"], "until": r["until"]}]
+             "since": r["since"], "until": r["until"], "tx_ids": ids}]
 
 
 def _recurring(cands: list[dict], done: set[str]) -> list[dict]:
@@ -141,6 +157,46 @@ def _recurring(cands: list[dict], done: set[str]) -> list[dict]:
             "next_date": i["next_date"]}
            for i in cands if i["key"] not in done]
     return sorted(out, key=lambda x: x["per_month_cents"])        # largest first (money out)
+
+
+def _median(values: list[int]) -> int:
+    v = sorted(values)
+    if not v:
+        return 0
+    m = len(v) // 2
+    return v[m] if len(v) % 2 else (v[m - 1] + v[m]) // 2
+
+
+def once_candidates(lg: ledger_mod.Ledger) -> list[dict]:
+    """Payments in the last twelve months that look like a one-off and were not answered yet."""
+    since = (lg.today - timedelta(days=OWN_DAYS)).isoformat()
+    hist = lg.complete_before(lg.current(), ONCE_MONTHS)
+    typ = [lg.typical_for(h) for h in hist]
+    out = []
+    for f in lg.flows.values():
+        for r in f.rows:
+            b = r["bucket"]
+            if r.get("part") or r.get("spread") or r.get("once") is not None or r["date"] < since \
+                    or r["kind"] == "settlement" or r["amount_cents"] >= 0:
+                continue
+            reason = None
+            if r.get("extra"):
+                reason = "extra"
+            elif b[0] in ledger_mod.SPENDING and b[2] >= ONCE_MIN:
+                normal = _median([t.spent.get(b[1], 0) for t in typ])
+                if typ and b[2] > ONCE_TIMES * normal:
+                    reason = "large"
+            elif b[0] == ledger_mod.SAVING and r["account_type"] == "checking" and b[2] >= ONCE_MIN \
+                    and r.get("transfer_account_type") == "savings":
+                normal = _median([t.aside for t in typ])
+                if typ and b[2] > ONCE_TIMES * max(normal, 0):
+                    reason = "saved"
+            if reason:
+                out.append({"kind": "once", "key": f"once:{r['id']}", "tx_id": r["id"], "reason": reason,
+                            "name": r["merchant_name"] or r["description"] or "Betaling",
+                            "amount_cents": r["amount_cents"], "date": r["date"], "category_id": r["category_id"],
+                            "spreadable": b[0] in ledger_mod.SPENDING and not r.get("extra")})
+    return sorted(out, key=lambda x: x["date"], reverse=True)
 
 
 def _prices(lg: ledger_mod.Ledger, full: list[dict], done: set[str]) -> list[dict]:
@@ -171,7 +227,7 @@ def _prices(lg: ledger_mod.Ledger, full: list[dict], done: set[str]) -> list[dic
 
 
 def queue(conn: sqlite3.Connection) -> dict:
-    """{items: own + pots + card + unlinked + recurring + price (merchants come from /sort/queue), counts, total}."""
+    """{items: own + pots + card + unlinked + recurring + once + price (merchants come from /sort/queue), counts, total}."""
     lg = ledger_mod.get(conn)
     full = recurring.full_items(conn)
     cands = _candidates(lg, full)
@@ -182,11 +238,12 @@ def queue(conn: sqlite3.Connection) -> dict:
     cards = _cards(conn, lg, done)
     unlinked = _unlinked(conn, done)
     rec = _recurring(cands, done)
+    once = once_candidates(lg)
     price = _prices(lg, full, done)
     counts = {"own": len(own), "pots": len(pots), "card": len(cards), "unlinked": len(unlinked),
               "merchants": unsorted_merchant_count(conn),
-              "recurring": len(rec), "price": len(price)}
-    return {"items": own + pots + cards + unlinked + rec + price, "counts": counts, "total": sum(counts.values())}
+              "recurring": len(rec), "once": len(once), "price": len(price)}
+    return {"items": own + pots + cards + unlinked + rec + once + price, "counts": counts, "total": sum(counts.values())}
 
 
 def count(conn: sqlite3.Connection) -> int:

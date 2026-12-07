@@ -1081,3 +1081,30 @@ Audit "getallen, tijdvensters en woorden", de M-punten, volgens de woordenlijst 
 - **M11 Winkelregel in een betaling:** één venster voor alles: 12 volle periodes plus de lopende, op boekdatum, zichtbare rekeningen. `months` = netto uitgegeven per periode; `typical_cents` = mediaan van de betalingen eruit; `count_all` alleen voor "eerste keer".
 - **M12 Niet gesorteerd inkomen ≥ € 500** telt in de maand zelf als inkomen (anders toont een nieuw huishouden negatieve uitgaven), met "waarvan € X niet gesorteerd" in de hero en de Inkomen-tegel. Uit het 12-maandsgemiddelde van Hoe staan we ervoor (en elk "x % van je inkomen") tot het gesorteerd is (`Flows.unsorted_income`).
 - **M13 Bakje-Sparen-terugval:** na 1.25 geen restanten. Alleen zonder enige spaarrekening in Cents is bakje Sparen nog de bron (1.25-besluit); Potjes "erbij" idem.
+
+## Natelling 1.24/1.25 (2026-12-07, 1.27.0)
+
+- 2026-12-07 · **Het rekeningnummer beslist (HOOG-3).** A checking row linked by IBAN to an own
+  savings or deposito account (role pots/fixed) is always saving: the engine puts it in Sparen
+  before a hand-picked bakje, unless that bakje is itself a saving one; the API refuses a
+  non-saving bakje (`savings_linked`), bulk skips such rows; migration v26 reclassifies once.
+- 2026-12-07 · **Over na sparen via de betaalrekening (HOOG-1).** `Flows.aside` = what left the
+  checking account for saving/investing (from_checking − to_checking + saving bakjes without
+  accounts + Belegd + niet gekoppeld). `net` and `left` subtract `aside`, not Gespaard: money
+  spent straight from the savings account never was on the checking account.
+- 2026-12-07 · **Eenmalig (replaces HOOG-2).** `transactions.once` (null = not asked, 1 =
+  eenmalig, 0 = gewoon). One-offs count in their own month (`Flows.once`, `once_built`) and are
+  left out of every average, median, norm, tempo, 12-month figure, health and Potjes "erbij"
+  (`Ledger.typical_for`). Suggested in Beoordelen: ≥ € 1.000 and > 3× the bakje's median month
+  (12 complete months), every extra aflossing, a large deposit onto savings (> 3× the median
+  monthly aside). Possession purchases need no question: they never count as spending.
+  Uitsmeren is the alternative choice (setting it sets once = 0; once = 1 clears it).
+- 2026-12-07 · **M1** investment IBAN always Belegd. **M2** without savings account: estimate
+  label, no Niet-gekoppeld card, a one-time notice when the first one is added. **M3** 10 % norm
+  on Gespaard + Belegd (`health.saving.norm_share`). **M4** Inzichten 12 mnd = last 12 full
+  months. **M5** `categories.saving_kind` (saved | invested) for own saving bakjes. **M6**
+  "niet gekoppeld € X" line and "Is een uitgave" (pick a bakje); no manual linking. **M7**
+  "Bekijk overboekingen" passes the window. **L1** "zonder rente" without the savings file.
+  **L2** months without data in the erbij window are named. **L3** rows linked to a hidden
+  savings account count as niet gekoppeld. **L6** freshness follows the checking account.
+  **L7** a generated card-abo purchase makes no month (mock).

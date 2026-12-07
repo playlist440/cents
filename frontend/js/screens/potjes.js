@@ -205,6 +205,16 @@ function Stat({ label, value, sub, tone }) {
 
 /** Sparen we genoeg (services/goals.py room_for): Potjes are the savings account(s). One verdict,
  *  what came onto them against the advice of everything saved there; the figures on a tap. */
+/** The months "erbij" averages are the full months with data: say when one in the window is
+ *  missing (natelling L2), so "gem. 3 mnd" over four calendar months adds up. */
+function gapNote(room) {
+  const ids = (room.per_month || []).map((m) => m.period).filter(Boolean).sort();
+  if (ids.length < 2) return '';
+  const idx = (id) => Number(id.slice(0, 4)) * 12 + Number(id.slice(5, 7));
+  const gap = idx(ids.at(-1)) - idx(ids[0]) + 1 - ids.length;
+  return gap > 0 ? ` · ${gap} ${gap === 1 ? 'maand' : 'maanden'} zonder gegevens` : '';
+}
+
 function MonthCard({ room, plural = false }) {
   const MARGIN = 2500;                          // € 25: no verdict on small differences
   const [open, setOpen] = useState(false);
@@ -237,7 +247,7 @@ function MonthCard({ room, plural = false }) {
     </button>
     ${open && html`<div class="pj-month-more">
       <div class="pj-month-stats">
-        <${Stat} label="Erbij" value=${saved} sub=${`per maand · gem. ${room.months} mnd`} />
+        <${Stat} label="Erbij" value=${saved} sub=${`per maand · gem. ${room.months} mnd${gapNote(room)}${room.source === 'accounts' && room.interest_known === false ? ' · zonder rente' : ''}`} />
         <${Stat} label="Advies" value=${advice} sub="jaarpotjes, doelen en buffer" />
       </div>
       ${span && html`<p class="pj-advice-note num">${span}</p>`}
@@ -247,7 +257,7 @@ function MonthCard({ room, plural = false }) {
       ${room.balance_check_cents != null && html`<p class="pj-advice-note num">Saldo volgens de bank: ${money(room.balance_check_cents, { signed: true, negative: true, whole: true })} per maand</p>`}
       ${noIban.map((a) => html`<p class="pj-advice-note c-warn" key=${'n' + a.id}>${a.name} heeft geen rekeningnummer: er is niets aan gekoppeld.</p>`)}
       ${accounts.filter((a) => a.iban).map((a) => html`<button type="button" class="section-link pj-month-link" key=${a.id}
-        onClick=${() => navigate('/transacties', { query: { transfer_account_id: a.id } })}>${accounts.length > 1 ? `Bekijk overboekingen ${a.name}` : 'Bekijk overboekingen'}</button>`)}
+        onClick=${() => navigate('/transacties', { query: { transfer_account_id: a.id, ...(room.window ? { from: room.window.from, to: room.window.to } : {}) } })}>${accounts.length > 1 ? `Bekijk overboekingen ${a.name}` : 'Bekijk overboekingen'}</button>`)}
       ${room.pass_cents > 0 && html`<p class="pj-advice-note num">Maandpotjes (${euros(room.pass_cents)} per maand) gaan binnen de maand heen en weer en tellen niet mee.</p>`}
     </div>`}
     ${wrong.length > 0 && html`<button type="button" class="pj-misfiled" onClick=${() => openSheet(MisfiledSheet, { ids: wrong })}>

@@ -48,7 +48,7 @@ def typical_cumulative(lg: Ledger, history: list[Period], days: int) -> list[int
     their last value); a median, so one unusual month does not move "normaal"."""
     if not history:
         return []
-    series = [lg.flows_for(h).daily_cumulative() for h in history]
+    series = [lg.typical_for(h).daily_cumulative() for h in history]
     out = []
     for i in range(days):
         out.append(int(round(statistics.median([s[min(i, len(s) - 1)] if s else 0 for s in series]))))
@@ -58,12 +58,12 @@ def typical_cumulative(lg: Ledger, history: list[Period], days: int) -> list[int
 NON_MONTHLY = ("quarterly", "half-year", "yearly")
 
 
-def spent_until(lg: Ledger, q: Period, days: int, by_tx: dict[int, dict]) -> dict[int, int]:
+def spent_until(lg: Ledger, q: Period, days: int, by_tx: dict[int, dict], typical: bool = False) -> dict[int, int]:
     """Spending per bakje in the first `days` days of `q`, without quarterly/yearly bills (they
-    are expected, not "more than normal")."""
+    are expected, not "more than normal"). `typical`: without one-offs (for "normaal")."""
     limit = (q.start + timedelta(days=days)).isoformat()
     out: dict[int, int] = {}
-    for r in lg.flows_for(q).rows:
+    for r in (lg.typical_for(q) if typical else lg.flows_for(q)).rows:
         grp, cid, value = r["bucket"]
         item = by_tx.get(r["id"])
         if item and item["frequency"] in NON_MONTHLY:
@@ -77,7 +77,7 @@ def normal_until(lg: Ledger, history: list[Period], days: int, by_tx: dict[int, 
     """The one "normaal tot nu toe" per bakje (woordenlijst 2026-12, H5): the median of what was
     spent in the first `days` days of each of the previous complete months. Shared by the chip
     in "Waar het heen ging" and the "meer dan normaal" melding."""
-    before = [spent_until(lg, h, days, by_tx) for h in history]
+    before = [spent_until(lg, h, days, by_tx, typical=True) for h in history]
     cids = {cid for b in before for cid in b}
     return {cid: int(round(statistics.median([b.get(cid, 0) for b in before]))) for cid in cids} if before else {}
 
@@ -145,7 +145,7 @@ def build_overview(conn: sqlite3.Connection, lg: Ledger, p: Period) -> dict:
         if live_income_items:
             expected_income = f.income + sum(i["amount_cents"] for i, _ in income_up)
         elif history:
-            expected_income = max(f.income, _mean([lg.flows_for(h).income for h in history[:3]]))
+            expected_income = max(f.income, _mean([lg.typical_for(h).income for h in history[:3]]))
         else:
             expected_income = f.income
     else:
@@ -153,8 +153,8 @@ def build_overview(conn: sqlite3.Connection, lg: Ledger, p: Period) -> dict:
 
     left = per_day = None
     if is_current and len(history) >= 2:
-        left = (max(f.income, expected_income) - f.fixed - fixed_upcoming - f.saved - f.invested
-                - f.unlinked - saving_upcoming - f.daily)
+        left = (max(f.income, expected_income) - f.fixed - fixed_upcoming - f.aside
+                - saving_upcoming - f.daily)
         days_left = max(1, (p.end - lg.today).days)
         per_day = int(left / days_left)
 
@@ -162,7 +162,8 @@ def build_overview(conn: sqlite3.Connection, lg: Ledger, p: Period) -> dict:
     pace = None
     if not is_future and (f.rows or history):
         pace = {"days": [(p.start + timedelta(days=i)).isoformat() for i in range(p.days_total)],
-                "actual": f.daily_cumulative(seen),
+                # tempo leaves one-offs out (1.27): a car bought is no faster spending
+                "actual": lg.typical_for(p).daily_cumulative(seen),
                 "typical": typical_cumulative(lg, history, p.days_total),
                 # a past month: Over of tekort day by day, ending at result_cents (the hero)
                 "result": None if is_current else f.result_cumulative(seen)}
@@ -173,7 +174,7 @@ def build_overview(conn: sqlite3.Connection, lg: Ledger, p: Period) -> dict:
         if cat["grp"] not in (FIXED, DAILY) and cat["key"] not in ("unsorted", "creditcard"):
             continue
         spent = f.spent.get(cid, 0)
-        avg = _normal([lg.flows_for(h).spent.get(cid, 0) for h in history])
+        avg = _normal([lg.typical_for(h).spent.get(cid, 0) for h in history])
         count = f.counts.get(cid, 0)
         if spent or avg or count:
             cats.append({"category_id": cid, "spent_cents": spent, "avg_cents": avg, "count": count,
@@ -210,6 +211,11 @@ def build_overview(conn: sqlite3.Connection, lg: Ledger, p: Period) -> dict:
         "invested_cents": f.invested,
         "repaid_cents": f.repaid,
         "built_cents": f.built,
+        "unlinked_cents": f.unlinked,
+        # without a savings account Gespaard is bakje Sparen: an estimate (natelling M2)
+        "saving_source": (f.saving or {}).get("source") or saving_source(conn),
+        # Eenmalig (1.27): part of this month, not of any average ("waarvan eenmalig")
+        "once": once_json(f),
         "saving_upcoming_cents": saving_upcoming,
         "left_cents": left,
         "per_day_left_cents": per_day,
@@ -243,17 +249,32 @@ def _spending_cats(lg: Ledger) -> list[int]:
             if cat["grp"] in (FIXED, DAILY) or cat["key"] in ("unsorted", "creditcard")]
 
 
+def saving_source(conn: sqlite3.Connection) -> str:
+    """"accounts" with a savings account in Cents, else "bakjes" (services/saving.py)."""
+    found = db.value(conn, "SELECT 1 FROM accounts WHERE type = 'savings' AND hidden = 0 "
+                           "AND role IN ('pots', 'fixed') LIMIT 1")
+    return "accounts" if found else "bakjes"
+
+
+def once_json(f) -> dict:
+    """"waarvan eenmalig" for a month (Flows) or a year (_sum_flows dict)."""
+    g = (lambda k: f[k]) if isinstance(f, dict) else (lambda k: getattr(f, k))
+    return {"spent_cents": g("once"), "fixed_cents": g("once_fixed"), "daily_cents": g("once") - g("once_fixed"),
+            "built_cents": g("once_built"), "income_cents": g("once_income")}
+
+
 def _sum_flows(flows: list[Flows]) -> dict:
     out = {"income": 0, "fixed": 0, "daily": 0, "saved": 0, "invested": 0, "unlinked": 0, "repaid": 0,
-           "unsorted_income": 0,
+           "unsorted_income": 0, "aside": 0, "once": 0, "once_fixed": 0, "once_built": 0, "once_income": 0,
            "spent": {}, "counts": {}, "income_by_cat": {}}
     for f in flows:
-        for k in ("income", "fixed", "daily", "saved", "invested", "unlinked", "repaid", "unsorted_income"):
+        for k in ("income", "fixed", "daily", "saved", "invested", "unlinked", "repaid", "unsorted_income",
+                  "aside", "once", "once_fixed", "once_built", "once_income"):
             out[k] += getattr(f, k)
         for name, src in (("spent", f.spent), ("counts", f.counts), ("income_by_cat", f.income_by_cat)):
             for cid, v in src.items():
                 out[name][cid] = out[name].get(cid, 0) + v
-    out["net"] = out["income"] - out["fixed"] - out["daily"] - out["saved"] - out["invested"] - out["unlinked"]
+    out["net"] = out["income"] - out["fixed"] - out["daily"] - out["aside"]      # natelling HOOG-1
     out["result"] = out["income"] - out["fixed"] - out["daily"]
     out["built"] = out["saved"] + out["invested"] + out["repaid"]
     return out
@@ -306,9 +327,10 @@ def build_year_overview(conn: sqlite3.Connection, lg: Ledger, year: int) -> dict
     # Per month over the complete months the data covers (a year whose imports start in June is
     # not averaged over twelve; the running month, half spent and often before payday, would pull
     # every average down, audit 2026-12 M5). Only the running month known: that one.
-    done = [f for p, f in zip(plist, flows) if lg.has_data(p.id) and p.id != current.id]
+    typ = [lg.typical_for(p) for p in plist]      # averages leave one-offs out (1.27)
+    done = [t for p, t in zip(plist, typ) if lg.has_data(p.id) and p.id != current.id]
     if not done:
-        done = [f for p, f in zip(plist, flows) if lg.has_data(p.id)] or flows
+        done = [t for p, t in zip(plist, typ) if lg.has_data(p.id)] or typ
     n = len(done)
     avg_tot = _sum_flows(done)
     cats = []
@@ -324,7 +346,8 @@ def build_year_overview(conn: sqlite3.Connection, lg: Ledger, year: int) -> dict
     months = [{"period": p.id, "label": p.label, "income_cents": f.income, "fixed_cents": f.fixed,
                "daily_cents": f.daily, "saved_cents": f.saved, "invested_cents": f.invested,
                "repaid_cents": f.repaid, "built_cents": f.built,
-               "net_cents": f.net, "result_cents": f.income - f.fixed - f.daily, "partial": p.id == current.id}
+               "net_cents": f.net, "result_cents": f.income - f.fixed - f.daily, "partial": p.id == current.id,
+               "once_cents": f.once, "once_built_cents": f.once_built}
               for p, f in zip(plist, flows)]
     unsorted_rows = db.row(conn, """
         SELECT COUNT(*) AS n, COALESCE(SUM(t.amount_cents), 0) AS cents FROM transactions t
@@ -345,6 +368,9 @@ def build_year_overview(conn: sqlite3.Connection, lg: Ledger, year: int) -> dict
         "invested_cents": tot["invested"],
         "repaid_cents": tot["repaid"],
         "built_cents": tot["built"],
+        "unlinked_cents": tot["unlinked"],
+        "saving_source": saving_source(conn),
+        "once": once_json(tot),
         "saving_upcoming_cents": 0,
         "left_cents": None,
         "per_day_left_cents": None,
@@ -426,7 +452,8 @@ def trends(conn: sqlite3.Connection, n: int = 12) -> dict:
                         "fixed_cents": f.fixed, "daily_cents": f.daily, "saved_cents": f.saved,
                         "invested_cents": f.invested, "repaid_cents": f.repaid, "built_cents": f.built,
                         "net_cents": f.net,
-                        "result_cents": f.income - f.fixed - f.daily, "partial": p.id not in complete}
+                        "result_cents": f.income - f.fixed - f.daily, "partial": p.id not in complete,
+                        "once_cents": f.once, "once_built_cents": f.once_built}
                        for p, f in zip(plist, flows)]
         categories = []
         for cid, cat in lg.categories.items():
@@ -496,7 +523,7 @@ def category_summary(conn: sqlite3.Connection, category: dict, period_id: str | 
     return {
         "spent_cents": category_value(f, category),
         "repaid_cents": repaid_in(f, cid),
-        "avg_cents": _normal([category_value(lg.flows_for(h), category) for h in history]),
+        "avg_cents": _normal([category_value(lg.typical_for(h), category) for h in history]),
         "count": len(tx_rows) + len(parts),
         "series": series,
         "parts": parts,

@@ -127,7 +127,7 @@ def category_spike(lg: Ledger, p: Period, ov: dict, by_tx: dict[int, dict]) -> l
         return []
 
     from .summary import normal_until, spent_until
-    now = spent_until(lg, p, upto, by_tx)
+    now = spent_until(lg, p, upto, by_tx, typical=True)     # a one-off is no spike (1.27)
     normals = normal_until(lg, history, upto, by_tx)
     found = []
     for cid, spent in now.items():
@@ -253,7 +253,7 @@ def large(lg: Ledger, p: Period, ov: dict, by_tx: dict[int, dict]) -> list[dict]
     for r in f.rows:
         grp, cid, value = r["bucket"]
         if grp not in (FIXED, DAILY) or r["amount_cents"] >= 0 or value <= 15000 or r["id"] in by_tx \
-                or r.get("part"):
+                or r.get("part") or r.get("once") == 1:
             continue
         others = [abs(o["amount_cents"]) for o in by_merchant.get(r["merchant_key"] or "", [])
                   if o["id"] != r["id"]]
@@ -281,7 +281,7 @@ def savings_rate(lg: Ledger, p: Period, ov: dict) -> list[dict]:
     complete = _complete_ids(lg)
     if ov["period"]["is_current"]:
         year = p.id[:4]
-        plist = [lg.flows_for(lg.period(pid)) for pid in sorted(complete) if pid[:4] == year]
+        plist = [lg.typical_for(lg.period(pid)) for pid in sorted(complete) if pid[:4] == year]
         if len(plist) < 2:
             return []
         income = sum(f.income for f in plist)
@@ -358,7 +358,7 @@ def left_over(lg: Ledger, p: Period, ov: dict) -> list[dict]:
     # a suggestion only on the current Overzicht, and never more than the hero's Nog te besteden
     free = ov.get("free")
     spare = 0
-    put_aside = f.saved + f.invested + f.unlinked      # what already went to savings or investing
+    put_aside = f.aside                               # what already left checking for saving or investing
     if ov["period"]["is_current"] and put_aside >= 0:
         spare = min(over - put_aside, free["total_cents"]) if free else over - put_aside
     if spare >= 5000 and not ov.get("checking_warning"):
@@ -411,8 +411,8 @@ def fixed_share(lg: Ledger, p: Period, ov: dict) -> list[dict]:
         if p.id not in _complete_ids(lg):
             return []
         plist = [p]
-    income = sum(lg.flows_for(q).income for q in plist)
-    fixed = sum(lg.flows_for(q).fixed for q in plist)
+    income = sum(lg.typical_for(q).income for q in plist)
+    fixed = sum(lg.typical_for(q).fixed for q in plist)
     if income <= 0 or fixed <= 0:
         return []
     share = fixed / income
@@ -429,8 +429,8 @@ def last_year(lg: Ledger, p: Period, ov: dict) -> list[dict]:
     days = len(ov["pace"]["actual"]) if ov.get("pace") and ov["period"]["is_current"] else p.days_total
     if days < 7:
         return []
-    now = sum(lg.flows_for(p).daily_by_day[:days])
-    then = sum(lg.flows_for(before).daily_by_day[:days])
+    now = sum(lg.typical_for(p).daily_by_day[:days])
+    then = sum(lg.typical_for(before).daily_by_day[:days])
     diff = now - then
     if then <= 0 or abs(diff) < 5000 or abs(diff) < 0.1 * then:
         return []

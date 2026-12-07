@@ -10,7 +10,7 @@ import { generate } from './data.js';
 import { mortgagePlan, annuity, isDeductible } from './mortgage-plan.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.26.0-mock';
+const VERSION = '1.27.0-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -221,8 +221,12 @@ function serializeTx(tx) {
     balance_after_cents: tx.balance_after_cents, book_date: tx.book_date ?? null,
     spread_months: possessionLinks().get(tx.id)?.role === 'purchase' ? null : tx.spread_months ?? null,
     possession: possessionLinks().get(tx.id) || null,
+    once: tx.once == null ? null : !!tx.once,
   };
 }
+// api/transactions.savings_linked (natelling HOOG-3): a checking row linked to an own savings account
+const savingsLinked = (t) => accById(t.account_id)?.type === 'checking' && accById(t.transfer_account_id)?.type === 'savings'
+  && roleOf(accById(t.transfer_account_id)) !== 'other';
 
 /* ======================================================================================
    Periods (SPEC §8)
@@ -247,7 +251,10 @@ function periodBounds(id) {
   return { from, to };
 }
 function dataToday() {
-  const last = db.transactions.reduce((m, t) => (t.date > m ? t.date : m), '0000');
+  // periods.last_imported (natelling L6): imported checking rows, never after today; savings only without them
+  const latest = (types) => db.transactions.reduce((m, t) => (!t.manual && t.date <= db.today && t.date > m && types.includes(accById(t.account_id)?.type) && !accById(t.account_id)?.hidden ? t.date : m), '0000');
+  let last = latest(['checking']);
+  if (last === '0000') last = latest(['checking', 'savings']);
   if (last === '0000') return db.today;
   const d = addDays(last, 3);
   return d < db.today ? d : db.today;
@@ -294,7 +301,8 @@ function firstComplete() {
 }
 /** Periods with a cash-flow transaction; one without is a gap in the imports, not a quiet month. */
 function periodsWithData() {
-  return cached('withData', () => new Set(db.transactions.filter((t) => isCashflow(t) && !['savings', 'investment'].includes(accById(t.account_id)?.type)).map((t) => periodOf(t.book_date ?? t.date))));
+  // a generated card-abo purchase (manual_sub_id) makes no month (ledger Flows.real, natelling L7)
+  return cached('withData', () => new Set(db.transactions.filter((t) => isCashflow(t) && !t.manual_sub_id && !['savings', 'investment'].includes(accById(t.account_id)?.type)).map((t) => periodOf(t.book_date ?? t.date))));
 }
 /** Complete periods before `id` that have data, most recent first (max n). */
 function previousComplete(id, n = 6) {
@@ -512,12 +520,13 @@ function spreadInfo(t) {
   return { kind: 'spread', months: t.spread_months, monthly_cents: spreadAmounts(-t.amount_cents, t.spread_months)[0], from: first, to: shiftPeriod(first, t.spread_months - 1) };
 }
 
-function flows(pid) {
-  return cached('flows:' + pid, () => {
+// Eenmalig (ledger.py, 1.27): `typical` leaves the one-offs out, for every average, median and norm
+function flows(pid, typical = false) {
+  return cached('flows:' + pid + (typical ? ':t' : ''), () => {
     const { from, to } = periodBounds(pid);
     const splits = allSplits();
     const savingRows = [];
-    const res = { income: 0, unsortedIncome: 0, fixed: 0, daily: 0, saved: 0, invested: 0, unlinked: 0, repaid: 0, card: 0, spreadFixed: 0, spreadDaily: 0, cats: new Map(), incomeCats: new Map(), savedCats: new Map(), dailyByDay: new Map(), resultByDay: new Map(), repaidCats: new Map() };
+    const res = { income: 0, unsortedIncome: 0, fixed: 0, daily: 0, saved: 0, invested: 0, unlinked: 0, repaid: 0, aside: 0, once: 0, onceFixed: 0, onceBuilt: 0, onceIncome: 0, card: 0, spreadFixed: 0, spreadDaily: 0, cats: new Map(), incomeCats: new Map(), savedCats: new Map(), dailyByDay: new Map(), resultByDay: new Map(), repaidCats: new Map() };
     const unexplained = settlementUnexplained().map;
     const ccCat = catByKey('creditcard');
     const addCat = (map, id, cents) => {
@@ -552,6 +561,7 @@ function flows(pid) {
       }
       if (!isCashflow(t)) continue;
       if (links.has(t.id) || isSpread(t)) continue;
+      if (typical && t.once === 1) continue;
       const amt = t.amount_cents;
       if (t.kind === 'settlement') {
         const u = unexplained.get(t.id) || 0;
@@ -564,6 +574,8 @@ function flows(pid) {
       if (t.transfer_account_id && roleOf(accById(t.transfer_account_id)) === 'other' && ['saving', 'internal'].includes(c.grp)) {
         c = catByKey(amt < 0 ? 'kinderen' : 'inkomen-overig') || c;
       }
+      // a payment to an investment account is Belegd, whatever its bakje (natelling M1, 1.27)
+      if (acc?.type === 'checking' && accById(t.transfer_account_id)?.type === 'investment' && c.grp !== 'saving') c = catByKey('beleggen') || c;
       if (c.grp === 'internal') continue;
       // unsorted money in lowers daily spending (a tikkie); from € 500 it is income (services/ledger.py)
       if (c.key === 'unsorted' && amt >= 50000) { res_(t.date, amt); res.income += amt; res.unsortedIncome += amt; addCat(res.incomeCats, c.id, amt); continue; }
@@ -581,10 +593,19 @@ function flows(pid) {
         res.dailyByDay.set(t.date, (res.dailyByDay.get(t.date) || 0) - amt);
       } else if (c.grp === 'saving') { res.savedCats.set(c.id, (res.savedCats.get(c.id) || 0) - amt); savingRows.push(t); }
     }
-    applySaving(pid, res, savingRows);
+    applySaving(pid, res, savingRows, typical);
+    if (!typical && db.transactions.some((t) => t.once === 1)) {
+      const t = flows(pid, true);
+      res.once = (res.fixed + res.daily) - (t.fixed + t.daily);
+      res.onceFixed = res.fixed - t.fixed;
+      res.onceBuilt = builtOf(res) - builtOf(t);
+      res.onceIncome = res.income - t.income;
+    }
     return res;
   });
 }
+const typ = (pid) => flows(pid, true);
+const onceJson = (f) => ({ spent_cents: f.once, fixed_cents: f.onceFixed, daily_cents: f.once - f.onceFixed, built_cents: f.onceBuilt, income_cents: f.onceIncome });
 
 // Gespaard, the one definition (services/saving.py): net onto the savings accounts from their own
 // rows (checking-side transfers fill in a missing mirror) plus the rest of the saving bakjes:
@@ -593,7 +614,8 @@ const SAVING_KEYS = ['from_checking', 'from_elsewhere', 'to_checking', 'to_elsew
 const day0 = (t) => t.book_date ?? t.date;
 // txquery.UNLINKED_WHERE (1.24): not (or no longer) linked to a savings account by its number
 function isUnlinked(t) {
-  if (t.transfer_account_id != null) return false;
+  const to = accById(t.transfer_account_id);
+  if (t.transfer_account_id != null && !(to?.type === 'savings' && to.hidden)) return false;   // L3: a hidden one is no link
   if ((db.unlinked || []).includes(t.id)) return true;
   return accById(t.account_id)?.type === 'checking' && t.category_id === catByKey('sparen')?.id;
 }
@@ -611,6 +633,11 @@ function relinkSavings() {
       if (t.category_source !== 'user') t.category_id = catByKey(roleOf(hit) === 'other' ? (t.amount_cents < 0 ? 'kinderen' : 'inkomen-overig') : 'sparen').id;
     } else if (!hit && cur?.type === 'savings') {
       t.transfer_account_id = null; t.kind = 'normal';
+    }
+    // the account number leads (engine.classify, natelling HOOG-3): own savings stay saving
+    if (hit && roleOf(hit) !== 'other' && !(t.category_source === 'user' && catById(t.category_id)?.grp === 'saving')) {
+      t.category_id = catByKey('sparen').id;
+      if (t.category_source === 'user') t.category_source = 'heuristic';
     }
   }
 }
@@ -664,29 +691,45 @@ function savingAccounts(potjesOnly = false) {
 // Vermogensopbouw (saving.py apply, 1.25): Gespaard (savings accounts, by account number), Belegd
 // (bakje Beleggen or to an investment account), Afgelost (res.repaid). A Sparen row without the
 // link counts nowhere (`unlinked`); without any savings account bakje Sparen is the source.
-function applySaving(pid, res, rows) {
+function applySaving(pid, res, rows, typical = false) {
   const acc = savingAccounts();
   const sparen = catByKey('sparen')?.id, beleggen = catByKey('beleggen')?.id;
   let rest = 0, invested = 0, unlinked = 0;
   for (const t of rows) {
     if (acc && acc.counted.has(t.id)) continue;
     const v = -t.amount_cents;
-    if (t.category_id === beleggen || accById(t.transfer_account_id)?.type === 'investment') invested += v;
+    if (t.category_id === beleggen || accById(t.transfer_account_id)?.type === 'investment' || catById(t.category_id)?.saving_kind === 'invested') invested += v;
     else if (t.category_id === sparen && acc) unlinked += v;
     else rest += v;
   }
   const got = acc?.out.get(pid) || {};
   const s = Object.fromEntries([...SAVING_KEYS, 'to_investment', 'from_investment'].map((k) => [k, got[k] || 0]));
+  if (typical && acc) {                 // saving.once_minus: one-offs among the counted checking rows
+    const gone = onceMinus(acc.counted).get(pid) || {};
+    s.from_checking -= gone.from_checking || 0; s.to_checking -= gone.to_checking || 0;
+  }
   const net = s.from_checking + s.from_elsewhere - s.to_checking - s.to_elsewhere;
   res.saved = net + rest;
   res.invested = invested + s.to_investment - s.from_investment;
   res.unlinked = unlinked;
+  // what left the checking account for it (natelling HOOG-1): not what went from savings to elsewhere
+  res.aside = s.from_checking - s.to_checking + rest + invested + unlinked;
   res.saving = { ...Object.fromEntries(SAVING_KEYS.map((k) => [k, s[k]])), net, other: rest, unlinked,
     to_investment: s.to_investment, from_investment: s.from_investment, source: acc ? 'accounts' : 'bakjes' };
 }
 // Flows.built and Flows.net (ledger.py): the opbouw, and what is left after putting money aside
 const builtOf = (f) => f.saved + f.invested + f.repaid;
-const netOf = (f) => f.income - f.fixed - f.daily - f.saved - f.invested - f.unlinked;
+const netOf = (f) => f.income - f.fixed - f.daily - f.aside;
+function onceMinus(counted) {
+  const out = new Map();
+  for (const t of db.transactions) {
+    if (t.once !== 1 || !counted.has(t.id)) continue;
+    const pid = periodOf(t.book_date ?? t.date);
+    const e = out.get(pid) || { from_checking: 0, to_checking: 0 };
+    e[t.amount_cents < 0 ? 'from_checking' : 'to_checking'] += Math.abs(t.amount_cents); out.set(pid, e);
+  }
+  return out;
+}
 
 // goals.py _balance_check: the bank's own balances of an imported savings file, as a check on "erbij"
 function balanceCheck(accounts, months) {
@@ -704,7 +747,7 @@ function balanceCheck(accounts, months) {
 
 function cumulativeDaily(pid, upToIndex = null) {
   const p = periodObj(pid);
-  const f = flows(pid);
+  const f = typ(pid);                          // tempo leaves one-offs out (1.27)
   const out = [];
   let sum = 0;
   const n = upToIndex ?? p.days_total;
@@ -992,17 +1035,17 @@ function categoryAvg(catId, pid) {
   const prev = previousComplete(pid, 6);
   if (!prev.length) return 0;
   // "normaal" = the median of the previous complete months (services/summary.py _normal)
-  return Math.round(median(prev.map((p) => catValue(flows(p), catId))));
+  return Math.round(median(prev.map((p) => catValue(typ(p), catId))));
 }
 
 /** summary.spent_until / normal_until (H5): spending per bakje in the first `days` days of a
  *  period, without quarterly or yearly bills; the median over `history` per bakje. */
-function spentUntil(pid, days) {
+function spentUntil(pid, days, typical = true) {
   const nonMonthly = new Set();
   for (const it of recurringItems()) if (['quarterly', 'half-year', 'yearly'].includes(it.frequency)) for (const t of recTx.get(it.key) || []) nonMonthly.add(t.id);
   const limit = addDays(periodBounds(pid).from, days);
   const out = new Map();
-  for (const r of flows(pid).spendRows) {
+  for (const r of flows(pid, typical).spendRows) {
     if (r.txId != null && nonMonthly.has(r.txId)) continue;
     if (r.date < limit) out.set(r.id, (out.get(r.id) || 0) + r.cents);
   }
@@ -1019,7 +1062,7 @@ function overview(pid) {
   const f = flows(pid);
   const prev = previousComplete(pid, 6);
   const last3 = prev.slice(0, 3);
-  const avgIncome = last3.length ? Math.round(last3.reduce((s, x) => s + flows(x).income, 0) / last3.length) : 0;
+  const avgIncome = last3.length ? Math.round(last3.reduce((s, x) => s + typ(x).income, 0) / last3.length) : 0;
   const rec = recurringItems();
   const dt = dataToday();
   const rest = (it) => it.status !== 'ended' && it.next_date > dt && it.next_date <= p.to;
@@ -1048,7 +1091,7 @@ function overview(pid) {
   let left = null;
   let perDay = null;
   if (p.is_current && enoughHistory) {
-    left = Math.max(f.income, expected_income_cents || 0) - f.fixed - fixed_upcoming_cents - f.saved - f.invested - f.unlinked - saving_upcoming_cents - f.daily;
+    left = Math.max(f.income, expected_income_cents || 0) - f.fixed - fixed_upcoming_cents - f.aside - saving_upcoming_cents - f.daily;
     const remaining = p.days_total - p.day_index + 1;
     perDay = Math.round(left / Math.max(1, remaining));
   }
@@ -1104,6 +1147,7 @@ function overview(pid) {
     income_cents: f.income, unsorted_income_cents: f.unsortedIncome, expected_income_cents, fixed_cents: f.fixed, fixed_upcoming_cents, fixed_overdue_cents,
     salary_expected: salaryUp[0] || null,
     daily_cents: f.daily, irregular_cents: irregularIn(f), saved_cents: f.saved, invested_cents: f.invested, repaid_cents: f.repaid, built_cents: builtOf(f), saving_upcoming_cents,
+    unlinked_cents: f.unlinked, saving_source: savingAccounts() ? 'accounts' : 'bakjes', once: onceJson(f),
     left_cents: left, per_day_left_cents: perDay, net_cents: net, result_cents: f.income - f.fixed - f.daily,
     pace, categories, income, upcoming, insights: [], unsorted,
     balance: { checking_cents: checking, expected_end_cents: expectedEnd },
@@ -1124,12 +1168,13 @@ function yearOverview(year) {
     if (id <= cur) ids.push(id);
   }
   if (!ids.length) return null;
-  const sum = (list) => {
-    const out = { income: 0, unsortedIncome: 0, fixed: 0, daily: 0, saved: 0, invested: 0, unlinked: 0, repaid: 0, cats: new Map(), incomeCats: new Map() };
+  const sum = (list, typical = false) => {
+    const out = { income: 0, unsortedIncome: 0, fixed: 0, daily: 0, saved: 0, invested: 0, unlinked: 0, repaid: 0, aside: 0, once: 0, onceFixed: 0, onceBuilt: 0, onceIncome: 0, cats: new Map(), incomeCats: new Map() };
     for (const id of list) {
-      const f = flows(id);
+      const f = flows(id, typical);
       out.income += f.income; out.fixed += f.fixed; out.daily += f.daily; out.saved += f.saved; out.repaid += f.repaid;
-      out.invested += f.invested; out.unlinked += f.unlinked; out.unsortedIncome += f.unsortedIncome;
+      out.invested += f.invested; out.unlinked += f.unlinked; out.unsortedIncome += f.unsortedIncome; out.aside += f.aside;
+      out.once += f.once; out.onceFixed += f.onceFixed; out.onceBuilt += f.onceBuilt; out.onceIncome += f.onceIncome;
       for (const [k, map] of [['cats', f.cats], ['incomeCats', f.incomeCats]]) {
         for (const [cid, e] of map) {
           const o = out[k].get(cid) || { cents: 0, count: 0 };
@@ -1155,7 +1200,7 @@ function yearOverview(year) {
   let doneIds = ids.filter((id) => hasData(id) && id !== cur);
   if (!doneIds.length) doneIds = ids.filter(hasData).length ? ids.filter(hasData) : ids;
   const n = doneIds.length;
-  const avgT = sum(doneIds);
+  const avgT = sum(doneIds, true);            // averages leave one-offs out (1.27)
   const pmOf = (k) => Math.round(avgT[k] / n);
   const pmCat = (id) => Math.round((avgT.cats.get(id)?.cents || 0) / n);
   const q = sortQueue();
@@ -1170,6 +1215,7 @@ function yearOverview(year) {
     },
     income_cents: t.income, unsorted_income_cents: t.unsortedIncome, expected_income_cents: t.income, fixed_cents: t.fixed, fixed_upcoming_cents: 0,
     daily_cents: t.daily, irregular_cents: ids.reduce((a, id) => a + irregularIn(flows(id)), 0), saved_cents: t.saved, invested_cents: t.invested, repaid_cents: t.repaid, built_cents: t.built, saving_upcoming_cents: 0,
+    unlinked_cents: t.unlinked, saving_source: savingAccounts() ? 'accounts' : 'bakjes', once: onceJson(t),
     fixed_overdue_cents: 0, salary_expected: null,
     left_cents: null, per_day_left_cents: null, net_cents: t.net, result_cents: t.result,
     per_month: { income_cents: pmOf('income'), fixed_cents: pmOf('fixed'), daily_cents: pmOf('daily'), saved_cents: pmOf('saved'), invested_cents: pmOf('invested'), repaid_cents: pmOf('repaid'), built_cents: pmOf('built'), net_cents: pmOf('net'), result_cents: pmOf('result'), months: n },
@@ -1179,7 +1225,7 @@ function yearOverview(year) {
     months: ids.map((id) => {
       const f = flows(id);
       return { period: id, label: monthLabel(id), income_cents: f.income, fixed_cents: f.fixed, daily_cents: f.daily,
-        saved_cents: f.saved, invested_cents: f.invested, repaid_cents: f.repaid, built_cents: builtOf(f), net_cents: netOf(f), result_cents: f.income - f.fixed - f.daily, partial: id === cur };
+        saved_cents: f.saved, invested_cents: f.invested, repaid_cents: f.repaid, built_cents: builtOf(f), net_cents: netOf(f), result_cents: f.income - f.fixed - f.daily, partial: id === cur, once_cents: f.once, once_built_cents: f.onceBuilt };
     }),
     pace: null,
     categories: [...t.cats.entries()]
@@ -1265,7 +1311,7 @@ function outlook() {
   // typical daily spending per day: median per-day rate of the last six complete periods,
   // without credit-card settlement lumps (estimated separately)
   const fromPots = (f) => [...potCats].reduce((s, c) => s + Math.max(0, f.cats.get(c)?.cents || 0), 0);
-  const rates = hist.slice(0, 6).map((x) => Math.max(0, flows(x).daily - flows(x).spreadDaily - flows(x).card - fromPots(flows(x))) / periodObj(x).days_total);
+  const rates = hist.slice(0, 6).map((x) => Math.max(0, typ(x).daily - typ(x).spreadDaily - typ(x).card - fromPots(typ(x))) / periodObj(x).days_total);
   const rate = rates.length ? median(rates) : 0;
   const gd = goalsData();
   const goals = gd.goals;
@@ -1439,7 +1485,7 @@ function preventAdvice(f, periods, skip, proj) {
   const expected = new Map();
   for (const c of db.categories) {
     if (c.grp !== 'daily' || skip.has(c.id) || !PREVENT_EASY.includes(c.key)) continue;
-    const r = periods.length ? median(periods.map((x) => Math.max(0, flows(x).cats.get(c.id)?.cents || 0) / periodObj(x).days_total)) : 0;
+    const r = periods.length ? median(periods.map((x) => Math.max(0, typ(x).cats.get(c.id)?.cents || 0) / periodObj(x).days_total)) : 0;
     if (r > 0) expected.set(c.id, r * days);
   }
   const room = [...expected.values()].reduce((t, e) => t + e, 0);
@@ -1505,7 +1551,7 @@ function monthlyFixedCosts() {
   const live = -recurringItems().filter((it) => it.direction === 'out' && it.status !== 'ended' && catById(it.category_id)?.grp === 'fixed').reduce((s, it) => s + it.per_month_cents, 0);
   if (live > 0) return live;
   const h6 = previousComplete(currentPeriod(), 6);
-  return h6.length ? h6.reduce((s, x) => s + flows(x).fixed - flows(x).spreadFixed, 0) / h6.length : 0;
+  return h6.length ? h6.reduce((s, x) => s + typ(x).fixed - typ(x).spreadFixed, 0) / h6.length : 0;
 }
 
 /** Average real income and repayment per month over the last up to 12 complete periods
@@ -1513,8 +1559,8 @@ function monthlyFixedCosts() {
 function incomeAvg() {
   const hist = previousComplete(currentPeriod(), 12);
   if (hist.length < 2) return null;
-  return { income_cents: Math.round(hist.reduce((s, p) => s + flows(p).income - flows(p).unsortedIncome, 0) / hist.length),
-    repaid_cents: Math.round(hist.reduce((s, p) => s + flows(p).repaid, 0) / hist.length), months: hist.length };
+  return { income_cents: Math.round(hist.reduce((s, p) => s + typ(p).income - typ(p).unsortedIncome, 0) / hist.length),
+    repaid_cents: Math.round(hist.reduce((s, p) => s + typ(p).repaid, 0) / hist.length), months: hist.length };
 }
 
 /** The one "vaste lasten: x % van je inkomen" (services/health.py fixed_share): the full fixed
@@ -1526,7 +1572,7 @@ function fixedShare(monthlyFixed) {
 
 /** Normal daily spending per month (services/outlook.py monthly_daily). */
 function monthlyDailyCosts() {
-  const vals = previousComplete(currentPeriod(), 6).map((x) => flows(x).daily - flows(x).spreadDaily);
+  const vals = previousComplete(currentPeriod(), 6).map((x) => typ(x).daily - typ(x).spreadDaily);
   return vals.length ? Math.max(0, median(vals)) : 0;
 }
 /** What a month costs when the income stops: fixed plus normal daily (services/outlook.py monthly_costs). */
@@ -1547,7 +1593,7 @@ function checksData() {
   let coverage = null;
   if (hist.length) {
     const spent = new Map();
-    for (const p of hist) for (const [id, e] of flows(p).cats) spent.set(id, (spent.get(id) || 0) + e.cents);
+    for (const p of hist) for (const [id, e] of typ(p).cats) spent.set(id, (spent.get(id) || 0) + e.cents);
     const total = [...spent.values()].filter((v) => v > 0).reduce((s, v) => s + v, 0);
     const unknown = ['unsorted', 'contant', 'overig', 'creditcard'].map((key) => {
       const id = catByKey(key)?.id;
@@ -1643,7 +1689,7 @@ function besparenData() {
     .filter((c) => c.grp === 'daily' && !['unsorted', 'creditcard'].includes(c.key))
     .map((c) => {
       // median month, without spread parts and waardeverlies (services/besparen.py _higher)
-      const habit = (p) => (flows(p).cats.get(c.id)?.cents || 0) - periodParts(p).filter((x) => x.category_id === c.id).reduce((a, x) => a + x.cents, 0);
+      const habit = (p) => (typ(p).cats.get(c.id)?.cents || 0) - periodParts(p).filter((x) => x.category_id === c.id).reduce((a, x) => a + x.cents, 0);
       return { category_id: c.id, now: median(recent.map(habit)), then: median(before.map(habit)) };
     })
     .filter((x) => x.then > 0 && x.now - x.then >= 2500 && x.now >= x.then * 1.15)
@@ -1679,7 +1725,7 @@ function health(buffer) {
   if (hist.length < 2) return null;
   const n = hist.length;
   if (!hist.some((p) => flows(p).fixed || flows(p).daily)) return null;   // no spending seen yet
-  const avg = (fn) => hist.reduce((s, p) => s + fn(flows(p)), 0) / n;
+  const avg = (fn) => hist.reduce((s, p) => s + fn(typ(p)), 0) / n;      // without one-offs (1.27)
   const income = avg((f) => f.income - f.unsortedIncome);   // unsorted ≥ € 500 stays out until sorted (M12)
   // what was really paid, gem. over the window (health.py, H4 audit 2026-12)
   const fixed = avg((f) => f.fixed);
@@ -1706,7 +1752,7 @@ function health(buffer) {
     buffer: buffer ? { months: buffer.months, target_months: buffer.target_months, saved_cents: buffer.saved_cents, target_cents: buffer.target_cents, source: buffer.source } : null,
     housing: { cents: r(housing), share: share(housing) },
     fixed: { cents: r(fixed), share: share(fixed) },
-    saving: { cents: r(built), share: share(built), saved_cents: r(saved), invested_cents: r(invested), repaid_cents: r(repaid) },
+    saving: { cents: r(built), share: share(built), saved_cents: r(saved), invested_cents: r(invested), repaid_cents: r(repaid), norm_share: share(saved + invested) },
     debts: { known: debts.length > 0, total_cents: debts.reduce((s, d) => s + d.cents, 0), items: debts, unlisted: unlistedLoans(), later: laterPayments() },
   };
 }
@@ -1731,7 +1777,7 @@ function insights(o, prev) {
     // the running month: the same "normaal tot nu toe" as the chip (H5)
     if (p.is_current && (!o.pace || o.pace.actual.length < 7)) break;
     const normal = p.is_current ? c.normal_so_far_cents || 0 : c.avg_cents;
-    const diff = c.spent_cents - normal;
+    const diff = (typ(p.id).cats.get(c.category_id)?.cents || 0) - normal;     // a one-off is no spike (1.27)
     if (cat(c.category_id).key === 'unsorted') continue;
     if (normal > 0 && diff > 5000 && diff > normal * 0.2 && prev.length >= 3) {
       spikes++;
@@ -1768,7 +1814,7 @@ function insights(o, prev) {
   const loOver = lo ? lo.income - lo.fixed - lo.daily : 0;
   if (lo && loOver >= 5000 && previousComplete(currentPeriod(), 1000).includes(lo.id)) {
     let title = `${euros(loOver)} over in ${MONTHS[Number(lo.id.slice(5)) - 1]}`;
-    const aside = lo.saved + lo.invested + lo.unlinked;      // already to savings or investing
+    const aside = lo.aside;                                   // what already left checking for saving or investing
     const spare = p.is_current && aside >= 0 ? Math.min(loOver - aside, o.free ? o.free.total_cents : Infinity) : 0;
     if (spare >= 5000 && !o.checking_warning) title += `: ${euros(spare)} naar een potje?`;
     out.push({ id: 'left-' + lo.id, kind: 'left_over', tone: 'good', emoji: '🎉', title, value_cents: loOver, link: '/potjes', rank: 80 });
@@ -1780,7 +1826,7 @@ function insights(o, prev) {
     let income = 0, built = 0, when = null, rid = null;
     if (p.is_current) {
       const ids = done.filter((x) => x.slice(0, 4) === p.id.slice(0, 4));
-      if (ids.length >= 2) { income = ids.reduce((s, x) => s + flows(x).income, 0); built = ids.reduce((s, x) => s + builtOf(flows(x)), 0); when = 'Dit jaar'; rid = `${p.id.slice(0, 4)}:${ids.length}`; }
+      if (ids.length >= 2) { income = ids.reduce((s, x) => s + typ(x).income, 0); built = ids.reduce((s, x) => s + builtOf(typ(x)), 0); when = 'Dit jaar'; rid = `${p.id.slice(0, 4)}:${ids.length}`; }
     } else if (done.includes(p.id)) { income = o.income_cents; built = o.built_cents; when = `In ${MONTHS[Number(p.id.slice(5)) - 1]}`; rid = p.id; }
     if (when && income > 0 && built > 0 && built / income >= 0.02) out.push({ id: 'rate-' + rid, kind: 'savings_rate', tone: 'good', emoji: '🏗️', title: `${when} ${Math.round((built / income) * 100)}% van je inkomen naar vermogensopbouw`, value_cents: built, link: '/transacties/inzichten', rank: 35 });
   }
@@ -1842,7 +1888,7 @@ function trends(n) {
     const pid = shiftPeriod(cur, -i);
     if (pid < firstPeriod()) continue;
     const f = flows(pid);
-    periods.push({ period: pid, label: monthLabel(pid), income_cents: f.income, fixed_cents: f.fixed, daily_cents: f.daily, saved_cents: f.saved, invested_cents: f.invested, repaid_cents: f.repaid, built_cents: builtOf(f), net_cents: netOf(f), result_cents: f.income - f.fixed - f.daily, partial: pid === cur || pid === firstPeriod() });
+    periods.push({ period: pid, label: monthLabel(pid), income_cents: f.income, fixed_cents: f.fixed, daily_cents: f.daily, saved_cents: f.saved, invested_cents: f.invested, repaid_cents: f.repaid, built_cents: builtOf(f), net_cents: netOf(f), result_cents: f.income - f.fixed - f.daily, partial: pid === cur || pid === firstPeriod(), once_cents: f.once, once_built_cents: f.onceBuilt });
   }
   // like services/summary.py trends: Creditcard (the unexplained part) and Nog te sorteren count too
   const catIds = db.categories.filter((c) => ['fixed', 'daily'].includes(c.grp) || ['creditcard', 'unsorted'].includes(c.key)).map((c) => c.id);
@@ -1888,6 +1934,33 @@ function reviewBaseline(cands) {
   db.reviewed ||= {};
   for (const i of cands) if (i.status !== 'new') db.reviewed[i.key] = 'recurring';
   db.review_baseline = true;
+}
+
+// review.once_candidates (1.27): eenmalig? At least € 1.000 and more than 3× the bakje's normal
+// month (median of the last twelve complete months), an extra aflossing, or a large deposit onto
+// the savings account (more than 3× what normally goes there). Answered = `once` is set.
+function onceCandidates() {
+  const since = addDays(db.today, -365);
+  const hist = previousComplete(currentPeriod(), 12);
+  const med = (xs) => (xs.length ? median(xs) : 0);
+  const out = [];
+  for (const t of db.transactions) {
+    if (t.once != null || t.amount_cents >= 0 || t.kind === 'settlement' || !isCashflow(t) || isSpread(t) || possessionLinks().has(t.id)) continue;
+    const d = t.book_date ?? t.date;
+    if (d < since) continue;
+    const c = catById(t.category_id);
+    const amt = -t.amount_cents;
+    let reason = null;
+    if (c?.grp === 'fixed' && extraOf(t) > 0) reason = 'extra';
+    else if (['fixed', 'daily'].includes(c?.grp) && amt >= 100000) {
+      if (hist.length && amt > 3 * med(hist.map((p) => typ(p).cats.get(c.id)?.cents || 0))) reason = 'large';
+    } else if (c?.grp === 'saving' && accById(t.account_id)?.type === 'checking' && accById(t.transfer_account_id)?.type === 'savings' && amt >= 100000) {
+      if (hist.length && amt > 3 * Math.max(0, med(hist.map((p) => typ(p).aside)))) reason = 'saved';
+    }
+    if (reason) out.push({ kind: 'once', key: 'once:' + t.id, tx_id: t.id, reason, name: t.merchant_name || t.description || 'Betaling',
+      amount_cents: t.amount_cents, date: d, category_id: t.category_id, spreadable: ['fixed', 'daily'].includes(c?.grp) && reason !== 'extra' });
+  }
+  return out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
 }
 
 function reviewQueue() {
@@ -1941,13 +2014,16 @@ function reviewQueue() {
       tx_ids: st.stale.map((x) => x.id) } : null;
   }).filter(Boolean);
   // transfers not linked to a savings account by its account number (review._unlinked, 1.24)
-  const loose = db.transactions.filter(isUnlinked);
+  // without a savings account bakje Sparen is the source of Gespaard: nothing to link (natelling M2)
+  const hasSav = db.accounts.some((a) => a.type === 'savings' && !a.hidden && ['pots', 'fixed'].includes(roleOf(a)));
+  const loose = hasSav ? db.transactions.filter(isUnlinked) : [];
   const looseTotal = loose.reduce((s2, t) => s2 + t.amount_cents, 0);
   const looseKey = `unlinked:${loose.length}|${looseTotal}`;
   const unlinked = loose.length && !done[looseKey] ? [{ kind: 'unlinked', key: looseKey, name: loose.length === 1 ? '1 overboeking' : `${loose.length} overboekingen`, count: loose.length, total_cents: looseTotal,
-    since: loose.reduce((m, t) => (day0(t) < m ? day0(t) : m), day0(loose[0])), until: loose.reduce((m, t) => (day0(t) > m ? day0(t) : m), day0(loose[0])) }] : [];
-  const counts = { own: own.length, pots: pots.length, card: card.length, unlinked: unlinked.length, merchants: sortQueue().length, recurring: rec.length, price: price.length };
-  return { items: [...own, ...pots, ...card, ...unlinked, ...rec, ...price], counts, total: counts.own + counts.pots + counts.card + counts.unlinked + counts.merchants + counts.recurring + counts.price };
+    since: loose.reduce((m, t) => (day0(t) < m ? day0(t) : m), day0(loose[0])), until: loose.reduce((m, t) => (day0(t) > m ? day0(t) : m), day0(loose[0])), tx_ids: loose.map((t) => t.id) }] : [];
+  const once = onceCandidates();
+  const counts = { own: own.length, pots: pots.length, card: card.length, unlinked: unlinked.length, merchants: sortQueue().length, recurring: rec.length, once: once.length, price: price.length };
+  return { items: [...own, ...pots, ...card, ...unlinked, ...rec, ...once, ...price], counts, total: counts.own + counts.pots + counts.card + counts.unlinked + counts.merchants + counts.recurring + counts.once + counts.price };
 }
 
 /* ======================================================================================
@@ -2156,15 +2232,15 @@ const MOVE_MIN = 1000;
 const FUEL_MCC = ['5541', '5542'];
 
 /** Spending in a bakje in a period, without fuel (goals.py spent_in / fuel_ids). */
-function potSpent(cid, pid) {
+function potSpent(cid, pid, typical = false) {
   const { from, to } = periodBounds(pid);
   const fuel = db.transactions.filter((t) => t.category_id === cid && t.date >= from && t.date <= to && FUEL_MCC.includes(String(t.mcc || '')))
     .reduce((s, t) => s - t.amount_cents, 0);
-  return Math.max(0, (flows(pid).cats.get(cid)?.cents || 0) - fuel);
+  return Math.max(0, (flows(pid, typical).cats.get(cid)?.cents || 0) - fuel);
 }
 
 function learnedPattern(cid) {
-  const byMonth = new Map(previousComplete(currentPeriod(), 12).map((p) => [Number(p.slice(5, 7)), potSpent(cid, p)]));
+  const byMonth = new Map(previousComplete(currentPeriod(), 12).map((p) => [Number(p.slice(5, 7)), potSpent(cid, p, true)]));
   const vals = [...byMonth.values()];
   if (!vals.some((v) => v > 0)) return null;
   const mean = vals.reduce((s, v) => s + v, 0) / vals.length;
@@ -2462,7 +2538,10 @@ function goalsData() {
       const keys = [...SAVING_KEYS, 'interest'];
       const rowOf = (x) => ({ from_checking: 0, from_elsewhere: 0, to_checking: 0, to_elsewhere: 0, interest: 0, ...(potAcc?.out.get(x) || {}) });
       const perOf = (x) => { const r = rowOf(x); return potAcc ? r.from_checking + r.from_elsewhere + r.interest - r.to_checking - r.to_elsewhere : flows(x).savedCats.get(sparen) || 0; };
-      const saved = Math.round(recent.reduce((s, x) => s + perOf(x), 0) / n);
+      // the average leaves one-offs out (a bonus put on the savings account, 1.27)
+      const gone = potAcc ? onceMinus(potAcc.counted) : new Map();
+      const typOf = (x) => (potAcc ? perOf(x) - (gone.get(x)?.from_checking || 0) + (gone.get(x)?.to_checking || 0) : typ(x).savedCats.get(sparen) || 0);
+      const saved = Math.round(recent.reduce((s, x) => s + typOf(x), 0) / n);
       const flow = Object.fromEntries(keys.map((k) => [k + '_cents', Math.round(recent.reduce((s, x) => s + rowOf(x)[k], 0) / n)]));
       const per_month = [...recent].reverse().map((x) => { const b = periodBounds(x); return { period: x, from: b.from, to: b.to, cents: perOf(x) }; });
       // transfers to or from savings sorted in a spending or income bakje (goals.py misfiled_transfers)
@@ -2472,6 +2551,7 @@ function goalsData() {
         savings_flow: flow, source, misfiled_ids: misfiled, difference_cents: saved - advice, months: n,
         window: { from: per_month[0].from, to: per_month[n - 1].to }, per_month,
         accounts: potAccounts.map((a) => ({ id: a.id, name: a.name, iban: a.iban || null })),
+        interest_known: !!potAcc && potAccounts.length > 0 && potAccounts.every((a) => db.transactions.some((t) => t.account_id === a.id && !t.manual)),
         balance_check_cents: balanceCheck(potAccounts, per_month) };
     }
     const suggestions = [];
@@ -2486,7 +2566,7 @@ function goalsData() {
       for (const key of ['vakantie', 'kleding', 'cadeaus', 'huis-tuin']) {
         const c = catByKey(key);
         if (!c || linked.has(c.id) || goals.some((g) => g.name.toLowerCase().split(/\s+/).includes(c.name.toLowerCase().split(/\s+/)[0]))) continue;
-        const months = hist12.map((p) => Math.max(0, flows(p).cats.get(c.id)?.cents || 0));
+        const months = hist12.map((p) => Math.max(0, typ(p).cats.get(c.id)?.cents || 0));
         const total = months.reduce((s, x) => s + x, 0);
         if (total < 30000 || Math.max(...months) < 0.35 * total) continue;
         irr.push({ kind: 'irregular', pot_kind: 'season', name: c.name, emoji: c.emoji, target_cents: Math.ceil(total / 5000) * 5000, target_date: null, category_id: c.id,
@@ -2698,6 +2778,17 @@ function splitRegularDates() {
   });
 }
 // the repaid part of one linked payment (services/ledger.py)
+// ledger.py r["extra"]: the extra aflossing in a linked payment (a one-off suggestion, 1.27)
+function extraOf(t) {
+  const amt = -t.amount_cents;
+  const sp = mortgageSplit();
+  const share = sp && sp.key === t.merchant_key ? sp.share : allSplits().get(t.merchant_key);
+  if (!share || amt <= 0 || accById(t.account_id)?.type !== 'checking') return 0;
+  const usual = splitRegular().get(t.merchant_key) ?? amt;
+  if (amt <= EXTRA_PAYMENT * usual) return 0;
+  const alone = (splitRegularDates().get(t.merchant_key) || []).some((d) => Math.abs(daysBetween(d, t.book_date ?? t.date)) <= EXTRA_NEAR_DAYS);
+  return amt - (alone ? 0 : usual);
+}
 function repaidOf(t) {
   const amt = -t.amount_cents;
   const sp = mortgageSplit();
@@ -3029,18 +3120,18 @@ function recapRange({ period, year }) {
 }
 
 function rangeTotals(periods) {
-  const t = { income_cents: 0, fixed_cents: 0, daily_cents: 0, saved_cents: 0, repaid_cents: 0, result_cents: 0, net_cents: 0, invested_cents: 0, built_cents: 0 };
+  const t = { income_cents: 0, fixed_cents: 0, daily_cents: 0, saved_cents: 0, repaid_cents: 0, result_cents: 0, net_cents: 0, invested_cents: 0, built_cents: 0, once_cents: 0, once_built_cents: 0 };
   const cats = new Map();
-  let unlinked = 0;
+  let aside = 0;
   for (const p of periods) {
     const f = flows(p);
     t.income_cents += f.income; t.fixed_cents += f.fixed; t.daily_cents += f.daily; t.saved_cents += f.saved; t.repaid_cents += f.repaid;
-    t.invested_cents += f.invested; unlinked += f.unlinked;
+    t.invested_cents += f.invested; aside += f.aside; t.once_cents += f.once; t.once_built_cents += f.onceBuilt;
     for (const [id, e] of f.cats) cats.set(id, (cats.get(id) || 0) + e.cents);
   }
   // over / tekort is the one result (SPEC 9): saving is not spending
   t.result_cents = t.income_cents - t.fixed_cents - t.daily_cents;
-  t.net_cents = t.result_cents - t.saved_cents - t.invested_cents - unlinked;
+  t.net_cents = t.result_cents - aside;           // what left the checking account (HOOG-1)
   t.built_cents = t.saved_cents + t.invested_cents + t.repaid_cents;
   return { t, cats };
 }
@@ -3093,7 +3184,7 @@ function recap(q) {
     ...(() => {
       const done = new Set(previousComplete(currentPeriod(), 1000));
       const full = r.periods.filter((p) => done.has(p));
-      return { per_month_cents: full.length ? Math.round(full.reduce((s, p) => s + flows(p).fixed, 0) / full.length) : r.periods.reduce((s, p) => s + flows(p).fixed, 0), months: full.length };
+      return { per_month_cents: full.length ? Math.round(full.reduce((s, p) => s + typ(p).fixed, 0) / full.length) : r.periods.reduce((s, p) => s + flows(p).fixed, 0), months: full.length };
     })(),
     new: fixedItems.filter((i) => { const f = (recTx.get(i.key) || [])[0]?.date; return f && f >= r.from && f <= r.to && daysBetween(firstDay, f) >= 75; }),
     ended: items.filter((i) => i.status === 'ended' && i.last_date >= r.from && i.last_date <= r.to),
@@ -3115,7 +3206,7 @@ function recap(q) {
     const target = g.target_cents || 0;
     return { id: g.id, name: g.name, emoji: g.emoji, added_cents: added, saldo_cents: saldo, target_cents: target, reached: target > 0 && saldo >= target };
   }).filter(Boolean);
-  const savings = { saved_cents: totals.saved_cents, invested_cents: totals.invested_cents, repaid_cents: totals.repaid_cents, built_cents: totals.built_cents,
+  const savings = { saved_cents: totals.saved_cents, invested_cents: totals.invested_cents, repaid_cents: totals.repaid_cents, built_cents: totals.built_cents, once: { built_cents: totals.once_built_cents },
     rate: totals.income_cents > 0 ? Math.round(Math.min(1, Math.max(0, totals.built_cents / totals.income_cents)) * 10000) / 10000 : 0, goals };
   // the vermogen on the day before the period and on its last day (or today): the period's own
   // days, not calendar months (recap._networth, H1 audit 2026-12)
@@ -3149,6 +3240,8 @@ function recap(q) {
     kind: r.kind, label: r.label, from: r.from, to: r.to, complete: r.complete, totals,
     previous: prev ? { label: prev.range.label, ...prev.t } : null,
     categories, movers, merchants, largest,
+    // Eenmalig (1.27): the one-offs of this stretch
+    once: db.transactions.filter((x) => x.once === 1 && isCashflow(x) && !isSpread(x) && r.periods.includes(periodOf(x.book_date ?? x.date))).sort((a, b) => (a.date < b.date ? -1 : 1)).map(serializeTx),
     counts: { payments: counted.length, merchants: new Set(counted.map((x) => x.merchant_key)).size, days_without_spending: dws },
     recurring, savings, networth: nw, months, highlights: hl.slice(0, 6),
   };
@@ -3377,7 +3470,16 @@ const ROUTES = [
       if (m && (t.amount_cents >= 0 || !['fixed', 'daily'].includes(catById(t.category_id)?.grp))) fail(400, 'spread_not_spending', 'Alleen een uitgave kun je over maanden verdelen.');
       if (m && possessionLinks().has(t.id)) fail(400, 'spread_possession', 'Deze betaling hoort bij een bezitting.');
       t.spread_months = m;
+      if (m) t.once = 0;                     // uitsmeren is a choice next to eenmalig (1.27)
       touch();
+    }
+    if (body.once !== undefined) {
+      t.once = body.once == null ? null : body.once ? 1 : 0;
+      if (body.once) t.spread_months = null;
+      touch();
+    }
+    if (body.category_id !== undefined && savingsLinked(t) && catById(body.category_id)?.grp !== 'saving') {
+      fail(400, 'savings_linked', 'Geld naar je spaarrekening blijft sparen: het rekeningnummer bepaalt het.');
     }
     let updated = 1;
     const scope = body.apply_scope || (body.apply_to_merchant === false ? 'one' : 'merchant');
@@ -3445,7 +3547,7 @@ const ROUTES = [
     for (const t of db.transactions) {
       if (!ids.has(t.id)) continue;
       n++;
-      if (body.category_id) { t.category_id = body.category_id; t.category_source = 'user'; }
+      if (body.category_id && !(savingsLinked(t) && catById(body.category_id)?.grp !== 'saving')) { t.category_id = body.category_id; t.category_source = 'user'; }
       if (body.add_tag_ids?.length || body.remove_tag_ids?.length) {
         const cur = new Set(tagIdsOf(t.id));
         (body.add_tag_ids || []).forEach((x) => cur.add(x));
@@ -3477,7 +3579,7 @@ const ROUTES = [
   ['POST', /^\/categories$/, ({ body }) => {
     if (!body.name) fail(400, 'invalid', 'Geef het bakje een naam.');
     const id = ++db.seq.category;
-    const c = { id, key: `custom-${id}`, name: body.name, emoji: body.emoji || '📦', color: body.color || 'gray', grp: ['fixed', 'daily', 'income', 'saving'].includes(body.grp) ? body.grp : 'daily', sort: id, hidden: 0, builtin: 0 };
+    const c = { id, key: `custom-${id}`, name: body.name, emoji: body.emoji || '📦', color: body.color || 'gray', grp: ['fixed', 'daily', 'income', 'saving'].includes(body.grp) ? body.grp : 'daily', sort: id, hidden: 0, builtin: 0, saving_kind: null };
     db.categories.push(c);
     return ok(c, 201);
   }],
@@ -3485,6 +3587,11 @@ const ROUTES = [
     const c = need(catById(id));
     for (const k of ['name', 'emoji', 'color', 'hidden', 'sort']) if (body[k] !== undefined) c[k] = body[k];
     if (body.grp && !c.builtin) c.grp = body.grp;
+    if (body.saving_kind != null) {
+      if (c.grp !== 'saving' || ['sparen', 'beleggen'].includes(c.key)) fail(400, 'not_own_saving', 'Alleen een eigen spaarbakje kan Gespaard of Belegd zijn.');
+      c.saving_kind = body.saving_kind;
+    }
+    touch();
     return ok({ ...c });
   }],
   ['DELETE', /^\/categories\/(\d+)$/, ({ params: [id] }) => {

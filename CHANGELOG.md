@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.27.0 — 2026-12-07
+
+Eenmalig
+- Een betaling kan eenmalig zijn: hij telt in zijn eigen maand ("waarvan eenmalig € X" bij de hero, de tegels en Inzichten), maar niet in gemiddelden, normaal, tempo, Hoe staan we ervoor, 12 mnd en Potjes "erbij".
+- Beoordelen vraagt "Eenmalig?" bij een uitgave vanaf € 1.000 die meer dan drie keer normaal is voor zijn bakje, bij een extra aflossing en bij een grote storting op je spaarrekening: Eenmalig, Gewoon of Uitsmeren.
+- Bij een betaling: Gewoon, Eenmalig, Uitsmeren of Bezitting. Een storting op je spaarrekening krijgt een schakelaar Eenmalig.
+- Een extra aflossing of grote storting telt in de opbouw van die maand, niet in de gemiddelde opbouw.
+- Terugblik: een lijst Eenmalig.
+
+Het rekeningnummer beslist
+- Een overboeking naar je eigen spaar- of depositorekening is altijd sparen, ook als je hem eerder in een uitgavebakje zette. Je kunt hem niet meer in een uitgavebakje zetten.
+- Naar je beleggingsrekening is altijd Belegd.
+- Over na sparen en Nog te besteden tellen alleen wat van je betaalrekening ging. Een keuken die je van je spaarrekening betaalt, maakt je maand niet krapper.
+
+Vermogensopbouw
+- De opbouwtegel toont "niet gekoppeld € X" voor Sparen-betalingen zonder rekeningnummer. In Beoordelen kun je ze een uitgave maken.
+- Zonder spaarrekening in Cents: "schatting uit bakje Sparen", en geen vraag over niet gekoppelde betalingen. Bij je eerste spaarrekening zegt Cents wat er verandert.
+- Hoe staan we ervoor: de vuistregel van 10% gaat over gespaard en belegd; aflossen heeft geen norm.
+- Een eigen spaarbakje kan Gespaard of Belegd zijn.
+- Inzichten 12 mnd: de laatste twaalf volle maanden.
+- Potjes: "Bekijk overboekingen" toont de maanden van "erbij". Met "zonder rente" als het bestand van de spaarrekening ontbreekt, en hoeveel maanden zonder gegevens.
+- Terugblik: vermogen groeit ook door rente, koers en waarde; vermogensopbouw is alleen wat je zelf opzij zette.
+- Hoe vers je gegevens zijn, volgt je betaalrekening.
+
 ## 1.26.0 — 2026-12-07
 
 Elk getal zegt over welke maanden het gaat

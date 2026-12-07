@@ -323,6 +323,10 @@ function deltaText(d, span) {
 
 /* ---------- Suggestions ---------- */
 
+/** The first savings account changes where Gespaard comes from (natelling M2): say so once. */
+const hasSavings = () => (getState().boot?.accounts || []).some((a) => a.type === 'savings' && !a.hidden && a.role !== 'other');
+const CLIFF = 'Gespaard komt nu van je spaarrekening. Sparen zonder dit rekeningnummer telt niet meer mee.';
+
 function Suggestion({ s }) {
   const [busy, setBusy] = useState(false);
   const question = s.type === 'savings'
@@ -330,10 +334,11 @@ function Suggestion({ s }) {
     : `Beleg je bij ${s.name || s.counterparty_name}?`;
   const yes = async () => {
     setBusy(true);
+    const first = s.type === 'savings' && !hasSavings();
     try {
       await api.createAccount({ name: s.type === 'savings' ? (s.name || 'Spaarrekening') : (s.name || 'Beleggingen'), type: s.type, iban: s.iban || undefined, match: s.match?.length ? s.match : undefined });
       invalidate();
-      toast({ text: s.type === 'savings' ? 'Spaarrekening toegevoegd' : 'Beleggingsrekening toegevoegd' });
+      toast({ text: first ? `Spaarrekening toegevoegd. ${CLIFF}` : s.type === 'savings' ? 'Spaarrekening toegevoegd' : 'Beleggingsrekening toegevoegd', duration: first ? 8000 : undefined });
     } catch (err) {
       setBusy(false);
       toast({ text: err.message, icon: 'warning' });
@@ -396,6 +401,7 @@ export function AccountSheet({ close, account = null }) {
   const save = async () => {
     if (!name.trim() || busy) return;
     setBusy(true);
+    const first = type === 'savings' && account?.type !== 'savings' && !hasSavings();
     try {
       let id = account?.id;
       if (isNew) {
@@ -412,6 +418,7 @@ export function AccountSheet({ close, account = null }) {
       }
       invalidate();
       close();
+      if (first) toast({ text: CLIFF, icon: 'info', duration: 8000 });
     } catch (err) {
       setBusy(false);
       toast({ text: err.message, icon: 'warning' });

@@ -19,5 +19,12 @@ export const opbouwText = (x) => OPBOUW.filter(([k]) => x[k]).map(([k, l]) => `$
 
 /** The three parts, one per line (a tile or a stat). `all`: also the parts that are zero. */
 export function OpbouwLines({ x, all = true }) {
-  return OPBOUW.filter(([k]) => all || x[k]).map(([k, l]) => html`<span class="opb-line num" key=${k}>${l} ${euros(x[k] || 0)}</span>`);
+  const lines = OPBOUW.filter(([k]) => all || x[k]).map(([k, l]) => html`<span class="opb-line num" key=${k}>${l} ${euros(x[k] || 0)}</span>`);
+  // without a savings account Gespaard is bakje Sparen: an estimate (natelling M2)
+  if (x.saving_source === 'bakjes' && x.saved_cents) lines.push(html`<span class="opb-line opb-note" key="est">schatting uit bakje Sparen</span>`);
+  // bakje Sparen without the link to a savings account counts nowhere: shown so the sum closes (M6)
+  if (x.unlinked_cents > 0) lines.push(html`<span class="opb-line opb-note num" key="unl">niet gekoppeld ${euros(x.unlinked_cents)}</span>`);
+  // Eenmalig (1.27): counts in this month's opbouw, not in the average
+  if (x.once?.built_cents > 0) lines.push(html`<span class="opb-line opb-note num" key="once">waarvan eenmalig ${euros(x.once.built_cents)}</span>`);
+  return lines;
 }

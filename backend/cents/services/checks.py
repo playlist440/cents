@@ -34,7 +34,7 @@ def coverage(lg: ledger_mod.Ledger) -> dict | None:
         return None
     spent: dict[int, int] = {}
     for p in history:
-        for r in lg.flows_for(p).rows:
+        for r in lg.typical_for(p).rows:
             grp, cid, value = r["bucket"]
             if grp in (FIXED, DAILY):
                 spent[cid] = spent.get(cid, 0) + value

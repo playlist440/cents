@@ -34,6 +34,7 @@ class Context:
     rules: dict[str, dict] = field(default_factory=dict)
     own_rules: list[dict] = field(default_factory=list)
     assumptions: dict = field(default_factory=lambda: copy.deepcopy(assumptions_service.DEFAULTS))
+    cat_grp: dict[int, str] = field(default_factory=dict)
 
     @classmethod
     def load(cls, conn: sqlite3.Connection, lib: Library | None = None) -> "Context":
@@ -41,7 +42,7 @@ class Context:
         return cls(lib=lib or get_library(), accounts=transfers.load_accounts(conn),
                    cat_ids=db.category_ids(conn), rules=rules,
                    own_rules=sort_own_rules(db.rows(conn, "SELECT * FROM own_rules")),
-                   assumptions=assumptions_service.get(conn))
+                   assumptions=assumptions_service.get(conn), cat_grp=db.category_groups(conn))
 
     def own_rule_for(self, tx: dict) -> dict | None:
         return next((r for r in self.own_rules if own_rule_matches(r, tx)), None)
@@ -176,6 +177,16 @@ def classify(tx: dict, ctx: Context) -> Result:
         if cid is None:
             return None
         return Result(cid, source, kind, transfer_account_id, reason)
+
+    # The account number leads (1.27, the user's choice 2026-12-07): money to or from an own savings
+    # or deposito account is saving, never spending or income, also when a bakje was chosen by
+    # hand (it would count twice: as spending and as Gespaard). A saving bakje of one's own stays.
+    if transfer_category == "sparen":
+        if tx.get("category_source") == "user" and ctx.cat_grp.get(tx.get("category_id")) == "saving":
+            return Result(tx["category_id"], "user", kind, transfer_account_id, "user")
+        result = done("sparen", "heuristic", "transfer")
+        if result:
+            return result
 
     if tx.get("category_source") == "user" and tx.get("category_id"):
         return Result(tx["category_id"], "user", kind, transfer_account_id, "user")

@@ -21,6 +21,7 @@ import { EmojiTile } from '../components/EmojiTile.js';
 import { toast } from '../components/Toast.js';
 import { colorVar } from '../colors.js';
 import { BakjeGrid, METHOD_LABEL } from './_tx.js';
+import { openBakjePopover } from './_txdesk.js';
 import { useDrawIn, spring } from '../anim.js';
 
 export function Sorteren() {
@@ -111,6 +112,11 @@ export function Sorteren() {
   const answer = (act, target) => {
     const it = st.current.queue?.[st.current.i];
     if (!it || !act) return;
+    if (act.pick) {                    // first a bakje (Niet gekoppeld: "Is een uitgave", natelling M6)
+      const anchor = target || answersRef.current;
+      if (anchor) openBakjePopover(anchor, { sign: 'out', title: it.name, onPick: (c) => answer(act.pick(c), target) });
+      return;
+    }
     if (target) fly(cardRef.current, target); else flyOff(cardRef.current, 1);
     advance((cur) => ({ done: cur.done + 1, history: [...cur.history, { kind: 'answer', item: it, index: cur.i, act }] }));
     act.run().then(() => invalidate(), (err) => {
@@ -270,10 +276,11 @@ export function Sorteren() {
 
 /* ---------- The questions ---------- */
 
-const TAIL = ['recurring', 'price'];               // after the merchants
+const TAIL = ['recurring', 'once', 'price'];               // after the merchants
 const isMerchant = (x) => !!x && (!x.kind || x.kind === 'merchant');
 const asMerchant = (x) => ({ ...x, kind: 'merchant' });
-const KIND_LABEL = { own: 'Eigen geld', recurring: 'Nieuwe vaste last', price: 'Nieuwe prijs', pots: 'Twee potjes', card: 'Niet afgerekend', unlinked: 'Niet gekoppeld' };
+const KIND_LABEL = { own: 'Eigen geld', recurring: 'Nieuwe vaste last', price: 'Nieuwe prijs', pots: 'Twee potjes', card: 'Niet afgerekend', unlinked: 'Niet gekoppeld', once: 'Eenmalig?' };
+const ONCE_WHY = { large: 'Veel meer dan normaal in dit bakje', extra: 'Extra aflossing', saved: 'Grote storting op je spaarrekening' };
 
 /** The answers of a question card: [{ label, emoji, done (toast), run, undo }], the first is primary. */
 function answers(it) {
@@ -305,11 +312,24 @@ function answers(it) {
     ];
   }
   if (it.kind === 'unlinked') {
-    // not linked to a savings account by its account number: no part of Potjes "erbij" (1.24)
+    // not linked to a savings account by its account number: no part of Potjes "erbij" (1.24).
+    // "Is een uitgave" puts them in a bakje (natelling M6); linking by hand does not exist.
     return [
       { label: 'Bekijk', done: 'Niet gekoppeld', run: () => { navigate('/transacties', { query: { unlinked: 1 } }); return Promise.resolve(); } },
+      { label: 'Is een uitgave', pick: (c) => ({ label: c.name, emoji: c.emoji, done: `${it.name} → ${c.name}`,
+        run: () => api.bulkUpdate({ ids: it.tx_ids || [], category_id: c.id }) }) },
       { label: 'Klopt', done: 'Niet gekoppeld: klopt', run: () => api.reviewDone(it.key), undo: () => api.reviewUndo(it.key) },
     ];
+  }
+  if (it.kind === 'once') {
+    // Eenmalig (1.27): in its own month, out of every average; Uitsmeren is the other choice
+    const set = (changes) => () => api.updateTransaction(it.tx_id, changes);
+    const back = set({ once: null });
+    return [
+      { label: 'Eenmalig', done: `${it.name}: eenmalig`, run: set({ once: true }), undo: back },
+      { label: 'Gewoon', done: `${it.name}: gewoon`, run: set({ once: false }), undo: back },
+      it.spreadable && { label: 'Uitsmeren', done: `${it.name}: over 12 maanden verdeeld`, run: set({ spread_months: 12 }), undo: () => api.updateTransaction(it.tx_id, { spread_months: null, once: null }) },
+    ].filter(Boolean);
   }
   if (it.kind === 'recurring') {
     return [
@@ -334,7 +354,7 @@ function questionLines(it) {
   if (it.kind === 'own') {
     const tail = it.account_iban ? ` · NL•• ${it.account_iban.slice(-4)}` : '';
     return [`${money(it.amount_cents, { signed: true })} · ${shortDate(it.date)}${tail}`,
-      `${bakje} · telt nu als ${it.counts_as === 'income' ? 'inkomen' : 'uitgave'}`];
+      `${bakje} · zelfde bedrag als op je spaarrekening · telt nu als ${it.counts_as === 'income' ? 'inkomen' : 'uitgave'}`];
   }
   if (it.kind === 'pots') {
     return [`Hoort bij ${it.goals.length} potjes · kies er één`, it.goals.map((g) => g.name).join(' · ')];
@@ -346,6 +366,9 @@ function questionLines(it) {
   if (it.kind === 'unlinked') {
     return [`${money(it.total_cents, { signed: true })} · ${shortDate(it.since)}${it.until !== it.since ? ` – ${shortDate(it.until)}` : ''}`,
       'Geen rekeningnummer van je spaarrekening · telt niet bij Potjes'];
+  }
+  if (it.kind === 'once') {
+    return [`${money(it.amount_cents, { signed: true })} · ${shortDate(it.date)}`, [bakje, ONCE_WHY[it.reason]].filter(Boolean).join(' · ')];
   }
   if (it.kind === 'recurring') {
     return [`${money(Math.abs(it.amount_cents))} ${freqLabel(it.frequency) || ''} · sinds ${shortDate(it.first_date)}`.replace(/\s+·/, ' ·'),

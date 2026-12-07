@@ -27,7 +27,7 @@ import { Iban } from '../components/Iban.js';
 import { openPin } from './_subs.js';
 import { openRuleFor, openRuleById } from './_ownrule.js';
 import { BakjeGrid, TagEditor, METHOD_LABEL, maskIban, emitTxChange, isUnsorted } from './_tx.js';
-import { CostSection, canSpread, canPossess, COSTS_FROM } from './_costs.js';
+import { CostSection, OnceRow, canSpread, canPossess, COSTS_FROM } from './_costs.js';
 
 export function TransactieSheet({ id, tx, close }) {
   return html`<${Sheet} title="" label=${tx?.merchant_name || 'Betaling'} detents=${['medium', 'large']} class="td-sheet">
@@ -62,6 +62,10 @@ export function TransactieDetail({ id, tx: listTx, onDone, inline = false }) {
   const unsorted = isUnsorted(t.category_id);
   const income = t.amount_cents > 0;
   const account = accountById(t.account_id);
+  // the account number leads (natelling HOOG-3): money to an own savings account stays saving
+  const toAcc = t.transfer_account_id != null ? accountById(t.transfer_account_id) : null;
+  const savLinked = account?.type === 'checking' && toAcc?.type === 'savings' && toAcc.role !== 'other';
+  const notSaving = savLinked ? (getState().boot?.categories || []).filter((c) => c.grp !== 'saving').map((c) => c.id) : [];
   const m = detail.data?.merchant;
   // `via:` keys (Tikkie and other intermediaries) are not one merchant: never "Alle van …".
   // a payment that follows an own rule: changing it is a choice for this payment only
@@ -77,6 +81,10 @@ export function TransactieDetail({ id, tx: listTx, onDone, inline = false }) {
   const effScope = canAll ? scope : 'one';
 
   const pickCat = async (c) => {
+    if (savLinked && categoryById(c.id)?.grp !== 'saving') {
+      toast({ text: 'Geld naar je spaarrekening blijft sparen: het rekeningnummer bepaalt het.', icon: 'warning' });
+      return;
+    }
     const mode = effScope;
     if (c.id === t.category_id && mode !== 'merchant_below') return;
     const prev = t.category_id;
@@ -230,12 +238,13 @@ export function TransactieDetail({ id, tx: listTx, onDone, inline = false }) {
           ${t.kind === 'normal' && html`<button type="button" class="td-rule-btn" disabled=${!detail.data} onClick=${() => (ownRule ? openRuleById(Number(ownRule)) : openRuleFor(t))}>${ownRule ? 'Regel…' : 'Maak regel…'}</button>`}</div>`}
         ${canAll && html`<${ScopeRow} scope=${scope} setScope=${setScope} name=${shortName} count=${m?.count}
           below=${belowCents} setBelow=${setBelow} threshold=${threshold} onRemove=${removeThreshold} />`}
-        ${!(desk && inline) && html`<${BakjeGrid} value=${t.category_id} onPick=${pickCat} sign=${income ? 'in' : 'out'} withInternal=${t.kind !== 'normal'} />`}
+        ${!(desk && inline) && html`<${BakjeGrid} value=${t.category_id} onPick=${pickCat} sign=${income ? 'in' : 'out'} withInternal=${t.kind !== 'normal'} exclude=${notSaving} />`}
       </div>
     </section>
 
     ${costsOpen && html`<${CostSection} t=${t} info=${detail.data?.spread} account=${account} spreadable=${spreadable}
       anchor=${'td-costs-' + t.id} onTx=${onCostTx} />`}
+    ${!costsOpen && (t.once != null || (t.amount_cents < 0 && Math.abs(t.amount_cents) >= COSTS_FROM && t.kind !== 'settlement' && !t.possession)) && html`<${OnceRow} t=${t} onTx=${onCostTx} />`}
 
     <section class="td-sec">
       <h3 class="list-header">Tags</h3>

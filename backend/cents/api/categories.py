@@ -18,7 +18,8 @@ router = APIRouter()
 def category_json(row: dict) -> dict:
     return {"id": row["id"], "key": row["key"], "name": row["name"], "emoji": row["emoji"],
             "color": row["color"], "grp": row["grp"], "sort": row["sort"],
-            "hidden": bool(row["hidden"]), "builtin": bool(row["builtin"])}
+            "hidden": bool(row["hidden"]), "builtin": bool(row["builtin"]),
+            "saving_kind": row.get("saving_kind")}
 
 
 def list_categories(conn: sqlite3.Connection) -> list[dict]:
@@ -63,6 +64,8 @@ def patch_category(category_id: int, body: CategoryPatch,
         updates["hidden"] = int(updates["hidden"])
     if "name" in updates:
         updates["name"] = updates["name"].strip()
+    if "saving_kind" in updates and (row["grp"] != "saving" or row["key"] in ("sparen", "beleggen")):
+        raise ApiError(400, "not_own_saving", "Alleen een eigen spaarbakje kan Gespaard of Belegd zijn.")
     db.update(conn, "categories", category_id, updates)
     return category_json(load_category(conn, category_id))
 

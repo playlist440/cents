@@ -51,6 +51,8 @@ class TxPatch(BaseModel):
     book_date: str | None = None
     # uitsmeren: count this payment in equal parts over this many months (null or 1 = at once)
     spread_months: int | None = Field(default=None, ge=1, le=240)
+    # eenmalig (1.27): true = a one-off, out of every average; false = gewoon (asked and answered)
+    once: bool | None = None
     # manual transactions only
     account_id: int | None = None
     date: str | None = None
@@ -94,6 +96,8 @@ class CategoryPatch(BaseModel):
     grp: Group | None = None
     hidden: bool | None = None
     sort: int | None = None
+    # an own saving bakje: Gespaard ("saved", the default) or Belegd ("invested") (natelling M5)
+    saving_kind: Literal["saved", "invested"] | None = None
 
 
 class TagCreate(BaseModel):

@@ -103,8 +103,12 @@ def test_a_deposit_account_is_own_money_without_potjes(client, book, today):
     data = client.get("/api/goals").json()
     assert data["savings_balance_cents"] == 1000000              # no potjes on it
     assert data["pots_accounts"] == [{"id": sav, "name": "Spaar"}]
-    # a transfer to it in a spending bakje is own money: Beoordelen asks about it
-    assert len(data["room"]["misfiled_ids"]) == 1
+    # the account number leads (natelling HOOG-3, 1.27): the transfer to it stays saving
+    assert data["room"]["misfiled_ids"] == []
+    row = client.get(f"/api/transactions?account_id={chk}").json()
+    row = next(r for r in (row["items"] if isinstance(row, dict) else row) if r["amount_cents"] == -3000000)
+    cats = {c["key"]: c["id"] for c in client.get("/api/categories").json()}
+    assert row["category_id"] == cats["sparen"]
 
 
 def plan_without(data):

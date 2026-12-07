@@ -211,11 +211,11 @@ def test_recap_period(client, book):
     # over / tekort is the one result (SPEC 9): saving is not spending
     assert r["totals"] == {"income_cents": 300000, "fixed_cents": 100000, "daily_cents": 55000,
                            "saved_cents": 50000, "repaid_cents": 0, "result_cents": 145000,
-                           "net_cents": 95000, "invested_cents": 0, "built_cents": 50000}
+                           "net_cents": 95000, "invested_cents": 0, "built_cents": 50000, "once_cents": 0, "once_built_cents": 0}
     assert r["previous"] == {"label": "januari 2026", "income_cents": 300000, "fixed_cents": 100000,
                              "daily_cents": 35000, "saved_cents": 50000, "repaid_cents": 0,
                              "result_cents": 165000, "net_cents": 115000,
-                             "invested_cents": 0, "built_cents": 50000}
+                             "invested_cents": 0, "built_cents": 50000, "once_cents": 0, "once_built_cents": 0}
     c = book.cats
     assert r["categories"] == [
         {"category_id": c["wonen"], "cents": 100000, "previous_cents": 100000, "share": 0.6452},
@@ -229,7 +229,7 @@ def test_recap_period(client, book):
     assert r["counts"] == {"payments": 5, "merchants": 3, "days_without_spending": 24}
     assert r["recurring"]["per_month_cents"] == 100000
     assert r["savings"] == {"saved_cents": 50000, "invested_cents": 0, "repaid_cents": 0, "built_cents": 50000,
-                            "rate": 0.1667, "goals": []}
+                            "rate": 0.1667, "goals": [], "once": {"built_cents": 0}}
     assert r["networth"] is None and r["months"] is None
     titles = [h["title"] for h in r["highlights"]]
     assert titles[0] == f"{E}1.450 over in februari"       # the same as the Overzicht

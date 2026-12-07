@@ -153,12 +153,18 @@ def data_range(conn: sqlite3.Connection) -> tuple[date | None, date | None]:
 
 
 def last_imported(conn: sqlite3.Connection, now: date | None = None) -> date | None:
-    """Latest date of an imported transaction on a visible checking or savings account, never
-    after today. Manual entries and future-dated rows say nothing about how fresh the data is."""
+    """Latest date of an imported transaction on a visible checking account, never after today
+    (natelling L6, 1.27: a newer savings file says nothing about the month's spending; only
+    without any checking row the savings accounts count). Manual entries and future-dated rows
+    say nothing about how fresh the data is."""
     now = now or today()
-    hi = db.value(conn, """SELECT MAX(t.date) FROM transactions t JOIN accounts a ON a.id = t.account_id
-                           WHERE t.manual = 0 AND a.hidden = 0 AND a.type IN ('checking', 'savings')
-                           AND t.date <= ?""", (now.isoformat(),))
+    hi = None
+    for types in (("checking",), ("checking", "savings")):
+        hi = db.value(conn, f"""SELECT MAX(t.date) FROM transactions t JOIN accounts a ON a.id = t.account_id
+                               WHERE t.manual = 0 AND a.hidden = 0 AND a.type IN ({db.placeholders(types)})
+                               AND t.date <= ?""", (*types, now.isoformat()))
+        if hi:
+            break
     return date.fromisoformat(hi) if hi else None
 
 

@@ -256,6 +256,10 @@ function Story({ r, q, desk }) {
         <h2 class="rb-sec-h" id="rb-largest">Grootste uitgaven</h2>
         <ul class="inset rb-plain">${r.largest.map((tx) => html`<${TxRow} key=${tx.id} tx=${tx} date onClick=${() => openTransaction(tx)} />`)}</ul>
       </section>`}
+      ${r.once?.length > 0 && html`<section class="rb-card rb-sec" aria-labelledby="rb-once">
+        <div class="rb-sec-hrow"><h2 class="rb-sec-h" id="rb-once">Eenmalig</h2><span class="rb-sec-val num">${euros(r.once.reduce((s2, tx) => s2 + Math.abs(tx.amount_cents), 0))}</span></div>
+        <ul class="inset rb-plain">${r.once.map((tx) => html`<${TxRow} key=${tx.id} tx=${tx} date onClick=${() => openTransaction(tx)} />`)}</ul>
+      </section>`}
     </div>
 
     <div class="rb-row rb-row-3">
@@ -430,6 +434,7 @@ function Networth({ nw }) {
       <span class="rb-nw-col"><small>${nw.end_date ? shortDate(nw.end_date) : 'Eind'}</small><span class="num rb-nw-end">${money(nw.end_cents, { whole: true, negative: true })}</span></span>
     </div>
     <p class=${'rb-nw-diff num' + (d > 0 ? ' is-income' : '')}>${d === 0 ? 'Gelijk gebleven' : `${euros(Math.abs(d))} ${d > 0 ? 'erbij' : 'minder'}`}</p>
+    <p class="rb-nw-note c-2">Met rente, koersen en waarde. Vermogensopbouw is alleen wat je zelf opzij zette.</p>
   </section>`;
 }
 

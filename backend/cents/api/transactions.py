@@ -66,6 +66,23 @@ def merchant_fields(name: str) -> tuple[str, str]:
     return tidy_name(cleaned), norm_text(cleaned) or "onbekend"
 
 
+SAVINGS_LINKED = """SELECT t.id FROM transactions t JOIN accounts a ON a.id = t.account_id
+    JOIN accounts s ON s.id = t.transfer_account_id
+    WHERE a.type = 'checking' AND s.type = 'savings' AND s.role != 'other' AND t.id IN ({ids})"""
+
+
+def savings_linked(conn: sqlite3.Connection, ids: list[int]) -> set[int]:
+    """Rows linked to an own savings or deposito account by its account number: they stay saving
+    (1.27, the account number leads)."""
+    if not ids:
+        return set()
+    return {r["id"] for r in db.rows(conn, SAVINGS_LINKED.format(ids=db.placeholders(ids)), ids)}
+
+
+def not_saving(conn: sqlite3.Connection, category_id: int) -> bool:
+    return db.value(conn, "SELECT grp FROM categories WHERE id = ?", (category_id,)) != "saving"
+
+
 def set_tags(conn: sqlite3.Connection, tx_id: int, tag_ids: list[int]) -> None:
     conn.execute("DELETE FROM transaction_tags WHERE transaction_id = ?", (tx_id,))
     conn.executemany("INSERT OR IGNORE INTO transaction_tags (transaction_id, tag_id) VALUES (?, ?)",
@@ -207,6 +224,12 @@ def patch_transaction(tx_id: int, body: TxPatch, conn: sqlite3.Connection = Depe
         if months is not None:
             spread.check_spreadable(conn, tx)
         updates["spread_months"] = months
+        if months is not None:
+            updates["once"] = 0              # uitsmeren is a choice next to eenmalig (1.27)
+    if "once" in sent:
+        updates["once"] = None if body.once is None else int(body.once)
+        if body.once:
+            updates["spread_months"] = None
     if updates:
         updates["updated_at"] = db.now_iso()
         db.update(conn, "transactions", tx_id, updates)
@@ -214,6 +237,9 @@ def patch_transaction(tx_id: int, body: TxPatch, conn: sqlite3.Connection = Depe
 
     if "category_id" in sent and body.category_id is not None:
         check_category(conn, body.category_id)
+        if savings_linked(conn, [tx_id]) and not_saving(conn, body.category_id):
+            raise bad_request("Geld naar je spaarrekening blijft sparen: het rekeningnummer bepaalt het.",
+                              "savings_linked")
         scope = body.apply_scope or ("merchant" if body.apply_to_merchant else "one")
         if scope == "merchant_below" and not body.below_cents:
             raise bad_request("Kies een bedrag voor de grens.", "below_required")
@@ -290,9 +316,14 @@ def bulk_update(body: TxBulk, conn: sqlite3.Connection = Depends(get_conn)) -> d
         return {"updated_count": 0}
     if body.category_id is not None:
         check_category(conn, body.category_id)
-        conn.execute(f"UPDATE transactions SET category_id = ?, category_source = 'user', "
-                     f"category_reason = 'user', updated_at = ? "
-                     f"WHERE id IN ({db.placeholders(existing)})", (body.category_id, db.now_iso(), *existing))
+        to_set = existing
+        if not_saving(conn, body.category_id):        # a savings transfer stays saving (1.27)
+            locked = savings_linked(conn, existing)
+            to_set = [i for i in existing if i not in locked]
+        if to_set:
+            conn.execute(f"UPDATE transactions SET category_id = ?, category_source = 'user', "
+                         f"category_reason = 'user', updated_at = ? "
+                         f"WHERE id IN ({db.placeholders(to_set)})", (body.category_id, db.now_iso(), *to_set))
     check_tags(conn, body.add_tag_ids + body.remove_tag_ids)
     conn.executemany("INSERT OR IGNORE INTO transaction_tags (transaction_id, tag_id) VALUES (?, ?)",
                      [(i, t) for i in existing for t in body.add_tag_ids])
