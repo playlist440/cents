@@ -9,7 +9,7 @@
 //   Kalender  GET /calendar: Mac = month grid ma–zo for the period's real date range, phone = an
 //             agenda. Paid ✓ muted, expected normal, not paid yet (outlook.overdue_fixed) an
 //             orange clock, income green. "Komt nog" runs until payday, as the Overzicht.
-//   Om naar te kijken  duurder geworden, abonnementen, contracten > 1 jaar (GET /besparen, 1.16).
+//   Om naar te kijken  abonnementen, contracten > 1 jaar (GET /besparen, 1.16; prijsstijgingen: Beoordelen).
 // Item details (history bars, payments, "Geen vaste last") in the inspector or a sheet.
 
 import { Iban } from '../components/Iban.js';

@@ -7,7 +7,7 @@ import sqlite3
 from fastapi import APIRouter, Depends
 
 from .. import db
-from ..services import periods, suggestions
+from ..services import periods, review, suggestions
 from ..services.imports import unsorted_merchant_count
 from .accounts import account_json
 from .categories import list_categories
@@ -34,5 +34,7 @@ def bootstrap(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
         },
         "has_data": first is not None,
         "unsorted_merchants": unsorted_merchant_count(conn),
+        # Beoordelen (1.16.2): every open question; the one counter (row, sidebar, tab)
+        "review_count": review.count(conn) if first is not None else 0,
         "suggestions": {"accounts": suggestions.account_suggestions(conn)},
     }

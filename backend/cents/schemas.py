@@ -167,6 +167,10 @@ class RecurringIgnoreBody(BaseModel):
     key: str = Field(min_length=1, max_length=300)
 
 
+class ReviewDoneBody(BaseModel):
+    key: str = Field(min_length=1, max_length=400)
+
+
 GoalKind = Literal["pass", "season", "goal", "buffer"]
 
 

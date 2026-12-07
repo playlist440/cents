@@ -196,3 +196,21 @@
   .so-name { font-size: var(--fs-title2); }
   .so-skip { padding: 0 14px; }
 }
+
+/* Question cards (Beoordelen 1.16.2): own money, a new fixed cost, a new price */
+.so-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 8px;
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: var(--fill-3);
+  color: var(--label-2);
+  font: 600 var(--fs-caption1)/1.3 var(--font);
+}
+.so-card.is-own .so-kind { background: color-mix(in srgb, var(--orange) 14%, transparent); color: var(--orange-text); }
+.so-answers { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 22px; }
+.so-answers .so-primary { flex: 1 1 100%; }
+.so-answers .so-answer { flex: 1 1 0; justify-content: center; min-width: 0; padding: 0 12px; }
+.so-answers .so-answer .so-primary-name { font: 600 var(--fs-callout)/1.2 var(--font); overflow-wrap: normal; } /* whole words: "Eigen / rekeningen" */

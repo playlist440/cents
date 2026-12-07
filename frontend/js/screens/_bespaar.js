@@ -1,6 +1,6 @@
 // What used to be the Besparen screen (until 1.15), split up in 1.16 (GET /besparen, unchanged):
-// - Vaste lasten › "Om naar te kijken": duurder geworden, abonnementen, contracten > 1 jaar.
-//   Prijsstijgingen move to Beoordelen in a later step.
+// - Vaste lasten › "Om naar te kijken": abonnementen, contracten > 1 jaar.
+// - Prijsstijgingen are a card in Beoordelen (1.16.2, GET /review).
 // - Inzichten › Opvallend: achteraf betalen (a debt, first and orange), bakjes boven vorig jaar,
 //   bank- en koerskosten.
 // Cents does not know prices elsewhere: it shows what costs money every year, never a promise.
@@ -30,17 +30,11 @@ export function KijkView() {
       ? html`<${EmptyState} emoji="💡" title="Laadt niet" subtitle=${error.message} action=${{ label: 'Probeer opnieuw', variant: 'tinted', onClick: () => reload() }} />`
       : loading;
   }
-  const { price_rises: rises, subscriptions: subs, contracts } = b;
-  if (!rises.items.length && !subs.items.length && !contracts.items.length) {
+  const { subscriptions: subs, contracts } = b;
+  if (!subs.items.length && !contracts.items.length) {
     return html`<${EmptyState} emoji="🌱" title="Niets om naar te kijken" />`;
   }
   return html`<div class="bsp">
-    ${rises.items.length > 0 && html`<${List} header="Duurder geworden · 12 mnd">
-      ${rises.items.map((it) => html`<${ListRow} key=${it.key} emoji=${emojiOf(it.category_id)} color=${colorOf(it.category_id)} title=${it.name}
-        subtitle=${`${money(it.from_cents)} → ${money(it.to_cents)} sinds ${shortDate(it.since)}`} value=${html`<span class="num">${money(it.extra_per_year_cents, { whole: true, signed: true })}/jaar</span>`}
-        chevron onClick=${() => recurring(it)} />`)}
-    </${List}>`}
-
     ${subs.items.length > 0 && html`<${List} header=${`Abonnementen · ${euros(subs.per_year_cents)} per jaar`}>
       ${subs.items.map((it) => html`<${ListRow} key=${it.key} emoji=${emojiOf(it.category_id)} color=${colorOf(it.category_id)} title=${it.name}
         subtitle=${`${money(Math.abs(it.per_month_cents))} per maand${it.new ? ' · nieuw' : ''}`} value=${perYear(it.per_year_cents)}

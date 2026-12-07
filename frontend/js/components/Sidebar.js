@@ -16,15 +16,15 @@ export function Sidebar() {
   const route = useRoute();
   const active = activeTab(route);
   const name = useStore((s) => s.boot?.settings?.household_name);
-  const unsorted = useStore((s) => s.boot?.unsorted_merchants || 0);
-  const main = sidebar.filter((s) => !s.bottom && (s.badge !== 'unsorted' || unsorted > 0 || s.id === active));
+  const review = useStore((s) => s.boot?.review_count || 0);      // one counter: row, sidebar, tab
+  const main = sidebar.filter((s) => !s.bottom && (s.badge !== 'review' || review > 0 || s.id === active));
   const bottom = sidebar.filter((s) => s.bottom);
   const item = (s) => {
     const on = s.id === active || (s.id === 'terugblik' && route.path.startsWith('/terugblik'));
     const go = () => goTab(s.id);
-    const n = s.badge === 'unsorted' ? unsorted : 0;
+    const n = s.badge === 'review' ? review : 0;
     return html`<li><button class=${'side-item' + (on ? ' is-active' : '') + (s.group ? ' side-sub' : '')} aria-current=${on ? 'page' : null} onClick=${go}
-        aria-label=${n ? `${s.label}, ${n} winkels zonder bakje` : null}>
+        aria-label=${n ? `${s.label}, ${n} te beoordelen` : null}>
       ${s.icon && html`<${Icon} name=${on && !s.noFill ? s.icon + '-fill' : s.icon} size=${18} stroke=${1.8} />`}
       <span class="side-label">${s.label}</span>
       ${n > 0 && html`<span class="side-badge num" aria-hidden="true">${n}</span>`}

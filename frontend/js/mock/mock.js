@@ -10,7 +10,7 @@ import { generate } from './data.js';
 import { mortgagePlan, annuity, isDeductible } from './mortgage-plan.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.16.1-mock';
+const VERSION = '1.16.2-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -1498,6 +1498,67 @@ function trends(n) {
 }
 
 /* ======================================================================================
+   Beoordelen (services/review.py, 1.16.2)
+   ====================================================================================== */
+
+/** Checking rows to or from an own savings account in a spending or income bakje (goals.py
+ *  misfiled_transfers; the mock knows only the recognised transfers). */
+function misfiledTransfers(since) {
+  const accType = (id) => accById(id)?.type;
+  const neutral = (id) => ['saving', 'internal'].includes(catById(id)?.grp);
+  return db.transactions.filter((t) => accType(t.account_id) === 'checking' && t.transfer_account_id != null && !t.manual
+    && accType(t.transfer_account_id) === 'savings' && !neutral(t.category_id) && t.date >= since).map((t) => t.id);
+}
+
+const reviewCandidates = () => recurringItems().filter((i) => i.direction === 'out' && i.status !== 'ended' && !i.own_account && !i.pinned && !i.manual);
+
+/** Once, as soon as something is recognised: everything known (except what is new) starts confirmed. */
+function reviewBaseline(cands) {
+  if (db.review_baseline || !cands.length) return;
+  db.reviewed ||= {};
+  for (const i of cands) if (i.status !== 'new') db.reviewed[i.key] = 'recurring';
+  db.review_baseline = true;
+}
+
+function reviewQueue() {
+  const cands = reviewCandidates();
+  reviewBaseline(cands);
+  const done = db.reviewed || {};
+  const yearAgo = addDays(db.today, -365);
+  const own = misfiledTransfers(yearAgo).filter((id) => !done['own:' + id]).map((id) => db.transactions.find((t) => t.id === id))
+    .sort((a, b) => (a.date === b.date ? b.id - a.id : a.date < b.date ? 1 : -1))
+    .map((t) => ({ kind: 'own', key: 'own:' + t.id, tx_id: t.id, name: t.merchant_name || t.description || 'Overboeking',
+      amount_cents: t.amount_cents, date: t.date, category_id: t.category_id, account_name: accById(t.transfer_account_id)?.name || null,
+      counts_as: catById(t.category_id)?.grp === 'income' ? 'income' : 'spending' }));
+  const rec = cands.filter((i) => !done[i.key]).map((i) => ({ kind: 'recurring', key: i.key, name: i.name, merchant_key: i.merchant_key,
+    amount_cents: i.amount_cents, frequency: i.frequency, variable: i.variable, per_month_cents: i.per_month_cents, category_id: i.category_id,
+    count: i.count, first_date: (recTx.get(i.key) || [])[0]?.date || i.last_date, last_date: i.last_date, next_date: i.next_date }))
+    .sort((a, b) => a.per_month_cents - b.per_month_cents);
+  const price = [];
+  for (const i of recurringItems()) {
+    if (i.direction !== 'out' || i.status === 'ended') continue;
+    const per = PER_YEAR[i.frequency];
+    const base = { kind: 'price', name: i.name, merchant_key: i.merchant_key, frequency: i.frequency, category_id: i.category_id };
+    const sug = i.price_suggestion;
+    if (i.pinned && sug) {
+      const key = `pinprice:${i.pin_id}|${sug.to_cents}`;
+      if (!done[key]) price.push({ ...base, key, pin_id: i.pin_id, from_cents: Math.abs(i.amount_cents), to_cents: Math.abs(sug.to_cents), to_amount_cents: sug.to_cents,
+        since: sug.date, extra_per_year_cents: (Math.abs(sug.to_cents) - Math.abs(i.amount_cents)) * per });
+      continue;
+    }
+    const ch = i.change;
+    if (ch && Math.abs(ch.to_cents) > Math.abs(ch.from_cents) && ch.date >= yearAgo) {
+      const key = `price:${i.key}|${ch.to_cents}`;
+      if (!done[key]) price.push({ ...base, key, pin_id: null, from_cents: Math.abs(ch.from_cents), to_cents: Math.abs(ch.to_cents), to_amount_cents: ch.to_cents,
+        since: ch.date, extra_per_year_cents: (Math.abs(ch.to_cents) - Math.abs(ch.from_cents)) * per });
+    }
+  }
+  price.sort((a, b) => b.extra_per_year_cents - a.extra_per_year_cents);
+  const counts = { own: own.length, merchants: sortQueue().length, recurring: rec.length, price: price.length };
+  return { items: [...own, ...rec, ...price], counts, total: counts.own + counts.merchants + counts.recurring + counts.price };
+}
+
+/* ======================================================================================
    Sorting
    ====================================================================================== */
 
@@ -1803,11 +1864,7 @@ function goalsData() {
       const saved = Math.round(recent.reduce((s, x) => { const r = rowOf(x); return s + (potAcc ? r.from_checking + r.from_elsewhere - r.to_checking - r.to_elsewhere : flows(x).savedCats.get(sparen) || 0); }, 0) / n);
       const flow = Object.fromEntries(SAVING_KEYS.map((k) => [k + '_cents', Math.round(recent.reduce((s, x) => s + rowOf(x)[k], 0) / n)]));
       // transfers to or from savings sorted in a spending or income bakje (goals.py misfiled_transfers)
-      const accType = (id) => db.accounts.find((a) => a.id === id)?.type;
-      const neutral = (id) => ['saving', 'internal'].includes(catById(id)?.grp);
-      const since = periodBounds(recent[n - 1]).from;
-      const misfiled = db.transactions.filter((t) => accType(t.account_id) === 'checking' && t.transfer_account_id != null && !t.manual
-        && accType(t.transfer_account_id) === 'savings' && !neutral(t.category_id) && t.date >= since).map((t) => t.id);
+      const misfiled = misfiledTransfers(periodBounds(recent[n - 1]).from);
       room = { saved_cents: saved, advice_cents: advice, pass_cents: sumKind((g) => g.kind === 'pass'),
         savings_flow: flow, source, misfiled_ids: misfiled, difference_cents: saved - advice, months: n };
     }
@@ -2602,6 +2659,7 @@ const ROUTES = [
       periods: { first: has ? firstPeriod() : cur, last: cur, current: cur },
       has_data: has,
       unsorted_merchants: sortQueue().length,
+      review_count: has ? reviewQueue().total : 0,
       suggestions: { accounts: has ? (db.suggestions || []).filter((x) => !(db.settings.dismissed_suggestions || []).includes(x.key)) : [] },
     });
   }],
@@ -2746,6 +2804,14 @@ const ROUTES = [
   }],
 
   /* Sorting */
+  ['GET', /^\/review$/, () => ok(reviewQueue())],
+  ['POST', /^\/review\/done$/, ({ body }) => {
+    const key = String(body.key || '').trim();
+    if (!key) return fail(400, 'no_key', 'Geen sleutel.');
+    (db.reviewed ||= {})[key] = key.startsWith('own:') ? 'own' : /^(pin)?price:/.test(key) ? 'price' : 'recurring';
+    return ok({ ok: true });
+  }],
+  ['DELETE', /^\/review\/done$/, ({ body }) => { delete (db.reviewed || {})[String(body.key || '').trim()]; return ok({ ok: true }); }],
   ['GET', /^\/sort\/queue$/, () => { const items = sortQueue(); return ok({ items, remaining: items.length }); }],
   ['POST', /^\/sort$/, ({ body }) => {
     need(catById(body.category_id), 'Dit bakje bestaat niet.');
@@ -2912,7 +2978,9 @@ const ROUTES = [
   }],
   ['POST', /^\/recurring\/pins\/(\d+)\/amount$/, ({ params: [id], body }) => {
     const p = (db.recurring_pins || []).find((x) => x.id === Number(id)); if (!p) return fail(404, 'not_found', 'Deze markering bestaat niet (meer).');
-    p.earlier = [...(p.earlier || []), p.amount_cents]; p.amount_cents = body.amount_cents; touch(); return ok({ ok: true });
+    p.earlier = [...(p.earlier || []), p.amount_cents];
+    if (body.undo) p.earlier = p.earlier.filter((x) => x !== body.amount_cents && x !== p.amount_cents);  // Herstel: asked again
+    p.amount_cents = body.amount_cents; touch(); return ok({ ok: true });
   }],
   ['DELETE', /^\/recurring\/pins\/(\d+)$/, ({ params: [id] }) => {
     const n = (db.recurring_pins || []).length; db.recurring_pins = (db.recurring_pins || []).filter((x) => x.id !== Number(id)); touch();

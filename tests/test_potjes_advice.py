@@ -93,7 +93,7 @@ def test_migration_defaults(tmp_path):
     kinds = {r["name"]: r["kind"] for r in conn.execute("SELECT name, kind FROM goals")}
     assert kinds == {"Vakantie": "goal", "Kerst": "goal", "Buffer": "buffer", "Noodbuffer": "buffer",
                      "Verjaardagen": "season", "Fiets": "goal"}
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 19
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 20
     assert all(goals.default_kind(n, d, r) == kinds[n] for n, d, r in old)
     conn.close()
 

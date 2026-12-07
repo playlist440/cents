@@ -110,6 +110,9 @@ export const api = {
 
   /* Sorting */
   sortQueue: () => get('/sort/queue'),
+  review: () => get('/review'),
+  reviewDone: (key) => post('/review/done', { key }),
+  reviewUndo: (key) => del('/review/done', undefined, { key }),
   sort: (merchant_key, category_id) => post('/sort', { merchant_key, category_id }),
 
   /* Categories (bakjes) */
@@ -143,7 +146,7 @@ export const api = {
   recurring: () => get('/recurring'),
   pinPreview: (id) => post('/recurring/pins/preview', { transaction_id: id }),
   pinCreate: (id) => post('/recurring/pins', { transaction_id: id }),
-  pinAmount: (pid, cents) => post(`/recurring/pins/${pid}/amount`, { amount_cents: cents }),
+  pinAmount: (pid, cents, undo = false) => post(`/recurring/pins/${pid}/amount`, undo ? { amount_cents: cents, undo: true } : { amount_cents: cents }),
   pinDelete: (pid) => del(`/recurring/pins/${pid}`),
   createSubscription: (body) => post('/subscriptions', body),
   updateSubscription: (id, body) => patch(`/subscriptions/${id}`, body),

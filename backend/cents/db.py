@@ -437,9 +437,20 @@ SCHEMA_V19 = """
 ALTER TABLE accounts ADD COLUMN beleggen_link INTEGER NOT NULL DEFAULT 0;
 """
 
+# v20: Beoordelen (1.16.2): answered questions (a confirmed fixed cost, a seen price change, a
+# transfer to savings that stays where it is), so they are not asked again
+SCHEMA_V20 = """
+CREATE TABLE reviewed (
+    key TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,                         -- own|recurring|price
+    created_at TEXT NOT NULL
+);
+"""
+
 MIGRATIONS: list[str] = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8,
                          SCHEMA_V9, SCHEMA_V10, SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14,
-                         SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18, SCHEMA_V19]
+                         SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18, SCHEMA_V19,
+                         SCHEMA_V20]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 DEFAULT_SETTINGS: dict[str, Any] = {"month_start_day": 1, "household_name": ""}

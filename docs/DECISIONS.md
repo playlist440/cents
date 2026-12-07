@@ -786,7 +786,7 @@ A financial advisor and a UI designer reviewed Cents for simplification without 
 - **No Besparen screen any more** (`/besparen` redirects to Vaste lasten › Om naar te kijken).
   GET /besparen is unchanged and feeds the parts:
   - Vaste lasten › **Om naar te kijken** (phone label "Te bekijken"): duurder geworden,
-    abonnementen, contracten langer dan een jaar. Prijsstijgingen move to Beoordelen later.
+    abonnementen, contracten langer dan een jaar. Prijsstijgingen moved to Beoordelen (1.16.2).
   - Inzichten › **Opvallend**: achteraf betalen first (a debt), bakjes boven vorig jaar, bank-
     en koerskosten. Hidden when nothing stands out.
   - Overzicht: new insight kind `later` ("€ X achteraf betaald in 3 maanden (Klarna)", warn,
@@ -812,3 +812,28 @@ A financial advisor and a UI designer reviewed Cents for simplification without 
   stays for Overzicht. No inspector on the Mac: the detail has a chart and lists that need the
   width. "Toon betalingen" opens the Lijst filtered on `category_id` + `period`.
 - Terugblik's index card is now "Inzichten · 12 mnd" and opens that mode.
+
+## Beoordelen: één wachtrij (2026-12-07, 1.16.2)
+
+- **One queue, one counter.** GET /review gives the open questions besides the merchants, in
+  this order: `own` (a transfer to or from an own savings account in a spending or income bakje,
+  goals.misfiled_transfers over 12 months), the merchants (still GET /sort/queue, counted in
+  `counts.merchants`), `recurring` (a newly recognised fixed cost), `price` (a new price). The
+  client puts the merchants between own and recurring. `boot.review_count` = `total` is the one
+  number for the Transacties row, the sidebar badge and the iPhone tab (badge id `review`).
+- **Answers** are kept in table `reviewed` (key, kind; migration v20), POST/DELETE /review/done:
+  - own: Sparen / Eigen rekeningen (bulk edit of that one row; Herstel puts the old bakje back)
+    or "Laat zo" (`own:<tx id>`).
+  - recurring: Ja (`<item key>`) or Geen vaste last (= recurring_ignored, as before). Only money
+    out, live, not to an own account, not marked by hand. "Vaste last?" follows from the bakje:
+    no flag. **Baseline**: the first time something is recognised, every item except a new one
+    (first payment < NEW_DAYS) starts confirmed, so an existing household is never asked about
+    what it already has.
+  - price: a marked payment's suggestion: Overnemen (POST /recurring/pins/{id}/amount; with
+    `undo: true` Herstel goes back and asks again) or Klopt niet (`pinprice:<id>|<cents>`); a
+    recognised item that became more expensive in 12 months: Gezien (`price:<key>|<cents>`). A
+    next change has another key and is asked again.
+- **Same card, keys and undo as sorting**: question cards have their answers as buttons (1–3,
+  swipe right = the first, space = skip, ⌘Z/Herstel undoes). The merchant card is unchanged.
+- Not (yet): uitsmeren suggestions for large one-offs, own-account transfers other than to a
+  savings account.

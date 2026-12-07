@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.16.2 — 2026-12-07
+
+Beoordelen: alle vragen op één plek
+- Beoordelen is nu één rij vragen, met dezelfde kaarten, toetsen en Herstel als het sorteren van winkels. Het getal bij Transacties, in de zijbalk en op het tabje telt alle open vragen.
+- Eerst: een overboeking naar of van je spaarrekening die in een uitgavebakje staat. De kaart laat zien dat die nu als uitgave telt; met één tik zet je hem in Sparen of Eigen rekeningen, of laat je hem zo.
+- Dan de winkels zonder bakje, zoals voorheen.
+- Dan een nieuw herkende vaste last: Ja of Geen vaste last. Wat Cents al kende vraagt hij niet opnieuw.
+- Als laatste een nieuwe prijs: bij een gemarkeerd abonnement Overnemen of Klopt niet, bij een herkende vaste last die duurder werd Gezien. Prijsstijgingen staan daarom niet meer bij Vaste lasten onder "Om naar te kijken".
+- Toetsen 2 tot 9 op de bakjes werkten na een overgeslagen winkel niet meer; dat is opgelost.
+
 ## 1.16.1 — 2026-12-07
 
 Inzichten per maand

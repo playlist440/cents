@@ -1,0 +1,137 @@
+"""Beoordelen (1.16.2): one queue of open questions, in this order:
+
+1. `own`: a transfer to or from an own savings account sorted in a spending or income bakje
+   (goals.misfiled_transfers, last twelve months): it now counts as spending (or income).
+2. merchants still to sort (learning.sort_queue; only counted here, the client loads them).
+3. `recurring`: a newly recognised fixed cost (live, money out, not to an own account, not
+   marked by hand) that was not confirmed yet: Ja (confirmed) / Geen vaste last (ignored).
+   What was recognised before this queue existed starts confirmed (the baseline, taken once):
+   only what is really new is asked. Whether it counts as a fixed cost follows from its bakje.
+4. `price`: a marked payment with a new price (Overnemen / Klopt niet), or a recognised one that
+   became more expensive in the last twelve months (Gezien).
+
+Answers are kept in `reviewed` (key -> kind); "Geen vaste last" is recurring_ignored.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import timedelta
+
+from .. import db
+from . import goals, ledger as ledger_mod, recurring
+from .imports import unsorted_merchant_count
+
+BASELINE = "_review_baseline"
+OWN_DAYS = 365
+PRICE_DAYS = 365
+KINDS = ("own", "recurring", "price")
+
+
+def done_keys(conn: sqlite3.Connection) -> set[str]:
+    return {r["key"] for r in db.rows(conn, "SELECT key FROM reviewed")}
+
+
+def mark(conn: sqlite3.Connection, key: str, kind: str) -> None:
+    conn.execute("INSERT OR REPLACE INTO reviewed (key, kind, created_at) VALUES (?, ?, ?)",
+                 (key, kind, db.now_iso()))
+
+
+def unmark(conn: sqlite3.Connection, key: str) -> None:
+    conn.execute("DELETE FROM reviewed WHERE key = ?", (key,))
+
+
+def _candidates(lg: ledger_mod.Ledger, full: list[dict]) -> list[dict]:
+    """Recognised fixed costs that could be asked about."""
+    return [i for i in full if i["direction"] == "out" and i["status"] != "ended"
+            and not i.get("own_account") and not i.get("pinned") and not i.get("manual")]
+
+
+def baseline(conn: sqlite3.Connection, items: list[dict] | None = None) -> None:
+    """Once, as soon as something is recognised: everything known so far (except what is new
+    itself, a first payment less than recurring.NEW_DAYS ago) starts confirmed."""
+    if db.get_setting(conn, BASELINE) is not None:
+        return
+    if items is None:
+        items = _candidates(ledger_mod.get(conn), recurring.full_items(conn))
+    if not items:
+        return
+    for i in items:
+        if i["status"] != "new":
+            mark(conn, i["key"], "recurring")
+    db.set_setting(conn, BASELINE, db.now_iso())
+
+
+def _own(conn: sqlite3.Connection, lg: ledger_mod.Ledger, done: set[str]) -> list[dict]:
+    since = (lg.today - timedelta(days=OWN_DAYS)).isoformat()
+    ids = [i for i in goals.misfiled_transfers(conn, since) if f"own:{i}" not in done]
+    if not ids:
+        return []
+    marks = ",".join("?" * len(ids))
+    rows = db.rows(conn, f"""
+        SELECT t.id, t.merchant_name, t.description, t.amount_cents, COALESCE(t.book_date, t.date) AS date,
+               t.category_id, s.name AS account_name, c.grp
+        FROM transactions t LEFT JOIN accounts s ON s.id = t.transfer_account_id
+        JOIN categories c ON c.id = t.category_id
+        WHERE t.id IN ({marks}) ORDER BY date DESC, t.id DESC""", ids)
+    return [{"kind": "own", "key": f"own:{r['id']}", "tx_id": r["id"],
+             "name": r["merchant_name"] or r["description"] or "Overboeking",
+             "amount_cents": r["amount_cents"], "date": r["date"], "category_id": r["category_id"],
+             "account_name": r["account_name"],
+             "counts_as": "income" if r["grp"] == "income" else "spending"} for r in rows]
+
+
+def _recurring(cands: list[dict], done: set[str]) -> list[dict]:
+    out = [{"kind": "recurring", "key": i["key"], "name": i["name"], "merchant_key": i["merchant_key"],
+            "amount_cents": i["amount_cents"], "frequency": i["frequency"], "variable": i["variable"],
+            "per_month_cents": i["per_month_cents"], "category_id": i["category_id"],
+            "count": i["count"], "first_date": i["_first"], "last_date": i["last_date"],
+            "next_date": i["next_date"]}
+           for i in cands if i["key"] not in done]
+    return sorted(out, key=lambda x: x["per_month_cents"])        # largest first (money out)
+
+
+def _prices(lg: ledger_mod.Ledger, full: list[dict], done: set[str]) -> list[dict]:
+    year_ago = (lg.today - timedelta(days=PRICE_DAYS)).isoformat()
+    out = []
+    for i in full:
+        if i["direction"] != "out" or i["status"] == "ended":
+            continue
+        per = recurring.PER_YEAR[i["frequency"]]
+        base = {"kind": "price", "name": i["name"], "merchant_key": i["merchant_key"],
+                "frequency": i["frequency"], "category_id": i["category_id"]}
+        sug = i.get("price_suggestion")
+        if i.get("pinned") and sug:
+            key = f"pinprice:{i['pin_id']}|{sug['to_cents']}"
+            if key not in done:
+                out.append({**base, "key": key, "pin_id": i["pin_id"], "from_cents": abs(i["amount_cents"]),
+                            "to_cents": abs(sug["to_cents"]), "to_amount_cents": sug["to_cents"], "since": sug["date"],
+                            "extra_per_year_cents": (abs(sug["to_cents"]) - abs(i["amount_cents"])) * per})
+            continue
+        ch = i.get("change")
+        if ch and abs(ch["to_cents"]) > abs(ch["from_cents"]) and ch["date"] >= year_ago:
+            key = f"price:{i['key']}|{ch['to_cents']}"
+            if key not in done:
+                out.append({**base, "key": key, "pin_id": None, "from_cents": abs(ch["from_cents"]),
+                            "to_cents": abs(ch["to_cents"]), "to_amount_cents": ch["to_cents"], "since": ch["date"],
+                            "extra_per_year_cents": (abs(ch["to_cents"]) - abs(ch["from_cents"])) * per})
+    return sorted(out, key=lambda x: -x["extra_per_year_cents"])
+
+
+def queue(conn: sqlite3.Connection) -> dict:
+    """{items: own + recurring + price (merchants come from /sort/queue), counts, total}."""
+    lg = ledger_mod.get(conn)
+    full = recurring.full_items(conn)
+    cands = _candidates(lg, full)
+    baseline(conn, cands)
+    done = done_keys(conn)
+    own = _own(conn, lg, done)
+    rec = _recurring(cands, done)
+    price = _prices(lg, full, done)
+    counts = {"own": len(own), "merchants": unsorted_merchant_count(conn),
+              "recurring": len(rec), "price": len(price)}
+    return {"items": own + rec + price, "counts": counts, "total": sum(counts.values())}
+
+
+def count(conn: sqlite3.Connection) -> int:
+    return queue(conn)["total"]

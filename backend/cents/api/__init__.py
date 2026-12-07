@@ -6,7 +6,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from . import (accounts, assets, besparen, bootstrap, calendar, categories, checks, creditcard, data, goals, health, imports, manual_subs, mortgage, networth, overview,
-               prices, recap, recurring, rules, session, settings, smart, sort, tags, transactions)
+               prices, recap, recurring, review, rules, session, settings, smart, sort, tags, transactions)
 
 PUBLIC_ROUTERS: list[APIRouter] = [session.public_router, health.public_router]
 
@@ -16,6 +16,7 @@ PROTECTED_ROUTERS: list[APIRouter] = [
     imports.router,
     transactions.router,
     sort.router,
+    review.router,
     categories.router,
     tags.router,
     rules.router,

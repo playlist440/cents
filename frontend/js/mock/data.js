@@ -112,7 +112,7 @@ const RECURRING = [
   ['belastingdienst', 'Belastingdienst', 'belastingen', 'debit', 3, 134, { months: [1, 4, 7, 10] }],
   ['anwb', 'ANWB', 'verzekeringen', 'debit', 14, 89, { months: [1] }],
   ['obs de regenboog', 'OBS De Regenboog', 'opvang-school', 'debit', 6, 60, { months: [10] }],
-  ['disney plus', 'Disney+', 'abonnementen', 'debit', 9, 10.99, { since: -2 }],
+  ['disney plus', 'Disney+', 'abonnementen', 'debit', 1, 10.99, { since: -2 }],   // new: a question in Beoordelen
   ['videoland', 'Videoland', 'abonnementen', 'debit', 7, 9.99, { until: -5 }],
 ];
 
@@ -307,6 +307,8 @@ export function generate({ today = todayISO(), empty = false } = {}) {
     add({ date: dateIn(period, 26), amount: -15000, name: 'Spaarrekening', key: 'spaarrekening', cat: 'sparen', method: 'internal', kind: 'transfer', transfer: ACC.savings, iban: IBAN.savings, description: 'Buffer 61735', counterparty: 'Spaarrekening' });
     if (off >= -9) add({ date: dateIn(period, 27), amount: -15000, name: 'Meesman Indexbeleggen', key: 'meesman', cat: 'beleggen', method: 'transfer', kind: 'transfer', transfer: ACC.invest, description: 'Inleg Meesman' });
     if (month === 7) add({ date: dateIn(period, 1), amount: 80000, name: 'Spaarrekening', key: 'spaarrekening', cat: 'sparen', method: 'internal', kind: 'transfer', transfer: ACC.savings, iban: IBAN.savings, description: 'Vakantie 48213 terug', counterparty: 'Spaarrekening' });
+    // one transfer to savings sorted in a spending bakje by hand: a question in Beoordelen (1.16.2)
+    if (off === -1) add({ date: dateIn(period, 19), amount: -20000, name: 'Spaarrekening', key: 'spaarrekening', cat: 'vakantie', method: 'internal', kind: 'transfer', transfer: ACC.savings, iban: IBAN.savings, description: 'Vakantie extra', counterparty: 'Spaarrekening', source: 'user' });
     if (off >= -5 && off % 2 === 0) add({ date: dateIn(period, 12), amount: -5000, name: 'Spaarrekening', key: 'spaarrekening', cat: 'sparen', method: 'internal', kind: 'transfer', transfer: ACC.savings, iban: IBAN.savings, description: 'Fiets', counterparty: 'Spaarrekening' });
 
     // Credit card: manual purchases and the monthly settlement

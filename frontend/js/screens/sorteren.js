@@ -1,5 +1,8 @@
-// Beoordelen, until 1.16 Sorteren (#/transacties/beoordelen; DESIGN §3): one card per merchant. The suggested bakje is a big button, every other
-// bakje a tile below. A tap makes the card fly into the chosen tile while the next card springs
+// Beoordelen, until 1.16 Sorteren (#/transacties/beoordelen; DESIGN §3): one queue of open
+// questions (1.16.2, GET /review), in this order: own money in a spending bakje, merchants
+// without a bakje, a newly recognised fixed cost, a new price. A question card has its answers as
+// buttons (keys 1–3, swipe right = the first); a merchant card is the sorting card: the suggested
+// bakje is a big button, every other bakje a tile below. A tap makes the card fly into the chosen tile while the next card springs
 // in; nothing waits for the network (the queue is prefetched, saves run in the background).
 // Swipe the card right = suggestion, left = skip (buttons always do the same). Undo via toast,
 // the nav-bar button or ⌘Z. Keys: 1 suggestion, 2–9 tiles, space skip, Esc done.
@@ -9,9 +12,10 @@ import { api } from '../api.js';
 import { useStore, categoryById, categoryByKey, invalidate } from '../store.js';
 import { navigate, back as routerBack, previousEntry } from '../router.js';
 import { usePage, reducedMotion, canHover, isWide } from '../hooks.js';
-import { money, plural, shortDate } from '../format.js';
+import { money, plural, shortDate, freqLabel } from '../format.js';
 import { Screen, NavButton } from '../components/Screen.js';
 import { Button } from '../components/Controls.js';
+import { Icon } from '../icons.js';
 import { Skeleton } from '../components/Feedback.js';
 import { EmojiTile } from '../components/EmojiTile.js';
 import { toast } from '../components/Toast.js';
@@ -22,24 +26,37 @@ import { useDrawIn, SPRING } from '../anim.js';
 export function Sorteren() {
   useStore((s) => s.boot);
   const page = usePage();
-  const [s, setS] = useState({ queue: null, i: 0, total: 0, done: 0, txDone: 0, skipped: [], history: [], used: [], error: null });
+  const [s, setS] = useState({ queue: null, i: 0, total: 0, mTotal: 0, done: 0, txDone: 0, skipped: [], history: [], used: [], error: null });
   const st = useRef(s);
   st.current = s;
   const cardRef = useRef(null);
   const tiles = useRef(new Map());
   const primaryRef = useRef(null);
+  const answersRef = useRef(null);
+  const soRef = useRef(null);
   const fetching = useRef(false);
 
   const load = async (append = false) => {
     if (fetching.current) return;
     fetching.current = true;
     try {
-      const res = await api.sortQueue();
-      setS((cur) => {
-        if (!append) return { ...cur, queue: res.items, i: 0, total: res.remaining ?? res.items.length, done: 0, txDone: 0, skipped: [], history: [], used: [], error: null };
-        const seen = new Set(cur.queue.map((x) => x.merchant_key));
-        return { ...cur, queue: cur.queue.concat(res.items.filter((x) => !seen.has(x.merchant_key))) };
-      });
+      if (append) {
+        const res = await api.sortQueue();
+        setS((cur) => {
+          // more merchants go before the fixed costs and prices at the end
+          const seen = new Set(cur.queue.filter(isMerchant).map((x) => x.merchant_key));
+          const add = res.items.filter((x) => !seen.has(x.merchant_key)).map(asMerchant);
+          let at = cur.queue.findIndex((x, k) => k >= cur.i && TAIL.includes(x.kind));
+          if (at < 0) at = cur.queue.length;
+          return { ...cur, queue: [...cur.queue.slice(0, at), ...add, ...cur.queue.slice(at)] };
+        });
+        return;
+      }
+      const [rv, res] = await Promise.all([api.review(), api.sortQueue()]);
+      const merchants = res.items.map(asMerchant);
+      const queue = [...rv.items.filter((x) => !TAIL.includes(x.kind)), ...merchants, ...rv.items.filter((x) => TAIL.includes(x.kind))];
+      const mTotal = res.remaining ?? merchants.length;
+      setS((cur) => ({ ...cur, queue, i: 0, mTotal, total: rv.total - (rv.counts?.merchants || 0) + mTotal, done: 0, txDone: 0, skipped: [], history: [], used: [], error: null }));
     } catch (err) {
       setS((cur) => ({ ...cur, error: err, queue: cur.queue || [] }));
     } finally { fetching.current = false; }
@@ -49,18 +66,23 @@ export function Sorteren() {
   useEffect(() => { if (page.active) load(); }, [page.active]);
 
   const item = s.queue?.[s.i] || null;
+  const merchant = isMerchant(item);
+  const acts = item && !merchant ? answers(item) : [];
   const sign = item && item.total_cents > 0 ? 'in' : 'out';
   const suggestions = (item?.suggestions || []).map(categoryById).filter((c) => c && c.key !== 'unsorted' && !c.hidden);
   const fallback = categoryByKey(sign === 'in' ? 'inkomen-overig' : 'overig');
   // Persons and payment intermediaries (p: / via:) get no suggested bakje: skipping is the
   // primary action; any tile below still sorts them.
-  const person = !!item && (item.is_person || /^(p|via):/.test(item.merchant_key || ''));
-  const primary = person ? null : suggestions[0] || fallback;
+  const person = merchant && (item.is_person || /^(p|via):/.test(item.merchant_key || ''));
+  const primary = !merchant || person ? null : suggestions[0] || fallback;
   const others = suggestions.slice(1).map((c) => c.id);
 
   // Prefetch more when the local queue runs low (the API returns at most 200 merchants).
   useEffect(() => {
-    if (s.queue && s.total > s.queue.length && s.i >= s.queue.length - 5) load(true);
+    if (!s.queue) return;
+    const loaded = s.queue.filter(isMerchant).length;
+    const last = s.queue.map(isMerchant).lastIndexOf(true);
+    if (s.mTotal > loaded && s.i >= last - 5) load(true);
   }, [s.i]);
 
   /* ---------- Actions ---------- */
@@ -85,6 +107,19 @@ export function Sorteren() {
     toast({ emoji: cat.emoji, text: `${it.merchant_name} → ${cat.name}`, action: { label: 'Herstel', onClick: () => undoItem(it) }, duration: 6000 });
   };
 
+  /** A question card's answer: saved in the background, undone from the toast or ⌘Z. */
+  const answer = (act, target) => {
+    const it = st.current.queue?.[st.current.i];
+    if (!it || !act) return;
+    if (target) fly(cardRef.current, target); else flyOff(cardRef.current, 1);
+    advance((cur) => ({ done: cur.done + 1, history: [...cur.history, { kind: 'answer', item: it, index: cur.i, act }] }));
+    act.run().then(() => invalidate(), (err) => {
+      toast({ text: err.message, icon: 'warning' });
+      setS((cur) => ({ ...cur, queue: [...cur.queue.slice(0, cur.i), it, ...cur.queue.slice(cur.i)], done: cur.done - 1, history: cur.history.filter((h) => h.item !== it) }));
+    });
+    toast({ emoji: act.emoji, icon: act.emoji ? undefined : 'check', text: act.done, action: { label: 'Herstel', onClick: () => undoItem(it) }, duration: 6000 });
+  };
+
   const skip = (dir = -1) => {
     const it = st.current.queue?.[st.current.i];
     if (!it) return;
@@ -102,7 +137,7 @@ export function Sorteren() {
       i: last.index,
       queue: c.queue[last.index] === last.item ? c.queue : [...c.queue.slice(0, last.index), last.item, ...c.queue.slice(last.index)],
       history: c.history.slice(0, -1),
-      done: last.kind === 'sort' ? c.done - 1 : c.done,
+      done: last.kind !== 'skip' ? c.done - 1 : c.done,
       txDone: last.kind === 'sort' ? c.txDone - last.item.count : c.txDone,
       skipped: last.kind === 'skip' ? c.skipped.filter((x) => x !== last.item) : c.skipped,
     }));
@@ -111,12 +146,16 @@ export function Sorteren() {
       api.sort(last.item.merchant_key, unsorted.id).then(() => invalidate(), (err) => toast({ text: err.message, icon: 'warning' }));
       toast({ icon: 'undo', text: `${last.item.merchant_name} terug`, duration: 1800 });
     }
+    if (last.kind === 'answer') {
+      last.act.undo().then(() => invalidate(), (err) => toast({ text: err.message, icon: 'warning' }));
+      toast({ icon: 'undo', text: `${last.item.name} terug`, duration: 1800 });
+    }
   }
 
   /** Undo one specific sort (from its toast): that merchant becomes the current card again. */
   function undoItem(it) {
     const cur = st.current;
-    const h = cur.history.find((x) => x.kind === 'sort' && x.item === it);
+    const h = cur.history.find((x) => x.kind !== 'skip' && x.item === it);
     if (!h) return;
     setS((c) => {
       const rest = c.queue.filter((x, k) => !(x === it && k < c.i));
@@ -128,11 +167,11 @@ export function Sorteren() {
         i,
         history: c.history.filter((x) => x !== h),
         done: c.done - 1,
-        txDone: c.txDone - it.count,
+        txDone: h.kind === 'sort' ? c.txDone - it.count : c.txDone,
       };
     });
-    const unsorted = categoryByKey('unsorted');
-    api.sort(it.merchant_key, unsorted.id).then(() => invalidate(), (err) => toast({ text: err.message, icon: 'warning' }));
+    const back = h.kind === 'sort' ? api.sort(it.merchant_key, categoryByKey('unsorted').id) : h.act.undo();
+    back.then(() => invalidate(), (err) => toast({ text: err.message, icon: 'warning' }));
   }
 
   const again = () => setS((cur) => ({ ...cur, queue: cur.skipped, i: 0, skipped: [], history: [], total: cur.skipped.length + cur.done }));
@@ -156,8 +195,14 @@ export function Sorteren() {
       if (/^[1-9]$/.test(e.key)) {
         e.preventDefault();
         const n = Number(e.key);
+        const cur = st.current.queue[st.current.i];
+        if (!isMerchant(cur)) {
+          const el = answersRef.current?.querySelectorAll('[data-answer]')[n - 1];
+          if (el) el.click();
+          return;
+        }
         if (n === 1) { if (primaryRef.current?.__cat) pick(primaryRef.current.__cat, primaryRef.current); else skip(); return; }
-        const el = cardRef.current?.closest('.so')?.querySelectorAll('.so-grid .bk-tile')[n - 2];
+        const el = soRef.current?.querySelectorAll('.so-grid .bk-tile')[n - 2];   // not via the card: it is null between two cards
         if (el) el.click();
       }
     };
@@ -183,10 +228,20 @@ export function Sorteren() {
       ? html`<${SortSkeleton} />`
       : finished
         ? html`<${Finished} done=${s.done} txDone=${s.txDone} skipped=${s.skipped.length} used=${s.used} onAgain=${again} onClose=${close} error=${s.error} />`
-        : html`<div class="so">
-            <${Card} key=${item.merchant_key} item=${item} cardRef=${cardRef} primary=${primary}
-              onAccept=${() => (primary ? pick(primary, primaryRef.current) : skip(1))} onSkip=${() => skip(-1)} />
-            <div class="so-actions">
+        : html`<div class="so" ref=${soRef}>
+            <${Card} key=${item.merchant_key || item.key} item=${item} cardRef=${cardRef} primary=${primary} yes=${acts[0]?.label}
+              onAccept=${() => (!merchant ? answer(acts[0]) : primary ? pick(primary, primaryRef.current) : skip(1))} onSkip=${() => skip(-1)} />
+            ${!merchant ? html`<div class="so-answers" ref=${answersRef}>
+              ${acts.map((a, k) => html`<button key=${a.label} type="button" data-answer class=${k === 0 ? 'so-primary' : 'so-skip so-answer'}
+                  onClick=${(e) => answer(a, e.currentTarget)}>
+                ${k === 0 && a.emoji && html`<span class="so-primary-emoji" aria-hidden="true">${a.emoji}</span>`}
+                <span class="so-primary-name">${a.label}</span>
+                ${hints && html`<kbd class="so-key" aria-hidden="true">${k + 1}</kbd>`}
+              </button>`)}
+              <button type="button" class="so-skip so-answer" onClick=${() => skip(-1)}>
+                <span class="so-primary-name">Sla over</span>${hints ? html`<kbd class="so-key" aria-hidden="true">spatie</kbd>` : ''}
+              </button>
+            </div>` : html`<div class="so-actions">
               ${primary
                 ? html`<button class="so-primary" ref=${(el) => { primaryRef.current = el; if (el) el.__cat = primary; }}
                     style=${{ '--c': colorVar(primary?.color) }} onClick=${(e) => pick(primary, e.currentTarget)}>
@@ -205,25 +260,80 @@ export function Sorteren() {
             <div class="so-grid">
               <${BakjeGrid} sign=${sign} first=${others} exclude=${primary ? [primary.id] : []} hints=${hints} size=${46}
                 label="Ander bakje" onPick=${(c, el) => pick(c, el)} tileRef=${(id, el) => { if (el) tiles.current.set(id, el); else tiles.current.delete(id); }} />
-            </div>
+            </div>`}
           </div>`}
   </${Screen}>`;
 }
 
+/* ---------- The questions ---------- */
+
+const TAIL = ['recurring', 'price'];               // after the merchants
+const isMerchant = (x) => !!x && (!x.kind || x.kind === 'merchant');
+const asMerchant = (x) => ({ ...x, kind: 'merchant' });
+const KIND_LABEL = { own: 'Eigen geld', recurring: 'Nieuwe vaste last', price: 'Nieuwe prijs' };
+
+/** The answers of a question card: [{ label, emoji, done (toast), run, undo }], the first is primary. */
+function answers(it) {
+  if (it.kind === 'own') {
+    const to = (key) => {
+      const c = categoryByKey(key);
+      return c && { label: c.name, emoji: c.emoji, done: `${it.name} → ${c.name}`,
+        run: () => api.bulkUpdate({ ids: [it.tx_id], category_id: c.id }),
+        undo: () => api.bulkUpdate({ ids: [it.tx_id], category_id: it.category_id }) };
+    };
+    return [to('sparen'), to('intern'), { label: 'Laat zo', done: `${it.name} blijft in ${categoryById(it.category_id)?.name || 'zijn bakje'}`,
+      run: () => api.reviewDone(it.key), undo: () => api.reviewUndo(it.key) }].filter(Boolean);
+  }
+  if (it.kind === 'recurring') {
+    return [
+      { label: 'Ja', done: `${it.name}: vaste last`, run: () => api.reviewDone(it.key), undo: () => api.reviewUndo(it.key) },
+      { label: 'Geen vaste last', done: `${it.name}: geen vaste last`, run: () => api.ignoreRecurring(it.key), undo: () => api.unignoreRecurring(it.key) },
+    ];
+  }
+  if (it.kind === 'price' && it.pin_id != null) {
+    const from = it.to_amount_cents < 0 ? -it.from_cents : it.from_cents;
+    return [
+      { label: 'Overnemen', done: `${it.name}: ${money(it.to_cents)}`, run: () => api.pinAmount(it.pin_id, it.to_amount_cents), undo: () => api.pinAmount(it.pin_id, from, true) },
+      { label: 'Klopt niet', done: `${it.name}: blijft ${money(it.from_cents)}`, run: () => api.reviewDone(it.key), undo: () => api.reviewUndo(it.key) },
+    ];
+  }
+  return [{ label: 'Gezien', done: `${it.name}: gezien`, run: () => api.reviewDone(it.key), undo: () => api.reviewUndo(it.key) }];
+}
+
+/** What a question card says: [facts, meta] (no explanations; the effect where it matters). */
+function questionLines(it) {
+  const cat = categoryById(it.category_id);
+  const bakje = cat ? `${cat.emoji} ${cat.name}` : '';
+  if (it.kind === 'own') {
+    const dir = it.amount_cents < 0 ? 'naar' : 'van';
+    return [`${money(it.amount_cents, { signed: true })} · ${shortDate(it.date)}${it.account_name ? ` · ${dir} ${it.account_name}` : ''}`,
+      `${bakje} · telt nu als ${it.counts_as === 'income' ? 'inkomen' : 'uitgave'}`];
+  }
+  if (it.kind === 'recurring') {
+    return [`${money(Math.abs(it.amount_cents))} ${freqLabel(it.frequency) || ''} · sinds ${shortDate(it.first_date)}`.replace(/\s+·/, ' ·'),
+      [bakje, cat && (cat.grp === 'fixed' ? 'telt als vaste last' : null)].filter(Boolean).join(' · ')];
+  }
+  return [`${money(it.from_cents)} → ${money(it.to_cents)} · sinds ${shortDate(it.since)}`,
+    `${money(it.extra_per_year_cents, { whole: true, signed: true })} per jaar${it.pin_id != null ? ' · nog niet overgenomen' : ''}`];
+}
+
 /* ---------- The card (with swipe) ---------- */
 
-function Card({ item, cardRef, primary, onAccept, onSkip }) {
+function Card({ item, cardRef, primary, yes, onAccept, onSkip }) {
   const drag = useRef(null);
   const [dx, setDx] = useState(0);
   // The next card springs in (end state is the base style; see anim.js).
   const springIn = useDrawIn([{ opacity: 0, transform: 'translateY(14px) scale(.94)' }, { opacity: 1, transform: 'none' }], { duration: 460, easing: SPRING });
+  const question = !isMerchant(item);
   const income = item.total_cents > 0;
-  const facts = [
+  const facts = question ? [] : [
     plural(item.count, 'betaling', 'betalingen'),
     money(item.total_cents, { whole: Math.abs(item.total_cents) >= 10000, signed: true }),
     item.count > 1 ? `laatst ${shortDate(item.last_date)}` : shortDate(item.last_date),
   ];
-  const meta = [item.is_person ? 'Persoon' : null, METHOD_LABEL[item.method], item.city].filter(Boolean).join(' · ');
+  const meta = question ? '' : [item.is_person ? 'Persoon' : null, METHOD_LABEL[item.method], item.city].filter(Boolean).join(' · ');
+  const [qFacts, qMeta] = question ? questionLines(item) : [];
+  const qCat = question ? categoryById(item.category_id) : null;
 
   const down = (e) => {
     if (e.button > 0 || e.target.closest('button')) return;
@@ -252,7 +362,20 @@ function Card({ item, cardRef, primary, onAccept, onSkip }) {
 
   const t = Math.max(-1, Math.min(1, dx / 140));
   const style = dx ? { transform: `translateX(${dx}px) rotate(${dx / 28}deg)`, transition: 'none' } : null;
-  return html`<article class=${'so-card' + (item.is_person ? ' is-person' : '')} ref=${(el) => { if (typeof cardRef === 'function') cardRef(el); else if (cardRef) cardRef.current = el; springIn(el); }} style=${style}
+  const setRef = (el) => { if (typeof cardRef === 'function') cardRef(el); else if (cardRef) cardRef.current = el; springIn(el); };
+  if (question) {
+    return html`<article class=${'so-card is-question is-' + item.kind} ref=${setRef} style=${style}
+        onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${up} aria-label=${`${KIND_LABEL[item.kind]}: ${item.name}`}>
+      ${yes && html`<span class="so-badge is-yes" style=${{ opacity: Math.max(0, t), '--c': 'var(--tint)' }} aria-hidden="true">${yes}</span>`}
+      <span class="so-badge is-no" style=${{ opacity: Math.max(0, -t) }} aria-hidden="true">Sla over</span>
+      <span class="so-kind">${item.kind === 'own' ? html`<${Icon} name="warning" size=${13} stroke=${2.4} />` : null}${KIND_LABEL[item.kind]}</span>
+      <span class="so-avatar" aria-hidden="true">${qCat ? html`<${EmojiTile} emoji=${qCat.emoji} color=${qCat.color} size=${56} />` : html`<${EmojiTile} dashed size=${56} />`}</span>
+      <h2 class="so-name">${item.name}</h2>
+      <p class="so-facts num">${qFacts}</p>
+      ${qMeta && html`<p class="so-meta">${qMeta}</p>`}
+    </article>`;
+  }
+  return html`<article class=${'so-card' + (item.is_person ? ' is-person' : '')} ref=${setRef} style=${style}
       onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${up} aria-label=${item.merchant_name}>
     ${primary && html`<span class="so-badge is-yes" style=${{ opacity: Math.max(0, t), '--c': colorVar(primary.color) }} aria-hidden="true">${primary.emoji} ${primary.name}</span>`}
     <span class="so-badge is-no" style=${{ opacity: Math.max(0, -t) }} aria-hidden="true">Sla over</span>
@@ -334,8 +457,8 @@ function Finished({ done, txDone, skipped, used, onAgain, onClose, error }) {
           : html`<text x="48" y="58" text-anchor="middle" class="so-check-num">${skipped}</text>`}
       </svg>
     </div>
-    <h2 class="so-end-title">${all ? 'Alles gesorteerd' : plural(skipped, 'winkel overgeslagen', 'winkels overgeslagen')}</h2>
-    ${done > 0 && html`<p class="so-end-sub">${plural(done, 'winkel', 'winkels')} · ${plural(txDone, 'betaling', 'betalingen')}</p>`}
+    <h2 class="so-end-title">${all ? 'Alles beoordeeld' : `${skipped} overgeslagen`}</h2>
+    ${done > 0 && html`<p class="so-end-sub">${plural(done, 'antwoord', 'antwoorden')}${txDone > 0 ? ` · ${plural(txDone, 'betaling', 'betalingen')} gesorteerd` : ''}</p>`}
     <div class="so-end-actions">
       ${!all && html`<${Button} variant="tinted" size="medium" onClick=${onAgain}>Bekijk ze nog eens</${Button}>`}
       <${Button} size="medium" onClick=${onClose}>Klaar</${Button}>

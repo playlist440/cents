@@ -87,7 +87,7 @@ export const routes = [
 /** iPhone/iPad portrait tab bar. */
 export const tabs = [
   { id: 'overzicht', label: 'Overzicht', icon: 'overzicht', path: '/overzicht' },
-  { id: 'transacties', label: 'Transacties', icon: 'transacties', path: '/transacties', badge: 'unsorted' },
+  { id: 'transacties', label: 'Transacties', icon: 'transacties', path: '/transacties', badge: 'review' },
   { id: 'potjes', label: 'Potjes', icon: 'potjes', path: '/potjes' },
   { id: 'vermogen', label: 'Vermogen', icon: 'vermogen', path: '/vermogen' },
   { id: 'meer', label: 'Meer', icon: 'meer', path: '/meer' },
@@ -99,7 +99,7 @@ export const sidebar = [
   { id: 'transacties', label: 'Transacties', icon: 'transacties', path: '/transacties' },
   { id: 'tx-inzichten', label: 'Inzichten', path: '/transacties/inzichten', group: 'transacties' },
   { id: 'tx-vaste-lasten', label: 'Vaste lasten', path: '/transacties/vaste-lasten', group: 'transacties' },
-  { id: 'tx-beoordelen', label: 'Beoordelen', path: '/transacties/beoordelen', group: 'transacties', badge: 'unsorted' },
+  { id: 'tx-beoordelen', label: 'Beoordelen', path: '/transacties/beoordelen', group: 'transacties', badge: 'review' },
   { id: 'potjes', label: 'Potjes', icon: 'potjes', path: '/potjes' },
   { id: 'vermogen', label: 'Vermogen', icon: 'vermogen', path: '/vermogen' },
   { id: 'terugblik', label: 'Terugblik', icon: 'clock', path: '/terugblik', noFill: true },

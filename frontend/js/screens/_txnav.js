@@ -23,7 +23,7 @@ export const txTitle = (name, desk) => (desk ? name : 'Transacties');
 
 export function TxViews({ current }) {
   const desk = useLayout() === 'wide';
-  const n = useStore((s) => s.boot?.unsorted_merchants || 0);
+  const n = useStore((s) => s.boot?.review_count || 0);
   if (desk) return null;
   const go = (v) => {
     const to = TX_VIEWS.find(([id]) => id === v)?.[2];
@@ -33,7 +33,7 @@ export function TxViews({ current }) {
     <${Segmented} value=${current} onChange=${go} label="Weergave" options=${TX_VIEWS.map(([v, l]) => [v, l])} />
     ${n > 0 && html`<button type="button" class="txv-review card" onClick=${() => navigate('/transacties/beoordelen')}>
       <span class="txv-dot num" aria-hidden="true">${n}</span>
-      <span class="txv-text">${n === 1 ? '1 winkel te beoordelen' : `${n} winkels te beoordelen`}</span>
+      <span class="txv-text">${n} te beoordelen</span>
       <span class="txv-go">Begin</span>
       <${Icon} name="chevron-right" size=${14} stroke=${2.6} />
     </button>`}

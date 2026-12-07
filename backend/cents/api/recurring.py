@@ -40,6 +40,7 @@ class PinBody(BaseModel):
 
 class PinAmount(BaseModel):
     amount_cents: int
+    undo: bool = False
 
 
 def _pin_preview(conn, tx_id: int) -> tuple[dict, list[dict]]:
@@ -75,11 +76,14 @@ def pin_create(body: PinBody, conn: sqlite3.Connection = Depends(get_conn)) -> d
 
 @router.post("/recurring/pins/{pid}/amount")
 def pin_amount(pid: int, body: PinAmount, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
-    """Take over a new price (only after the user said yes)."""
+    """Take over a new price (only after the user said yes). `undo`: back to an earlier price,
+    and the price taken over is asked again (Beoordelen's Herstel)."""
     pin = db.row(conn, "SELECT * FROM recurring_pins WHERE id = ?", (pid,))
     if not pin:
         raise not_found("Deze markering bestaat niet (meer).")
     earlier = [x for x in (pin["earlier_amounts"] or "").split(",") if x] + [str(pin["amount_cents"])]
+    if body.undo:
+        earlier = [x for x in earlier if x not in (str(body.amount_cents), str(pin["amount_cents"]))]
     conn.execute("UPDATE recurring_pins SET amount_cents = ?, earlier_amounts = ? WHERE id = ?",
                  (body.amount_cents, ",".join(dict.fromkeys(earlier)), pid))
     return {"ok": True}
