@@ -240,7 +240,7 @@ function Tempo({ o, desk = false }) {
   if (!o.period.is_current || o.period.kind === 'year' || !t) return null;
   const over = t.avg_net_cents >= 0;
   const text = `${over ? '+' : '−'} ${euros(Math.abs(t.avg_net_cents))}`;
-  return html`<button class=${'tempo card is-pressable' + (desk ? ' dk-card' : '')} onClick=${() => navigate('/jaaroverzicht')}
+  return html`<button class=${'tempo card is-pressable' + (desk ? ' dk-card' : '')} onClick=${() => navigate('/transacties/inzichten')}
       aria-label=${`Gemiddeld ${over ? 'over' : 'tekort'} per maand, laatste ${t.periods} maanden: ${euros(Math.abs(t.avg_net_cents))}. Open laatste 12 maanden`}>
     <span class="tempo-main" aria-hidden="true">
       <span class="tempo-label">Gem. ${over ? 'over' : 'tekort'} per maand · ${t.periods} mnd</span>
@@ -550,7 +550,7 @@ function YearTiles({ o }) {
   return html`<div class="tiles">
     <${Tile} label="Inkomen" icon="euro" color="green" cents=${o.income_cents} sub=${perMonth(pm.income_cents || 0)} />
     <${Tile} label="Vaste lasten" icon="vaste-lasten" color="indigo" cents=${o.fixed_cents} sub=${perMonth(pm.fixed_cents || 0)}
-      onClick=${() => navigate('/vaste-lasten')} />
+      onClick=${() => navigate('/transacties/vaste-lasten')} />
     <${Tile} label="Dagelijks" icon="creditcard" color="blue" cents=${dailyShown(o)}
       sub=${py ? `vorig jaar ${euros(Math.round(py.daily_cents * scale))}` : perMonth(pm.daily_cents || 0)} />
     <${Tile} label="Gespaard" icon="piggy" color="teal" cents=${o.saved_cents} sub=${perMonth(pm.saved_cents || 0)}
@@ -578,7 +578,7 @@ function Tiles({ o }) {
     <${Tile} label="Vaste lasten" icon="vaste-lasten" color="indigo" cents=${o.fixed_cents}
       progress=${p.is_current && fixedTotal ? o.fixed_cents / fixedTotal : null}
       sub=${p.is_current ? fixedSub(o) : ''}
-      onClick=${() => navigate('/vaste-lasten')} />
+      onClick=${() => navigate('/transacties/vaste-lasten')} />
     <${Tile} label="Dagelijks" icon="creditcard" color="blue" cents=${dailyShown(o)}
       progress=${normalEnd ? o.daily_cents / normalEnd : null} mark=${p.is_current && normalEnd ? normalNow / normalEnd : null}
       sub=${status ? html`<span class=${status.warn ? 'c-warn' : ''}>${status.text}</span>` : normalEnd ? `normaal ${euros(normalEnd)}` : ''}
@@ -604,7 +604,7 @@ function SortBanner({ n }) {
   return html`<div class="sort-banner">
     <span class="sort-banner-icon" aria-hidden="true">🗂️</span>
     <span class="sort-banner-text">${plural(n, 'winkel', 'winkels')} zonder bakje</span>
-    <${Button} size="small" onClick=${() => navigate('/sorteren')}>Sorteren</${Button}>
+    <${Button} size="small" onClick=${() => navigate('/transacties/beoordelen')}>Beoordelen</${Button}>
   </div>`;
 }
 
@@ -736,7 +736,7 @@ function Upcoming({ o, desk = false }) {
   const today = todayISO();
   if (desk) {
     return html`<section class="dk-card ov-up" aria-labelledby="ov-up-h">
-      <div class="dk-card-h"><h2 id="ov-up-h">Binnenkort</h2><button class="dk-link section-link" onClick=${() => navigate('/vaste-lasten')} aria-label="Alle vaste lasten">Alle</button></div>
+      <div class="dk-card-h"><h2 id="ov-up-h">Binnenkort</h2><button class="dk-link section-link" onClick=${() => navigate('/transacties/vaste-lasten')} aria-label="Alle vaste lasten">Alle</button></div>
       <ul class="ov-up-list">${items.map((u) => {
         const cat = categoryById(u.category_id);
         return html`<li class="ov-up-row" key=${u.key}>
@@ -747,7 +747,7 @@ function Upcoming({ o, desk = false }) {
       })}</ul>
     </section>`;
   }
-  return html`<${Section} title="Binnenkort" link=${{ label: 'Alle', onClick: () => navigate('/vaste-lasten') }}>
+  return html`<${Section} title="Binnenkort" link=${{ label: 'Alle', onClick: () => navigate('/transacties/vaste-lasten') }}>
     <${List}>
       ${items.map((u) => {
         const cat = categoryById(u.category_id);
@@ -801,13 +801,13 @@ function healthRows(h) {
       key: 'housing', emoji: '🏠', color: 'orange', title: 'Woonlasten', value: pctText(h.housing.share),
       sub: hlSub(html`<${NormBar} value=${h.housing.share} norm=${1 / 3} />`, `${euros(h.housing.cents)} per maand`),
       label: `Woonlasten: ${pctText(h.housing.share)} van je inkomen, ${euros(h.housing.cents)} per maand. Vuistregel: hooguit een derde van je netto inkomen.`,
-      to: '/vaste-lasten',
+      to: '/transacties/vaste-lasten',
     });
     rows.push({
       key: 'fixed', emoji: '📌', color: 'indigo', title: 'Vaste lasten', value: pctText(h.fixed.share),
       sub: hlSub(html`<${NormBar} value=${h.fixed.share} norm=${0.6} />`, `${euros(h.fixed.cents)} per maand`),
       label: `Vaste lasten: ${pctText(h.fixed.share)} van je netto inkomen, ${euros(h.fixed.cents)} per maand. Boven de 60 procent wordt het meestal krap.`,
-      to: '/vaste-lasten',
+      to: '/transacties/vaste-lasten',
     });
     const sv = h.saving;
     rows.push({
@@ -858,7 +858,7 @@ function Health({ h, desk = false }) {
   const list = html`<ul class="inset ov-hl">${rows.map((r) => html`<${ListRow} key=${r.key} class="ov-hl-row" emoji=${r.emoji} color=${r.color}
       title=${html`<span class="ov-hl-title">${r.title}</span><span class="ov-hl-value num">${r.value}</span>`}
       subtitle=${r.sub || null} chevron onClick=${() => navigate(r.to)} label=${r.label} />`)}
-    <${ListRow} key="besparen" title="Waar kunnen we besparen?" tint chevron onClick=${() => navigate('/besparen')} /></ul>`;
+    <${ListRow} key="kijk" title="Om naar te kijken" tint chevron onClick=${() => navigate('/transacties/vaste-lasten', { query: { view: 'kijk' } })} /></ul>`;
   if (desk) {
     return html`<section class="dk-card ov-health" aria-labelledby="ov-hl-h">
       <div class="dk-card-h"><h2 id="ov-hl-h">Hoe staan we ervoor</h2>${span}</div>

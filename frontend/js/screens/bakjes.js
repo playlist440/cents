@@ -1,4 +1,4 @@
-// Bakjes (Meer → Bakjes): simple management without reordering. Lists per group, edit name /
+// Bakjes (Instellingen → Bakjes, #/instellingen/bakjes since 1.16): simple management without reordering. Lists per group, edit name /
 // emoji / colour, show or hide, add a custom bakje (soort vast / dagelijks / inkomen), delete
 // custom ones (with undo; their payments go back to "Nog te sorteren").
 

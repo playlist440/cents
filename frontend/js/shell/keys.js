@@ -54,7 +54,7 @@ export function installShortcuts() {
     if (!getState().session?.authenticated || !getState().boot) return;
     if (k === '/') { if (focusToolbarSearch()) e.preventDefault(); return; }
     if (k === '?') { e.preventDefault(); openSheet(ShortcutSheet, {}); return; }
-    if (r.route.path === '/sorteren') return; // Sorteren owns the bare keys
+    if (r.route.path === '/transacties/beoordelen') return; // Beoordelen (Sorteren) owns the bare keys
     if (k === 'n' || k === 'N') { e.preventDefault(); openAddExpense(); return; }
     if (k === 'i' || k === 'I') { e.preventDefault(); openImport(); return; }
     if ((k === 'ArrowLeft' || k === 'ArrowRight') && r.path === '/overzicht') {

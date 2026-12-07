@@ -1,6 +1,6 @@
-// Translucent sidebar (≥ 1000 px, DESIGN §5): destinations from routes.js — including
-// Sorteren with a count badge while merchants wait — and Importeren / Instellingen at the
-// bottom.
+// Translucent sidebar (≥ 1000 px, DESIGN §5): destinations from routes.js, with the views of
+// Transacties as indented sub items (Mail, Muziek) and Beoordelen with a count badge while
+// merchants wait, and Importeren / Instellingen at the bottom.
 //
 //   html`<${Sidebar} />`
 
@@ -20,12 +20,12 @@ export function Sidebar() {
   const main = sidebar.filter((s) => !s.bottom && (s.badge !== 'unsorted' || unsorted > 0 || s.id === active));
   const bottom = sidebar.filter((s) => s.bottom);
   const item = (s) => {
-    const on = s.id === active || (s.id === 'terugblik' && (route.path.startsWith('/terugblik') || route.path === '/jaaroverzicht'));
+    const on = s.id === active || (s.id === 'terugblik' && route.path.startsWith('/terugblik'));
     const go = () => goTab(s.id);
     const n = s.badge === 'unsorted' ? unsorted : 0;
-    return html`<li><button class=${'side-item' + (on ? ' is-active' : '')} aria-current=${on ? 'page' : null} onClick=${go}
+    return html`<li><button class=${'side-item' + (on ? ' is-active' : '') + (s.group ? ' side-sub' : '')} aria-current=${on ? 'page' : null} onClick=${go}
         aria-label=${n ? `${s.label}, ${n} winkels zonder bakje` : null}>
-      <${Icon} name=${on && !s.noFill ? s.icon + '-fill' : s.icon} size=${18} stroke=${1.8} />
+      ${s.icon && html`<${Icon} name=${on && !s.noFill ? s.icon + '-fill' : s.icon} size=${18} stroke=${1.8} />`}
       <span class="side-label">${s.label}</span>
       ${n > 0 && html`<span class="side-badge num" aria-hidden="true">${n}</span>`}
     </button></li>`;

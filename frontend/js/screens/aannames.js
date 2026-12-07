@@ -173,7 +173,7 @@ function Content({ a, settings }) {
     <${PricesPart} on=${as.prices_auto?.enabled === true} setAssumption=${setAssumption} />
 
     <${List} header="Vaste lasten">
-      <${ListRow} icon="vaste-lasten" iconColor="indigo" title="Herkend" value=${String(a.recurring_count ?? 0)} chevron onClick=${() => navigate('/vaste-lasten')} />
+      <${ListRow} icon="vaste-lasten" iconColor="indigo" title="Herkend" value=${String(a.recurring_count ?? 0)} chevron onClick=${() => navigate('/transacties/vaste-lasten')} />
       ${(a.recurring_ignored || []).map((it) => html`<${ListRow} key=${it.key} class="sa-indent" title=${it.name} subtitle="Geen vaste last"
         accessory=${html`<${Button} size="small" variant="gray" onClick=${() => unignore(it)}>Zet terug</${Button}>`} />`)}
     </${List}>

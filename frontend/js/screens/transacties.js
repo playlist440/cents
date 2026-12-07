@@ -27,6 +27,7 @@ import { colorVar } from '../colors.js';
 import { openAddMenu, openImport, openTransaction } from '../shell/actions.js';
 import { TransactieDetail } from './transactie.js';
 import { BakjeGrid, allTags, createTag, onTxChange, applyTxChange } from './_tx.js';
+import { TxViews } from './_txnav.js';
 import { TxTableRow, openRowMenu, openBakjePopover, openTagPopover, setTxBakje, bulkSetBakje, bulkAddTag, BulkTools, MultiInspector } from './_txdesk.js';
 
 const PAGE = 150;
@@ -310,6 +311,7 @@ export function Transacties({ query }) {
 
   if (!boot.has_data) {
     return html`<${Screen} title="Transacties" trailing=${trailing} add=${[]} class="tx-screen">
+      <${TxViews} current="lijst" />
       <div class="tx-empty-data"><${DropZone} onFiles=${(f) => openImport(f)} /></div>
     </${Screen}>`;
   }
@@ -322,6 +324,7 @@ export function Transacties({ query }) {
   const showAccount = wide && new Set(items.map((t) => t.account_id)).size > 1 && (roomy || !showTags);
   const txtCols = ['minmax(160px, 1fr)', 'minmax(110px, 180px)', showTags && 'minmax(0, 200px)', showAccount && 'minmax(0, 150px)', '100px'].filter(Boolean).join(' ');
   const list = html`<div class="tx-main">
+    ${!wide && html`<${TxViews} current="lijst" />`}
     <${Toolbar} qText=${qText} setQText=${setQText} filters=${filters} desk=${wide} showAccount=${showAccount} showTags=${showTags}
       summary=${data && (active || searching) && items.length > 0 && html`<${Summary} data=${data} filters=${filters} />`} />
     ${!wide && data && (active || searching) && items.length > 0 && html`<${Summary} data=${data} filters=${filters} />`}

@@ -92,7 +92,7 @@ export function ImportSheet({ files: initial, close }) {
   const seen = new Set();
   for (const r of okRows) for (const a of r.result.new_accounts || []) if (!seen.has(a.id)) { seen.add(a.id); newAccounts.push(a); }
 
-  const sort = () => navigate('/sorteren');
+  const sort = () => navigate('/transacties/beoordelen');
   if (dup) return null;
 
   return html`<${Sheet} title="Importeren" detents=${['large']} class="im-sheet"

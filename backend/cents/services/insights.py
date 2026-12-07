@@ -34,7 +34,7 @@ SCORES = {
     "new_recurring": 76, "category_spike": 70, "large": 68, "yearly_bill": 66, "left_over": 64,
     "pace": 60, "goal_behind": 58, "goal_reached": 56, "buffer": 55, "unsorted": 50,
     "fixed_share": 45, "last_year": 40, "savings_rate": 35, "fx_costs": 33, "bank_fees": 30,
-    "tempo": 62, "mortgage": 52, "pension": 51,
+    "tempo": 62, "mortgage": 52, "pension": 51, "later": 72,
 }
 
 
@@ -55,8 +55,8 @@ def _href(screen: str, params: dict) -> str:
     if screen == "transactions":
         parts = [f"{k}={v}" for k, v in params.items() if v is not None]
         return "/transacties" + ("?" + "&".join(parts) if parts else "")
-    return {"sort": "/sorteren", "recurring": "/vaste-lasten", "goals": "/potjes",
-            "import": "/import", "networth": "/vermogen", "trends": "/jaaroverzicht"}[screen]
+    return {"sort": "/transacties/beoordelen", "recurring": "/transacties/vaste-lasten", "goals": "/potjes",
+            "import": "/import", "networth": "/vermogen", "trends": "/transacties/inzichten"}[screen]
 
 
 def make(kind: str, ident: str, tone: str, emoji: str, title: str, screen: str,
@@ -522,6 +522,22 @@ def fx_costs(lg: Ledger, p: Period, ov: dict) -> list[dict]:
                  "transactions", {"q": "koers", "from": lo}, total)]
 
 
+def later(lg: Ledger, p: Period, ov: dict) -> list[dict]:
+    """Achteraf betalen in the last three months (services/besparen.py): a debt, so it is said
+    on the Overzicht (1.16, from the former Besparen screen). Opens Inzichten › Opvallend."""
+    from .besparen import LATER_DAYS, later_payments
+    if not ov["period"]["is_current"]:
+        return []
+    items = later_payments(lg)
+    if not items:
+        return []
+    total = sum(x["cents"] for x in items)
+    names = " en ".join(x["name"] for x in items[:2])
+    months = LATER_DAYS // 30
+    return [make("later", f"later:{p.id}", "warn", "🕒",
+                 f"{euro(total)} achteraf betaald in {months} maanden ({names})", "trends", {}, total)]
+
+
 def mortgage_statement(conn: sqlite3.Connection, lg: Ledger, p: Period, ov: dict) -> list[dict]:
     """In April (when the yearly statements arrive): ask for last year's statement, or, without a
     mortgage but with payments to a mortgage lender, suggest adding it once."""
@@ -578,6 +594,7 @@ KIND_LABELS = {
     "fx_costs": "Wisselkoerskosten",
     "mortgage": "Jaaropgave hypotheek",
     "pension": "Pensioenoverzicht",
+    "later": "Achteraf betalen",
 }
 DISMISSED_MAX = 500
 DISMISSED_KEY = "_dismissed_insights"   # private: up to 500 ids, kept out of GET /settings
@@ -628,6 +645,7 @@ def candidates(conn: sqlite3.Connection, lg: Ledger, p: Period, ov: dict) -> lis
     found += savings_rate(lg, p, ov)
     found += bank_fees(lg, p, ov)
     found += fx_costs(lg, p, ov)
+    found += later(lg, p, ov)
     found += mortgage_statement(conn, lg, p, ov)
     found += pension_statement(conn, lg, p, ov)
     dismissed = set(db.get_setting(conn, DISMISSED_KEY, []) or [])

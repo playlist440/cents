@@ -17,7 +17,7 @@ import { useLayout } from '../hooks.js';
 const WORDS = [
   'Algemeen',
   ['Bakje', 'Een soort uitgave of inkomen, zoals Boodschappen of Wonen. Elke betaling komt in één bakje; zo zie je waar het geld heen gaat.'],
-  ['Sorteren', 'Een bakje kiezen voor betalingen die Cents niet herkende. Wat je één keer kiest, onthoudt Cents voor die winkel.'],
+  ['Beoordelen', 'Een bakje kiezen voor betalingen die Cents niet herkende. Wat je één keer kiest, onthoudt Cents voor die winkel.'],
   ['Potje', 'Geld dat je opzij zet voor een doel, zoals een vakantie. Maand: elke maand erin en die maand op. Jaar: hetzelfde als Maand, maar met een jaarcyclus: elke maand erin en één of een paar keer per jaar eruit, zoals onderhoud van de auto of cadeaus in december. Daarna is het leeg en begint de volgende ronde; de maand van de uitgave komt elk jaar terug. Doel: een bedrag op een datum. Buffer: altijd een vast bedrag.'],
   ['Hoort nu', 'Wat een potje nu minstens moet hebben. Maand: loopt elke maand leeg en is nooit te laag; Cents gaat uit van het saldo dat je invoert, anders van het maandbedrag min wat het bakje al uitgaf. Jaar: genoeg voor de drukste maanden die komen, met wat er nog bij komt. Doel: het deel van het doel dat bij de datum van vandaag past. Is er minder spaargeld dan alle potjes samen horen, dan gaat eerst wat binnen drie maanden nodig is, dan de buffer, dan de rest naar verhouding.'],
   ['Extra inkomen', 'Loon dat niet elke maand komt, zoals vakantiegeld, een dertiende maand of een bonus. Telt pas mee in Nog te besteden als het binnen is.'],

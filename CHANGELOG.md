@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.16.0 — 2026-12-07
+
+Nieuwe indeling: alles over je betalingen onder Transacties
+- Transacties heeft nu drie weergaven: Lijst, Inzichten en Vaste lasten. Op de iPhone kies je ze bovenaan, op de Mac staan ze onder Transacties in de zijbalk.
+- Winkels zonder bakje beoordeel je vanuit Transacties: een rij "14 winkels te beoordelen · Begin" boven de lijst. Het tabje Transacties op de iPhone toont hoeveel er wachten; op de Mac staat het getal bij Beoordelen.
+- Inzichten is voorlopig het overzicht van de laatste 12 maanden. Een eigen weergave volgt.
+- Besparen is geen apart scherm meer. Abonnementen, prijsstijgingen en contracten van langer dan een jaar staan bij Vaste lasten onder "Om naar te kijken". Achteraf betalen, bakjes boven vorig jaar en bankkosten staan bij Inzichten. Achteraf betalen meldt Cents ook op Overzicht.
+- Meer is korter: Terugblik, Tags, Importeren, Instellingen en Uitleg. Bakjes beheren staat nu onder Instellingen.
+- Oude links en bladwijzers blijven werken.
+
 ## 1.15.2 — 2026-12-07
 
 Vaste rekening telt niet mee op Potjes

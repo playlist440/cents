@@ -108,7 +108,8 @@
 - 2026-11-14 · **Expenses in lists are unsigned** (`€ 41,20`), income `+€ 2.400` in green;
   negative balances and "Tekort" use a real minus (U+2212).
 - 2026-11-14 · **Sidebar selection is solid accent with white text** (macOS/iPadOS sidebar
-  style). Tabs have no badges: the sort banner on Overzicht carries the count.
+  style). Tabs have no badges: the sort banner on Overzicht carries the count (exception since 1.16:
+  the Transacties tab counts what waits in Beoordelen, see 2026-12-07 Navigatie).
 - 2026-11-14 · **Undo for endpoints without an inverse.** Deleting a potje, account, custom
   bakje, account value, goal entry or learned rule and "Geen vaste last" hide the item at once
   and commit the API call only after the undo toast (~5 s; `screens/_kit.js` `commitLater`,
@@ -758,3 +759,37 @@ A financial advisor and a UI designer reviewed Cents for simplification without 
 - **A fixed (locked) savings account holds no potjes (1.15.2, advisor).** Potjes' "erbij"
   leaves it out (`saving.accounts_by_period(potjes_only=True)`), as the potjes balance already
   did; a move between a potjes account and a fixed one counts as elsewhere. Gespaard keeps it.
+
+## Navigatie: Transacties met drie weergaven (2026-12-07, 1.16.0)
+
+- **Indeling (user):** Overzicht · Transacties · Potjes · Vermogen · Terugblik · Tags, onderaan
+  Importeren en Instellingen. Transacties holds Lijst, Inzichten, Vaste lasten and the task
+  Beoordelen. Paths: `/transacties`, `/transacties/inzichten`, `/transacties/vaste-lasten`,
+  `/transacties/beoordelen`; Bakjes beheren is `/instellingen/bakjes`.
+- **Phone:** one large title "Transacties" with a Segmented (Lijst | Inzichten | Vaste lasten)
+  under it; a switch replaces the history entry without animation (views, not pages). While
+  merchants wait, a row "N winkels te beoordelen · Begin" sits under the segments (user: row
+  with counter) and opens the existing Sorteren cards, now titled Beoordelen.
+- **Mac:** no segments; the sidebar shows the views as indented sub items under Transacties,
+  Beoordelen with its count badge (only while something waits or when open).
+- **Badge exception (user):** the iPhone Transacties tab shows the Beoordelen count. It is the
+  only tab badge: it marks work that ends, not news.
+- **Meer:** Terugblik, Tags, Importeren, Instellingen, Uitleg. Sorteren, Vaste lasten, Besparen
+  and Bakjes left it.
+- **Old links redirect** in the router (`redirect` on a route, query merged), so history and
+  the URL bar show the new path; backend insight hrefs and the mock point to the new paths.
+- **Inzichten is for now the Laatste-12-maanden screen**; its own view (Maand | 12 mnd, bakje
+  doorklik) is the next step.
+
+## Besparen opgedeeld (2026-12-07, 1.16.0)
+
+- **No Besparen screen any more** (`/besparen` redirects to Vaste lasten › Om naar te kijken).
+  GET /besparen is unchanged and feeds the parts:
+  - Vaste lasten › **Om naar te kijken** (phone label "Te bekijken"): duurder geworden,
+    abonnementen, contracten langer dan een jaar. Prijsstijgingen move to Beoordelen later.
+  - Inzichten › **Opvallend**: achteraf betalen first (a debt), bakjes boven vorig jaar, bank-
+    en koerskosten. Hidden when nothing stands out.
+  - Overzicht: new insight kind `later` ("€ X achteraf betaald in 3 maanden (Klarna)", warn,
+    score 72, mutable), opens Inzichten. Overzicht's "Waar kunnen we besparen?" became
+    "Om naar te kijken".
+- No calculation changed.

@@ -1,4 +1,4 @@
-// Sorteren (DESIGN §3): one card per merchant. The suggested bakje is a big button, every other
+// Beoordelen, until 1.16 Sorteren (#/transacties/beoordelen; DESIGN §3): one card per merchant. The suggested bakje is a big button, every other
 // bakje a tile below. A tap makes the card fly into the chosen tile while the next card springs
 // in; nothing waits for the network (the queue is prefetched, saves run in the background).
 // Swipe the card right = suggestion, left = skip (buttons always do the same). Undo via toast,
@@ -173,9 +173,9 @@ export function Sorteren() {
 
   const titleView = s.queue && !finished
     ? html`<span class="so-count num" aria-live="polite">${position} van ${s.total}</span>`
-    : html`<span class="so-count">Sorteren</span>`;
+    : html`<span class="so-count">Beoordelen</span>`;
 
-  return html`<${Screen} title="Sorteren" large=${false} back=${false} titleView=${titleView} class="so-screen"
+  return html`<${Screen} title="Beoordelen" large=${false} back=${false} titleView=${titleView} class="so-screen"
       leading=${s.history.length > 0 && !finished ? html`<${NavButton} icon="undo" label="Herstel vorige" onClick=${undo} />` : null}
       trailing=${html`<${NavButton} text="Klaar" bold onClick=${close} />`}>
     <div class="so-progress" aria-hidden="true"><span style=${{ transform: `scaleX(${finished ? 1 : progress})` }}></span></div>

@@ -10,7 +10,11 @@
 //   sidebar      sidebar item (≥ 1000 px) it belongs to (default: tab)
 //   sidebarRoot  true when it is a top-level sidebar destination (no back button on wide)
 //   parent       where the back button goes
-//   presentation 'cover' slides up full screen without tab bar (Sorteren; on ≥ 1000 px it is
+//   redirect     an old address (bookmarks, insight links): a path, or (params, query) => path;
+//                the query carries over (router.js resolve)
+//   sidebarGroup the sidebar item it is indented under (Transacties: Inzichten, Vaste lasten,
+//                Beoordelen)
+//   presentation 'cover' slides up full screen without tab bar (Beoordelen; on ≥ 1000 px it is
 //                a normal sidebar destination with the sidebar visible)
 
 import { Overzicht } from './screens/overzicht.js';
@@ -33,7 +37,6 @@ import { Instellingen, Regels, Imports, Backup } from './screens/instellingen.js
 import { Gallery } from './screens/gallery.js';
 import { Aannames } from './screens/aannames.js';
 import { Controle } from './screens/controle.js';
-import { Besparen } from './screens/besparen.js';
 import { Uitleg } from './screens/uitleg.js';
 import { ImportSheet } from './screens/import.js';
 import { UitgaveSheet } from './screens/uitgave.js';
@@ -42,7 +45,12 @@ import { TransactieSheet } from './screens/transactie.js';
 export const routes = [
   { path: '/overzicht', screen: Overzicht, title: 'Overzicht', tab: 'overzicht', sidebarRoot: true },
   { path: '/overzicht/bakje/:id', screen: Bakje, title: 'Bakje', tab: 'overzicht', parent: '/overzicht' },
+  // Transacties: three views (Lijst | Inzichten | Vaste lasten, segments on the phone, sub items
+  // in the sidebar) and one task, Beoordelen (1.16)
   { path: '/transacties', screen: Transacties, title: 'Transacties', tab: 'transacties', sidebarRoot: true },
+  { path: '/transacties/inzichten', screen: Jaaroverzicht, title: 'Inzichten', tab: 'transacties', sidebar: 'tx-inzichten', sidebarRoot: true },
+  { path: '/transacties/vaste-lasten', screen: VasteLasten, title: 'Vaste lasten', tab: 'transacties', sidebar: 'tx-vaste-lasten', sidebarRoot: true },
+  { path: '/transacties/beoordelen', screen: Sorteren, title: 'Beoordelen', tab: null, sidebar: 'tx-beoordelen', presentation: 'cover', parent: '/transacties' },
   { path: '/potjes', screen: Potjes, title: 'Potjes', tab: 'potjes', sidebarRoot: true },
   { path: '/potjes/:id', screen: Potje, title: 'Potje', tab: 'potjes', parent: '/potjes' },
   { path: '/vermogen', screen: Vermogen, title: 'Vermogen', tab: 'vermogen', sidebarRoot: true },
@@ -53,31 +61,32 @@ export const routes = [
   { path: '/vermogen/woning', screen: VermogenWoning, title: 'Woning', tab: 'vermogen', parent: '/vermogen' },
   { path: '/vermogen/bezit/:id', screen: VermogenBezit, title: 'Vermogen', tab: 'vermogen', parent: '/vermogen' },
   { path: '/meer', screen: Meer, title: 'Meer', tab: 'meer', sidebar: 'instellingen' },
-  { path: '/sorteren', screen: Sorteren, title: 'Sorteren', tab: null, sidebar: 'sorteren', presentation: 'cover', parent: '/overzicht' },
-  { path: '/vaste-lasten', screen: VasteLasten, title: 'Vaste lasten', tab: 'meer', sidebar: 'vaste-lasten', sidebarRoot: true, parent: '/meer' },
   { path: '/uitleg', screen: Uitleg, title: 'Uitleg', tab: 'meer', sidebar: 'instellingen', parent: '/meer' },
-  { path: '/besparen', screen: Besparen, title: 'Besparen', tab: 'meer', sidebar: 'besparen', sidebarRoot: true, parent: '/meer' },
   { path: '/terugblik', screen: Terugblik, title: 'Terugblik', tab: 'meer', sidebar: 'terugblik', sidebarRoot: true, parent: '/meer' },
-  // the rolling twelve months: one of the year views of Terugblik (one place for "how was the year")
-  { path: '/jaaroverzicht', screen: Jaaroverzicht, title: 'Laatste 12 maanden', tab: 'meer', sidebar: 'terugblik', parent: '/terugblik' },
   { path: '/terugblik/jaar/:year', screen: TerugblikJaar, title: 'Terugblik', tab: 'meer', sidebar: 'terugblik', parent: '/terugblik' },
   { path: '/terugblik/:period', screen: TerugblikPeriode, title: 'Terugblik', tab: 'meer', sidebar: 'terugblik', parent: '/terugblik' },
   { path: '/tags', screen: Tags, title: 'Tags', tab: 'meer', sidebar: 'tags', sidebarRoot: true, parent: '/meer' },
   { path: '/tags/:id', screen: Tag, title: 'Tag', tab: 'meer', sidebar: 'tags', parent: '/tags' },
-  { path: '/bakjes', screen: Bakjes, title: 'Bakjes', tab: 'meer', sidebar: 'instellingen', parent: '/meer' },
+  { path: '/instellingen/bakjes', screen: Bakjes, title: 'Bakjes', tab: 'meer', sidebar: 'instellingen', parent: '/instellingen' },
   { path: '/instellingen', screen: Instellingen, title: 'Instellingen', tab: 'meer', sidebar: 'instellingen', sidebarRoot: true, parent: '/meer' },
   { path: '/instellingen/aannames', screen: Aannames, title: 'Slimme aannames', tab: 'meer', sidebar: 'instellingen', parent: '/instellingen' },
   { path: '/instellingen/controle', screen: Controle, title: 'Controle', tab: 'meer', sidebar: 'instellingen', parent: '/instellingen' },
   { path: '/instellingen/regels', screen: Regels, title: 'Geleerde regels', tab: 'meer', sidebar: 'instellingen', parent: '/instellingen' },
   { path: '/instellingen/imports', screen: Imports, title: 'Importgeschiedenis', tab: 'meer', sidebar: 'instellingen', parent: '/instellingen' },
   { path: '/instellingen/backup', screen: Backup, title: 'Back-up en export', tab: 'meer', sidebar: 'instellingen', parent: '/instellingen' },
+  // old addresses (before 1.16)
+  { path: '/sorteren', redirect: '/transacties/beoordelen' },
+  { path: '/vaste-lasten', redirect: '/transacties/vaste-lasten' },
+  { path: '/besparen', redirect: '/transacties/vaste-lasten?view=kijk' },
+  { path: '/jaaroverzicht', redirect: '/transacties/inzichten' },
+  { path: '/bakjes', redirect: '/instellingen/bakjes' },
   { path: '/_gallery', screen: Gallery, title: 'Componenten', tab: 'meer', sidebar: 'instellingen', parent: '/meer' },
 ];
 
 /** iPhone/iPad portrait tab bar. */
 export const tabs = [
   { id: 'overzicht', label: 'Overzicht', icon: 'overzicht', path: '/overzicht' },
-  { id: 'transacties', label: 'Transacties', icon: 'transacties', path: '/transacties' },
+  { id: 'transacties', label: 'Transacties', icon: 'transacties', path: '/transacties', badge: 'unsorted' },
   { id: 'potjes', label: 'Potjes', icon: 'potjes', path: '/potjes' },
   { id: 'vermogen', label: 'Vermogen', icon: 'vermogen', path: '/vermogen' },
   { id: 'meer', label: 'Meer', icon: 'meer', path: '/meer' },
@@ -87,13 +96,13 @@ export const tabs = [
 export const sidebar = [
   { id: 'overzicht', label: 'Overzicht', icon: 'overzicht', path: '/overzicht' },
   { id: 'transacties', label: 'Transacties', icon: 'transacties', path: '/transacties' },
+  { id: 'tx-inzichten', label: 'Inzichten', path: '/transacties/inzichten', group: 'transacties' },
+  { id: 'tx-vaste-lasten', label: 'Vaste lasten', path: '/transacties/vaste-lasten', group: 'transacties' },
+  { id: 'tx-beoordelen', label: 'Beoordelen', path: '/transacties/beoordelen', group: 'transacties', badge: 'unsorted' },
   { id: 'potjes', label: 'Potjes', icon: 'potjes', path: '/potjes' },
   { id: 'vermogen', label: 'Vermogen', icon: 'vermogen', path: '/vermogen' },
-  { id: 'vaste-lasten', label: 'Vaste lasten', icon: 'vaste-lasten', path: '/vaste-lasten' },
-  { id: 'besparen', label: 'Besparen', icon: 'euro', path: '/besparen' },
   { id: 'terugblik', label: 'Terugblik', icon: 'clock', path: '/terugblik', noFill: true },
   { id: 'tags', label: 'Tags', icon: 'tag', path: '/tags' },
-  { id: 'sorteren', label: 'Sorteren', icon: 'sorteren', path: '/sorteren', badge: 'unsorted' },
   { id: 'instellingen', label: 'Instellingen', icon: 'instellingen', path: '/instellingen', bottom: true },
 ];
 

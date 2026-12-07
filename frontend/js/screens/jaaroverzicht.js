@@ -1,6 +1,7 @@
-// Laatste 12 maanden (#/jaaroverzicht, a year view of Terugblik; DESIGN §3): twelve periods as stacked bars (vast, dagelijks, gespaard) with
+// Inzichten (#/transacties/inzichten; until 1.16 'Laatste 12 maanden' at #/jaaroverzicht; DESIGN §3): twelve periods as stacked bars (vast, dagelijks, gespaard) with
 // income as a line; scrub to read a month, then open it in Overzicht. Bakjes with sparklines and
 // totals, top winkels, and "zelfde maand vorig jaar" when the data reaches back far enough.
+// Opvallend (1.16, from Besparen): achteraf betalen, bakjes boven vorig jaar, kosten.
 
 import { html, useState } from '../vendor/preact-htm.js';
 import { api } from '../api.js';
@@ -19,6 +20,8 @@ import { Sparkline } from '../charts/Sparkline.js';
 import { colorVar } from '../colors.js';
 import { drawIn, useFirstRender } from '../anim.js';
 import { useTable, SortHead, TableTools } from '../components/SortableTable.js';
+import { TxViews, txTitle } from './_txnav.js';
+import { Opvallend } from './_bespaar.js';
 
 const SERIES = [
   { key: 'fixed_cents', name: 'Vaste lasten', color: 'var(--chart-fixed)' },
@@ -32,25 +35,29 @@ export function Jaaroverzicht() {
   const { data, error, reload } = useQuery('trends:24', () => api.trends(24));
   const [sel, setSel] = useState(null);
   const desk = useLayout() === 'wide';
+  const title = txTitle('Inzichten', desk);
+  const views = html`<${TxViews} current="inzichten" />`;
 
   if (!data) {
-    return html`<${Screen} title="Laatste 12 maanden">
-      ${error ? html`<${EmptyState} emoji="📊" title="Laatste 12 maanden laadt niet" subtitle=${error.message} action=${{ label: 'Probeer opnieuw', variant: 'tinted', onClick: () => reload() }} />` : html`<${JOSkeleton} />`}
+    return html`<${Screen} title=${title}>
+      ${views}
+      ${error ? html`<${EmptyState} emoji="📊" title="Inzichten laden niet" subtitle=${error.message} action=${{ label: 'Probeer opnieuw', variant: 'tinted', onClick: () => reload() }} />` : html`<${JOSkeleton} />`}
     </${Screen}>`;
   }
   const all = data.periods || [];
-  if (!all.length) return html`<${Screen} title="Laatste 12 maanden"><${EmptyState} emoji="📊" title="Nog geen gegevens" /></${Screen}>`;
+  if (!all.length) return html`<${Screen} title=${title}>${views}<${EmptyState} emoji="📊" title="Nog geen gegevens" /></${Screen}>`;
   const periods = all.slice(-12);
   const offset = all.length - periods.length;
   const byId = new Map(all.map((p) => [p.period, p]));
 
   if (desk) {
     // Mac: the chart full width, then bakjes (with sparklines) and the comparisons side by side.
-    return html`<${Screen} title="Laatste 12 maanden" class="jo">
+    return html`<${Screen} title=${title} class="jo">
       <${ChartCard} periods=${periods} sel=${sel} setSel=${setSel} desk />
       <div class="dk-grid jo-grid">
         <div class="dk-col-7"><${BakjesTable} cats=${data.categories || []} offset=${offset} n=${periods.length} periods=${periods} /></div>
         <div class="dk-col-5 dk-stack">
+          <${Opvallend} />
           <${LastYear} periods=${periods} byId=${byId} sel=${sel} desk />
           <${TopMerchants} items=${data.top_merchants || []} months=${data.top_merchants_months} desk />
         </div>
@@ -58,8 +65,10 @@ export function Jaaroverzicht() {
     </${Screen}>`;
   }
 
-  return html`<${Screen} title="Laatste 12 maanden" class="jo">
+  return html`<${Screen} title=${title} class="jo">
+    ${views}
     <${ChartCard} periods=${periods} sel=${sel} setSel=${setSel} />
+    <${Opvallend} />
     <${LastYear} periods=${periods} byId=${byId} sel=${sel} />
     <${Bakjes} cats=${data.categories || []} offset=${offset} n=${periods.length} periods=${periods} />
     <${TopMerchants} items=${data.top_merchants || []} months=${data.top_merchants_months} />

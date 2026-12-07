@@ -32,7 +32,7 @@ export function InstSplit({ active, children }) {
   const go = (path) => navigate(path, { direction: 'none' });
   const items = [
     { id: 'algemeen', label: 'Algemeen', icon: 'instellingen', iconColor: 'gray', onClick: () => go('/instellingen') },
-    { id: 'bakjes', label: 'Bakjes', icon: 'bakjes', iconColor: 'yellow', onClick: () => go('/bakjes') },
+    { id: 'bakjes', label: 'Bakjes', icon: 'bakjes', iconColor: 'yellow', onClick: () => go('/instellingen/bakjes') },
     { id: 'controle', label: 'Controle', icon: 'check', iconColor: 'green', onClick: () => go('/instellingen/controle') },
     { id: 'aannames', label: 'Slimme aannames', icon: 'sparkles', iconColor: 'indigo', onClick: () => go('/instellingen/aannames') },
     { id: 'regels', label: 'Geleerde regels', icon: 'sparkles', iconColor: 'purple', onClick: () => go('/instellingen/regels') },
@@ -69,6 +69,7 @@ export function Instellingen() {
       <${ListRow} icon="calendar" iconColor="blue" title="Maand begint op" value=${`de ${day}e`} chevron onClick=${openDay} />
     </${List}>
     ${!desk && html`<${List}>
+      <${ListRow} icon="bakjes" iconColor="yellow" title="Bakjes" chevron onClick=${() => navigate('/instellingen/bakjes')} />
       <${ListRow} icon="check" iconColor="green" title="Controle" chevron onClick=${() => navigate('/instellingen/controle')} />
       <${ListRow} icon="sparkles" iconColor="indigo" title="Slimme aannames" chevron onClick=${() => navigate('/instellingen/aannames')} />
       <${ListRow} icon="sparkles" iconColor="purple" title="Geleerde regels" chevron onClick=${() => navigate('/instellingen/regels')} />

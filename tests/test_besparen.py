@@ -75,3 +75,12 @@ def test_a_car_is_no_saving_tip(client, book):
     client.post("/api/assets", json={"kind": "possession", "name": "Auto", "tx_id": car})
     higher = {x["category_id"] for x in client.get("/api/besparen").json()["higher"]["items"]}
     assert book.cats["vervoer"] not in higher                 # waardeverlies is no habit either
+
+
+def test_achteraf_betalen_is_an_insight(client, book):
+    """1.16: the Besparen screen is gone; achteraf betalen is said on the Overzicht."""
+    household(book)
+    ins = {i["kind"]: i for i in client.get("/api/overview").json()["insights"]}
+    later = ins["later"]
+    assert later["tone"] == "warn" and later["value_cents"] == 12000 and "Klarna" in later["title"]
+    assert later["href"] == "/transacties/inzichten"

@@ -19,7 +19,7 @@ import { Iban } from '../components/Iban.js';
 import { EmojiTile } from '../components/EmojiTile.js';
 
 const UNKNOWN = {
-  unsorted: { text: 'Nog niet gesorteerd', to: () => '/sorteren' },
+  unsorted: { text: 'Nog niet gesorteerd', to: () => '/transacties/beoordelen' },
   contant: { text: 'Geldautomaat' },
   overig: { text: 'Overig' },
   creditcard: { text: 'Creditcard, niet uitgesplitst' },

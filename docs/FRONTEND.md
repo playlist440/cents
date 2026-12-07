@@ -84,12 +84,14 @@ exported name. Nothing else needs to change.
 | `#/potjes`, `#/potjes/:id` | `screens/potjes.js` (`Potjes`), `screens/potje.js` (`Potje`) | `screen-potjes.css` |
 | `#/vermogen` | `screens/vermogen.js` (`Vermogen`) | `screen-vermogen.css` |
 | `#/meer` | `screens/meer.js` (`Meer`) | `screen-meer.css` |
-| `#/sorteren` (cover) | `screens/sorteren.js` (`Sorteren`) | `screen-sorteren.css` |
-| `#/vaste-lasten` | `screens/vaste-lasten.js` (`VasteLasten`) | `screen-vaste-lasten.css` |
-| `#/jaaroverzicht` | `screens/jaaroverzicht.js` (`Jaaroverzicht`) | `screen-jaaroverzicht.css` |
+| `#/transacties/beoordelen` (cover; was `#/sorteren`) | `screens/sorteren.js` (`Sorteren`) | `screen-sorteren.css` |
+| `#/transacties/vaste-lasten` (was `#/vaste-lasten`) | `screens/vaste-lasten.js` (`VasteLasten`) | `screen-vaste-lasten.css` |
+| `#/transacties/inzichten` (was `#/jaaroverzicht`) | `screens/jaaroverzicht.js` (`Jaaroverzicht`) | `screen-jaaroverzicht.css` |
+| Transacties views on the phone | `screens/_txnav.js` (`TxViews`, `txTitle`) | `components.css` (`.txv`) |
+| Former Besparen lists | `screens/_bespaar.js` (`KijkView`, `Opvallend`) | `screen-instellingen.css` (`.bsp`) |
 | `#/tags`, `#/tags/:id` | `screens/tags.js` (`Tags`), `screens/tag.js` (`Tag`) | `screen-tags.css` |
 | `#/terugblik`, `#/terugblik/:period`, `#/terugblik/jaar/:year` | `screens/terugblik.js` (`Terugblik`, `TerugblikPeriode`, `TerugblikJaar`; `recapHref({period}|{year})`) | `screen-terugblik.css` (incl. `@media print`) |
-| `#/bakjes` | `screens/bakjes.js` (`Bakjes`) | (use `screen-meer.css`) |
+| `#/instellingen/bakjes` (was `#/bakjes`) | `screens/bakjes.js` (`Bakjes`) | (use `screen-meer.css`) |
 | `#/instellingen` | `screens/instellingen.js` (`Instellingen`) | `screen-instellingen.css` |
 | Import sheet | `screens/import.js` (`ImportSheet`, props `{files, close}`) | `screen-import.css` |
 | Uitgave toevoegen sheet | `screens/uitgave.js` (`UitgaveSheet`) | `screen-transacties.css` |
@@ -119,6 +121,10 @@ module in `js/screens/`. **A new sheet**: write a component that renders `<Sheet
 and open it with `openSheet(Component, props)` from `js/router.js`; register it in `sheets` in
 `routes.js` only when other screens need to open it by name (see `shell/actions.js`).
 
+**Old paths** (`/sorteren`, `/vaste-lasten`, `/besparen`, `/jaaroverzicht`, `/bakjes`) are
+`redirect` routes in `routes.js` (1.16): old links and bookmarks keep working, the URL shows the
+new path.
+
 **Query parameters other screens rely on** (please honour them):
 - `#/transacties?period=2026-11&flow=in|out` — Overzicht's Inkomen/Uitgegeven tiles. `flow` is a
   UI parameter (map it to whatever the API supports; `min_cents`/`max_cents` are absolute
@@ -126,8 +132,8 @@ and open it with `openSheet(Component, props)` from `js/router.js`; register it 
 - `#/transacties?unsorted=1` (merchants without bakje), `#/transacties?merchant_key=…`; filters
   are kept in the URL, so any combination is a valid link.
 - `#/overzicht?period=YYYY-MM` — month shown on Overzicht (absent = current month).
-- `#/vaste-lasten?view=kalender&period=YYYY-MM` — Vaste lasten as payment calendar (absent
-  `view` = list; absent `period` = current; up to 12 periods ahead).
+- `#/transacties/vaste-lasten?view=kalender|kijk&period=YYYY-MM` — Vaste lasten as payment
+  calendar or "Om naar te kijken" (absent `view` = list; absent `period` = current; up to 12 periods ahead).
 - `#/terugblik/2026-10`, `#/terugblik/jaar/2025` — recap of a period or year (index at
   `#/terugblik`). Build links with `recapHref({ period })` / `recapHref({ year })`.
 - `#/overzicht/bakje/:id?period=YYYY-MM` — bakje detail.

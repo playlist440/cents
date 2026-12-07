@@ -51,10 +51,15 @@ export function match(path) {
   return null;
 }
 
-function resolve(full) {
+function resolve(full, depth = 0) {
   const p = parse(full);
   const m = match(p.path);
   if (!m) return null;
+  // an old address (bookmark, insight link) lands on its new place; query params carry over
+  if (m.route.redirect && depth < 3) {
+    const to = parse(typeof m.route.redirect === 'function' ? m.route.redirect(m.params, p.query) : m.route.redirect);
+    return resolve(href(to.path, { ...p.query, ...to.query }).slice(1), depth + 1);
+  }
   return { ...p, ...m };
 }
 
@@ -86,7 +91,7 @@ export function initRouter(routeTable, { fallback = '/overzicht' } = {}) {
   routes = routeTable.map((r) => ({ ...r, _c: compile(r.path) }));
   defaultPath = fallback;
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-  const start = resolve(location.hash) ? parse(location.hash).full : fallback;
+  const start = resolve(location.hash)?.full || fallback;
   // A reload must not resurrect a sheet entry: rewrite it to a plain route entry.
   const idx = history.state?.idx ?? 0;
   history.replaceState({ idx, path: start }, '', '#' + start);
@@ -130,7 +135,7 @@ function onPop(e) {
 
 function onHashChange() {
   // Only fires for manual edits / plain links; our own pushState does not trigger it.
-  const p = parse(location.hash);
+  const p = resolve(location.hash) || parse(location.hash);
   if (p.full === cur.full) return;
   const idx = cur.idx + 1;
   history.replaceState({ idx, path: p.full }, '', '#' + p.full);

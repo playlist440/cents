@@ -28,7 +28,7 @@ export function openAddMenu(anchor) {
 }
 
 /**
- * Follow an insight link. Accepts the backend's `href` ("/vaste-lasten", "#/potjes/3",
+ * Follow an insight link. Accepts the backend's `href` ("/transacties/vaste-lasten", "#/potjes/3",
  * "/import") or its structured `link: {screen, params}`.
  */
 export function openLink(link) {
@@ -39,7 +39,7 @@ export function openLink(link) {
   navigate(path.startsWith('/') ? path : '/' + path);
 }
 
-const SCREENS = { sort: '/sorteren', recurring: '/vaste-lasten', goals: '/potjes', import: '/import', networth: '/vermogen', trends: '/jaaroverzicht', transactions: '/transacties' };
+const SCREENS = { sort: '/transacties/beoordelen', recurring: '/transacties/vaste-lasten', goals: '/potjes', import: '/import', networth: '/vermogen', trends: '/transacties/inzichten', transactions: '/transacties' };
 
 function hrefFor({ screen, params = {} }) {
   const q = new URLSearchParams(Object.entries(params).filter(([k, v]) => v != null && k !== 'id')).toString();

@@ -10,7 +10,7 @@ import { generate } from './data.js';
 import { mortgagePlan, annuity, isDeductible } from './mortgage-plan.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.15.2-mock';
+const VERSION = '1.16.0-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -1384,21 +1384,21 @@ function insights(o, prev) {
   for (const it of rec) {
     if (it.change && it.direction === 'out' && daysBetween(it.change.date, db.today) < 100 && it.status !== 'ended') {
       const d = Math.abs(it.change.to_cents) - Math.abs(it.change.from_cents);
-      out.push({ id: 'price-' + it.key, kind: 'price_change', tone: 'info', emoji: '🏷️', title: d > 0 ? `${it.name} is ${euros(d)} duurder geworden` : `${it.name} is ${euros(-d)} goedkoper geworden`, value_cents: d, link: '/vaste-lasten', rank: 60 + Math.abs(d) / 100 });
+      out.push({ id: 'price-' + it.key, kind: 'price_change', tone: 'info', emoji: '🏷️', title: d > 0 ? `${it.name} is ${euros(d)} duurder geworden` : `${it.name} is ${euros(-d)} goedkoper geworden`, value_cents: d, link: '/transacties/vaste-lasten', rank: 60 + Math.abs(d) / 100 });
     }
     if (it.status === 'new' && it.direction === 'out') {
-      out.push({ id: 'new-' + it.key, kind: 'new_recurring', tone: 'info', emoji: '✨', title: `Nieuw: ${it.name}, ${euros(-it.per_month_cents)} per maand`, value_cents: -it.per_month_cents, link: '/vaste-lasten', rank: 55 });
+      out.push({ id: 'new-' + it.key, kind: 'new_recurring', tone: 'info', emoji: '✨', title: `Nieuw: ${it.name}, ${euros(-it.per_month_cents)} per maand`, value_cents: -it.per_month_cents, link: '/transacties/vaste-lasten', rank: 55 });
     }
     if (it.status === 'ended' && it.direction === 'out') {
-      out.push({ id: 'ended-' + it.key, kind: 'ended_recurring', tone: 'info', emoji: '⏸️', title: `${it.name} is gestopt`, link: '/vaste-lasten', rank: 30 });
+      out.push({ id: 'ended-' + it.key, kind: 'ended_recurring', tone: 'info', emoji: '⏸️', title: `${it.name} is gestopt`, link: '/transacties/vaste-lasten', rank: 30 });
     }
     if (it.frequency === 'yearly' && it.direction === 'out' && p.is_current) {
       const d = daysBetween(db.today, it.next_date);
-      if (d > 0 && d <= 60) out.push({ id: 'yearly-' + it.key, kind: 'yearly_bill', tone: 'info', emoji: '📅', title: `${it.name} ${euros(-it.amount_cents)} komt eraan in ${MONTHS[Number(it.next_date.slice(5, 7)) - 1]}`, value_cents: -it.amount_cents, link: '/vaste-lasten', rank: 50 });
+      if (d > 0 && d <= 60) out.push({ id: 'yearly-' + it.key, kind: 'yearly_bill', tone: 'info', emoji: '📅', title: `${it.name} ${euros(-it.amount_cents)} komt eraan in ${MONTHS[Number(it.next_date.slice(5, 7)) - 1]}`, value_cents: -it.amount_cents, link: '/transacties/vaste-lasten', rank: 50 });
     }
   }
   if (p.is_current && o.tempo && o.tempo.avg_net_cents <= -2500) {
-    out.push({ id: 'tempo:' + o.tempo.since, kind: 'tempo', tone: 'warn', emoji: '📉', title: `${euros(-o.tempo.avg_net_cents)} per maand tekort sinds ${MONTHS[Number(o.tempo.since.slice(5)) - 1]}`, value_cents: o.tempo.avg_net_cents, link: '/jaaroverzicht', rank: 62 });
+    out.push({ id: 'tempo:' + o.tempo.since, kind: 'tempo', tone: 'warn', emoji: '📉', title: `${euros(-o.tempo.avg_net_cents)} per maand tekort sinds ${MONTHS[Number(o.tempo.since.slice(5)) - 1]}`, value_cents: o.tempo.avg_net_cents, link: '/transacties/inzichten', rank: 62 });
   }
   // a finished month with money over (services/insights.py left_over): the month itself, or on
   // the current Overzicht in its first ten days the month before; "naar een potje?" only for
@@ -1420,8 +1420,14 @@ function insights(o, prev) {
     if (goal.status === 'behind') out.push({ id: 'goal-' + goal.id, kind: 'goal_behind', tone: 'warn', emoji: goal.emoji, title: `${goal.name} loopt achter`, link: `/potjes/${goal.id}`, rank: 45 });
     if (goal.status === 'reached') out.push({ id: 'goal-' + goal.id, kind: 'goal_reached', tone: 'good', emoji: goal.emoji, title: `${goal.name} is gehaald`, link: `/potjes/${goal.id}`, rank: 42 });
   }
+  // achteraf betalen, a debt (services/insights.py later, 1.16)
+  const later = p.is_current ? laterPayments() : [];
+  if (later.length) {
+    const total = later.reduce((a, x) => a + x.cents, 0);
+    out.push({ id: 'later:' + p.id, kind: 'later', tone: 'warn', emoji: '🕒', title: `${euros(total)} achteraf betaald in 3 maanden (${later.slice(0, 2).map((x) => x.name).join(' en ')})`, value_cents: total, link: '/transacties/inzichten', rank: 72 });
+  }
   if (o.unsorted.merchants > 0 && p.is_current) {
-    out.push({ id: 'unsorted', kind: 'unsorted', tone: 'info', emoji: '🗂️', title: `${o.unsorted.merchants} winkels wachten op een bakje`, link: '/sorteren', rank: 20 });
+    out.push({ id: 'unsorted', kind: 'unsorted', tone: 'info', emoji: '🗂️', title: `${o.unsorted.merchants} winkels wachten op een bakje`, link: '/transacties/beoordelen', rank: 20 });
   }
   if (p.is_current && Number(db.today.slice(5, 7)) === 4) {
     const year = Number(db.today.slice(0, 4)) - 1;
@@ -1456,7 +1462,7 @@ function linkObject(href) {
   let m;
   if ((m = path.match(/^\/overzicht\/bakje\/(\d+)/))) return { screen: 'category', params: { id: Number(m[1]), ...params } };
   if ((m = path.match(/^\/potjes\/(\d+)/))) return { screen: 'goal', params: { id: Number(m[1]) } };
-  const screens = { '/sorteren': 'sort', '/vaste-lasten': 'recurring', '/potjes': 'goals', '/import': 'import', '/vermogen': 'networth', '/jaaroverzicht': 'trends', '/transacties': 'transactions' };
+  const screens = { '/transacties/beoordelen': 'sort', '/transacties/vaste-lasten': 'recurring', '/potjes': 'goals', '/import': 'import', '/vermogen': 'networth', '/transacties/inzichten': 'trends', '/transacties': 'transactions' };
   return { screen: screens[path] || 'goals', params };
 }
 
@@ -3295,7 +3301,7 @@ const INSIGHT_KINDS = {
   large: 'Grote eenmalige uitgaven', savings_rate: 'Hoeveel je spaart', buffer: 'Buffer', left_over: 'Geld over',
   unsorted: 'Nog te sorteren', yearly_bill: 'Jaarlijkse rekeningen', goal_behind: 'Potjes die achterlopen',
   goal_reached: 'Gehaalde potjes', stale: 'Importherinnering', fixed_share: 'Aandeel vaste lasten', last_year: 'Vergelijking met vorig jaar',
-  tempo: 'Meer uit dan erin', mortgage: 'Jaaropgave hypotheek', pension: 'Pensioenoverzicht',
+  tempo: 'Meer uit dan erin', mortgage: 'Jaaropgave hypotheek', pension: 'Pensioenoverzicht', later: 'Achteraf betalen',
 };
 
 function assumptionsOut() {
