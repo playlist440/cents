@@ -10,7 +10,7 @@ import { generate } from './data.js';
 import { mortgagePlan, annuity, isDeductible } from './mortgage-plan.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.16.2-mock';
+const VERSION = '1.17.0-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -67,31 +67,86 @@ const pinLike = (pin, t) => t.merchant_key === pin.merchant_key && (!pin.iban ||
 const pinMatch = (pin, t) => pinAmounts(pin).has(t.amount_cents) && pinLike(pin, t);
 const pinFields = (t) => ({ merchant_key: t.merchant_key, iban: t.counterparty_iban || null, amount_cents: t.amount_cents, desc_key: descKey(t.description) });
 
-// subscriptions entered by hand (services/manual_subs.py)
+// subscriptions entered by hand (services/manual_subs.py); with a credit card (1.17) Cents adds
+// the card purchase on every due day (`manual_sub_id`), so that part of the settlement is explained
 const SUB_FREQ = { weekly: [7, 52], '4-weekly': [28, 13], monthly: [0, 12], yearly: [0, 1] };
+function subStep(r, n) {
+  if (r.frequency === 'weekly' || r.frequency === '4-weekly') return addDays(r.start_date, SUB_FREQ[r.frequency][0] * n);
+  const months = (r.frequency === 'yearly' ? 12 : 1) * n; const d0 = Number(r.start_date.slice(8, 10)); const [y, mo] = r.start_date.split('-').map(Number);
+  const t = new Date(Date.UTC(y, mo - 1 + months, 1));
+  const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
+  return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(Math.min(d0, last)).padStart(2, '0')}`;
+}
+/** Payment days from the start up to and including `until`, before the end date. */
+function subDueDates(r, until) {
+  const out = [];
+  for (let n = 0, d = r.start_date; d <= until && (!r.end_date || d < r.end_date) && out.length < 1000; d = subStep(r, ++n)) out.push(d);
+  return out;
+}
+const subCard = (r) => (r.card_account_id && accById(r.card_account_id)?.type === 'credit' ? r.card_account_id : null);
 function manualSubItem(r) {
   const today = db.today;
-  const ended = !!r.end_date && r.end_date <= today;
-  let next = r.start_date;
-  if (r.frequency === 'weekly' || r.frequency === '4-weekly') {
-    const step = SUB_FREQ[r.frequency][0];
-    while (next < today) next = addDays(next, step);
-  } else {
-    const months = r.frequency === 'yearly' ? 12 : 1; const d0 = Number(r.start_date.slice(8, 10)); const [y, mo] = r.start_date.split('-').map(Number); let n = 0;
-    while (next < today) {
-      n += months; const t = new Date(Date.UTC(y, mo - 1 + n, 1));
-      const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
-      next = `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(Math.min(d0, last)).padStart(2, '0')}`;
-    }
-  }
+  const card = subCard(r);
+  const from = card ? addDays(today, 1) : today;   // on the card today's purchase is already there
+  let n = 0, next = r.start_date;
+  while (next < from) next = subStep(r, ++n);
+  const ended = (!!r.end_date && r.end_date <= today) || (!!r.end_date && next >= r.end_date);
+  const txs = card ? db.transactions.filter((t) => t.manual_sub_id === r.id).sort((a, b) => (a.date < b.date ? -1 : 1)) : [];
   const perYear = r.amount_cents * SUB_FREQ[r.frequency][1];
-  return { key: `manual:${r.id}`, id: r.id, manual: true, name: r.name, merchant_key: null, category_id: r.category_id, direction: 'out',
+  return { key: `manual:${r.id}`, id: r.id, manual: true, name: r.name, merchant_key: txs.at(-1)?.merchant_key ?? null, category_id: r.category_id, direction: 'out',
     amount_cents: -r.amount_cents, frequency: r.frequency, per_month_cents: -Math.round(perYear / 12), per_year_cents: perYear,
-    start_date: r.start_date, end_date: r.end_date, paid_from: r.paid_from, last_date: ended ? r.end_date : null, next_date: ended ? null : next,
+    start_date: r.start_date, end_date: r.end_date, paid_from: r.paid_from, card_account_id: card,
+    last_date: txs.at(-1)?.date ?? (ended ? r.end_date : null), next_date: ended ? null : next,
     day_of_month: r.frequency === 'monthly' ? Number(r.start_date.slice(8, 10)) : null, status: ended ? 'ended' : 'active',
-    variable: false, count: null, change: null, own_account: false, via_card: false, tx_ids: [] };
+    variable: false, count: card ? txs.length : null, change: null, own_account: false, via_card: !!card, tx_ids: txs.map((t) => t.id) };
 }
 const manualSubItems = () => (db.manual_subs || []).slice().sort((a, b) => a.name.localeCompare(b.name)).map(manualSubItem);
+const privateSubItems = () => manualSubItems().filter((i) => !i.via_card);
+/** A real card purchase that is this subscription's payment of `day` (manual_subs.same_purchase). */
+function samePurchase(name, amount, day, t) {
+  if (Math.abs(daysBetween(day, t.date)) > 3) return false;
+  if (Math.abs(-t.amount_cents - amount) > Math.max(100, 0.05 * amount)) return false;
+  const a = merchantKeyOf(name); const b = merchantKeyOf([t.merchant_name, t.description, t.merchant_key].filter(Boolean).join(' '));
+  if (!a || !b) return false;
+  if (b.includes(a) || a.includes(merchantKeyOf(t.merchant_name || '') || '\u0000')) return true;
+  const first = a.split(' ')[0];
+  return first.length >= 3 && b.split(' ').includes(first);
+}
+/** Card purchases of the card subscriptions up to today: add what is missing, remove what no
+ *  longer fits (manual_subs.materialize). Returns the number of changes. */
+function materializeSubs() {
+  if (!db) return 0;
+  let changed = 0;
+  const subs = new Map((db.manual_subs || []).map((r) => [r.id, r]));
+  const drop = new Set(db.transactions.filter((t) => t.manual_sub_id && (!subs.has(t.manual_sub_id) || !subCard(subs.get(t.manual_sub_id)))).map((t) => t.id));
+  for (const r of subs.values()) {
+    const acc = subCard(r); if (!acc) continue;
+    const real = db.transactions.filter((t) => t.account_id === acc && t.manual && !t.manual_sub_id && t.amount_cents < 0);
+    const want = new Set();
+    for (const d of subDueDates(r, db.today)) {
+      const k = real.findIndex((t) => samePurchase(r.name, r.amount_cents, d, t));
+      if (k >= 0) real.splice(k, 1); else want.add(d);
+    }
+    const have = db.transactions.filter((t) => t.manual_sub_id === r.id);
+    for (const t of have) {
+      if (!want.has(t.date) || t.account_id !== acc || t.amount_cents !== -r.amount_cents || t.description !== r.name) drop.add(t.id);
+      else if (r.category_id && t.category_id !== r.category_id) { t.category_id = r.category_id; t.category_source = 'user'; changed++; }
+    }
+    const keep = new Set(have.filter((t) => !drop.has(t.id)).map((t) => t.date));
+    for (const d of [...want].filter((d) => !keep.has(d)).sort()) {
+      const id = ++db.seq.tx;
+      db.transactions.push({ id, account_id: acc, date: d, value_date: d, amount_cents: -r.amount_cents, balance_after_cents: null,
+        merchant_name: r.name, merchant_key: merchantKeyOf(r.name), counterparty_name: null, counterparty_iban: null, description: r.name,
+        raw_description: null, method: 'card', city: null, category_id: r.category_id ?? catByKey('unsorted').id,
+        category_source: r.category_id ? 'user' : 'none', kind: 'normal', transfer_account_id: null, goal_id: null, note: null, manual: 1,
+        manual_sub_id: r.id, mcc: null, pay_type: null, bank_code: null, wallet: null, bank_category: null, mandate_id: null, import_id: null, seq: id });
+      changed++;
+    }
+  }
+  if (drop.size) { db.transactions = db.transactions.filter((t) => !drop.has(t.id)); changed += drop.size; }
+  return changed;
+}
+
 
 function serializeTx(tx) {
   return {
@@ -99,7 +154,7 @@ function serializeTx(tx) {
     merchant_name: tx.merchant_name, merchant_key: tx.merchant_key, counterparty_iban: tx.counterparty_iban,
     description: tx.description, method: tx.method, city: tx.city, category_id: tx.category_id,
     category_source: tx.category_source, kind: tx.kind, transfer_account_id: tx.transfer_account_id,
-    tag_ids: tagIdsOf(tx.id), goal_id: tx.goal_id, note: tx.note, manual: tx.manual,
+    tag_ids: tagIdsOf(tx.id), goal_id: tx.goal_id, note: tx.note, manual: tx.manual, manual_sub_id: tx.manual_sub_id ?? null,
     balance_after_cents: tx.balance_after_cents, book_date: tx.book_date ?? null,
     spread_months: possessionLinks().get(tx.id)?.role === 'purchase' ? null : tx.spread_months ?? null,
     possession: possessionLinks().get(tx.id) || null,
@@ -638,8 +693,76 @@ function recurringItems() {
         });
       }
     }
-    return [...pinItems, ...items].sort((a, b) => Math.abs(b.per_month_cents) - Math.abs(a.per_month_cents));
+    // subscriptions entered by hand and paid with a credit card: fixed costs like any other (1.17)
+    const card = manualSubItems().filter((i) => i.via_card);
+    for (const c of card) recTx.set(c.key, db.transactions.filter((t) => t.manual_sub_id === c.id).sort((a, b) => (a.date < b.date ? -1 : 1)));
+    return [...pinItems, ...items, ...card].sort((a, b) => Math.abs(b.per_month_cents) - Math.abs(a.per_month_cents));
   });
+}
+
+/** The one list of running subscriptions (recurring.subscription_items). */
+function subscriptionItems(items = recurringItems()) {
+  return items.filter((i) => i.direction === 'out' && i.status !== 'ended' && (i.manual || ['abonnementen', 'telecom'].includes(catById(i.category_id)?.key)))
+    .concat(privateSubItems().filter((i) => i.status !== 'ended'));
+}
+/** Abonnementen (recurring.subscriptions_json). */
+function subscriptionsData() {
+  const items = recurringItems();
+  const subs = subscriptionItems(items);
+  const shape = (i) => {
+    const hist = [];
+    for (const t of recTx.get(i.key) || []) if (!hist.length || hist.at(-1).amount_cents !== t.amount_cents) hist.push({ date: t.date, amount_cents: t.amount_cents });
+    return { ...i, since: i.start_date || (recTx.get(i.key) || [])[0]?.date || null, prices: hist.length > 1 ? hist : [],
+      paid: i.via_card ? 'card' : i.manual ? 'private' : 'bank' };
+  };
+  const stopped = items.filter((i) => i.direction === 'out' && i.status === 'ended' && !i.own_account && ['abonnementen', 'telecom'].includes(catById(i.category_id)?.key));
+  return { per_month_cents: subs.reduce((s, i) => s - i.per_month_cents, 0), per_year_cents: subs.reduce((s, i) => s + i.per_year_cents, 0), count: subs.length,
+    items: subs.map(shape).sort((a, b) => b.per_year_cents - a.per_year_cents), stopped: stopped.map(shape) };
+}
+
+/* Vaste lasten checklist (classify/checklist.py; the same list, tests/test_checklist.py) */
+// CHECKLIST-BEGIN
+const CHECKLIST_SECTIONS = ["Wonen", "Verzekeringen", "Vervoer", "Telefoon en internet", "Abonnementen", "Overig"];
+const CHECKLIST = [{"key": "huur-hypotheek", "name": "Huur of hypotheek", "section": "Wonen", "basic": true, "bakje": "wonen", "keywords": ["huur", "hypotheek", "woningcorporatie", "woonstichting", "verhuur"]}, {"key": "energie", "name": "Energie", "section": "Wonen", "basic": true, "bakje": "energie", "keywords": ["energie", "eneco", "vattenfall", "essent", "greenchoice", "vandebron", "engie", "oxxio", "budget energie", "frank energie", "zonneplan", "tibber", "energiedirect", "pure energie"]}, {"key": "water", "name": "Drinkwater", "section": "Wonen", "basic": true, "keywords": ["vitens", "evides", "dunea", "pwn", "brabant water", "waternet", "wml", "oasen", "wmd", "waterbedrijf", "drinkwater"]}, {"key": "gemeente", "name": "Gemeentelijke belastingen", "section": "Wonen", "basic": true, "keywords": ["gemeente", "gemeentelijke belastingen", "belastingsamenwerking", "bsgw", "svhw", "bghu", "gbtwente", "gbt", "afvalstoffenheffing", "rioolheffing", "ozb"]}, {"key": "waterschap", "name": "Waterschapsbelasting", "section": "Wonen", "basic": true, "keywords": ["waterschap", "hoogheemraadschap", "wetterskip", "waterschapsbelasting"]}, {"key": "zorg", "name": "Zorgverzekering", "section": "Verzekeringen", "basic": true, "keywords": ["zorgverzekering", "zilveren kruis", "cz", "vgz", "menzis", "ditzo", "zekur", "dsw", "unive zorg", "fbto zorg", "ohra zorg", "a s r zorg", "anderzorg", "salland", "zorg en zekerheid", "stad holland", "iza", "umc"]}, {"key": "aansprakelijkheid", "name": "Aansprakelijkheidsverzekering", "section": "Verzekeringen", "basic": true, "keywords": ["aansprakelijkheid", "aansprakelijkheidsverzekering", "avp"]}, {"key": "inboedel", "name": "Inboedel- en opstalverzekering", "section": "Verzekeringen", "basic": true, "keywords": ["inboedel", "opstal", "woonverzekering", "inboedelverzekering", "opstalverzekering"]}, {"key": "autoverzekering", "name": "Autoverzekering", "section": "Verzekeringen", "keywords": ["autoverzekering", "casco", "wa verzekering"]}, {"key": "reis", "name": "Reisverzekering", "section": "Verzekeringen", "keywords": ["reisverzekering", "doorlopende reisverzekering"]}, {"key": "rechtsbijstand", "name": "Rechtsbijstand", "section": "Verzekeringen", "keywords": ["rechtsbijstand", "das", "arag", "achmea rechtsbijstand"]}, {"key": "uitvaart", "name": "Uitvaart- of overlijdensrisicoverzekering", "section": "Verzekeringen", "keywords": ["uitvaart", "uitvaartverzekering", "overlijdensrisico", "dela", "monuta", "yarden"]}, {"key": "huisdier", "name": "Huisdierverzekering", "section": "Verzekeringen", "keywords": ["huisdierverzekering", "petplan", "dierenverzekering"]}, {"key": "wegenbelasting", "name": "Wegenbelasting", "section": "Vervoer", "keywords": ["motorrijtuigenbelasting", "wegenbelasting", "mrb"]}, {"key": "lease", "name": "Autolease", "section": "Vervoer", "keywords": ["lease", "private lease", "leaseplan", "ayvens", "directlease", "justlease"]}, {"key": "ov", "name": "OV-abonnement", "section": "Vervoer", "keywords": ["ns", "ns reizigers", "ov chipkaart", "translink", "ovpay", "ret", "gvb", "htm", "arriva", "qbuzz", "connexxion", "keolis"]}, {"key": "mobiel", "name": "Mobiel abonnement", "section": "Telefoon en internet", "basic": true, "keywords": ["kpn", "vodafone", "t mobile", "odido", "simyo", "ben", "lebara", "tele2", "youfone", "hollandsnielsen", "budget mobiel", "simpel", "lycamobile", "mobiel"]}, {"key": "internet", "name": "Internet en tv", "section": "Telefoon en internet", "basic": true, "keywords": ["ziggo", "kpn", "odido", "delta", "caiway", "freedom internet", "canal digitaal", "solcon", "glaspoort", "internet"]}, {"key": "streaming", "name": "Streaming (films en series)", "section": "Abonnementen", "keywords": ["netflix", "disney", "videoland", "hbo max", "max", "prime video", "amazon prime", "viaplay", "skyshowtime", "npo plus", "apple tv"]}, {"key": "muziek", "name": "Muziek", "section": "Abonnementen", "keywords": ["spotify", "apple music", "deezer", "tidal", "youtube premium", "youtube"]}, {"key": "cloud", "name": "Cloudopslag (iCloud, Google One)", "section": "Abonnementen", "keywords": ["icloud", "apple com bill", "google one", "google storage", "dropbox", "onedrive", "microsoft 365", "proton"]}, {"key": "apps", "name": "Apps, software en games", "section": "Abonnementen", "keywords": ["adobe", "1password", "chatgpt", "openai", "playstation", "xbox", "nintendo", "microsoft", "app store", "google play"]}, {"key": "krant", "name": "Krant of tijdschrift", "section": "Abonnementen", "keywords": ["volkskrant", "nrc", "telegraaf", "trouw", "parool", "algemeen dagblad", "dpg media", "mediahuis", "fd mediagroep", "blendle", "readly", "tijdschrift", "krant"]}, {"key": "maaltijdbox", "name": "Maaltijdbox", "section": "Abonnementen", "keywords": ["hellofresh", "marley spoon", "ekomenu", "factor"]}, {"key": "scheermesjes", "name": "Scheermesjes en verzorging", "section": "Abonnementen", "keywords": ["gillette", "dollar shave", "harrys", "wilkinson", "scheermes", "scheermesjes"]}, {"key": "sport", "name": "Sport (sportschool, club)", "section": "Overig", "keywords": ["basic fit", "sportcity", "anytime fitness", "fit for free", "trainmore", "sportschool", "fitness", "tennis", "voetbal", "hockey", "golf", "zwembad"]}, {"key": "contributie", "name": "Contributies en lidmaatschappen", "section": "Overig", "keywords": ["contributie", "lidmaatschap", "anwb", "vereniging", "fnv", "cnv", "vakbond"]}, {"key": "kinderopvang", "name": "Kinderopvang", "section": "Overig", "bakje": "opvang-school", "keywords": ["kinderopvang", "bso", "gastouder", "kdv", "kinderdagverblijf"]}, {"key": "school", "name": "School en studie", "section": "Overig", "keywords": ["ouderbijdrage", "schoolgeld", "collegegeld", "wijsneus", "school"]}, {"key": "goede-doelen", "name": "Goede doelen", "section": "Overig", "keywords": ["unicef", "kwf", "rode kruis", "artsen zonder grenzen", "greenpeace", "wnf", "natuurmonumenten", "amnesty", "war child", "hartstichting", "oxfam", "novib", "goede doel", "donatie"]}, {"key": "loterij", "name": "Loterij", "section": "Overig", "keywords": ["postcode loterij", "staatsloterij", "vriendenloterij", "bankgiro loterij", "lotto"]}, {"key": "bankkosten", "name": "Bankkosten", "section": "Overig", "basic": true, "methods": ["fee"], "keywords": ["bankkosten", "kosten betaalrekening", "betaalpakket", "kosten", "bank"]}];
+// CHECKLIST-END
+const clWords = (...xs) => ' ' + xs.filter(Boolean).map(merchantKeyOf).join(' ') + ' ';
+const clMatch = (e, text) => e.keywords.some((k) => text.includes(` ${merchantKeyOf(k)} `));
+const clBrief = (i) => ({ key: i.key, name: i.name, per_month_cents: i.per_month_cents, amount_cents: i.amount_cents, frequency: i.frequency, category_id: i.category_id, manual: !!i.manual });
+function checklistData() {
+  const absent = new Set(db.checklist_absent || []);
+  const rec = recurringItems();
+  const items = rec.filter((i) => i.direction === 'out' && !i.own_account && i.status !== 'ended').concat(privateSubItems().filter((i) => i.status !== 'ended'));
+  const since = addDays(dataToday(), -365);
+  const pays = db.transactions.filter((t) => isCashflow(t) && t.amount_cents < 0 && t.date >= since && !['internal', 'saving'].includes(catById(t.category_id)?.grp))
+    .sort((a, b) => (a.date < b.date ? -1 : 1));
+  const words = new Map(pays.map((t) => [t.id, clWords(t.merchant_name, t.merchant_key, t.description)]));
+  const sections = new Map(CHECKLIST_SECTIONS.map((x) => [x, []]));
+  const counts = { found: 0, missing: 0, absent: 0 };
+  for (const e of CHECKLIST) {
+    const out = { key: e.key, name: e.name, basic: !!e.basic, item: null, payment: null };
+    let hit = items.find((i) => clMatch(e, clWords(i.name, i.merchant_key)));
+    if (!hit && e.bakje) hit = items.find((i) => catById(i.category_id)?.key === e.bakje);
+    if (hit) out.item = clBrief(hit);
+    else {
+      const pay = [...pays].reverse().find((t) => clMatch(e, words.get(t.id)) || (e.methods || []).includes(t.method));
+      if (pay) out.payment = { id: pay.id, date: pay.date, amount_cents: pay.amount_cents, name: pay.merchant_name, category_id: pay.category_id };
+    }
+    out.status = out.item || out.payment ? 'found' : absent.has(e.key) ? 'absent' : 'missing';
+    counts[out.status]++;
+    sections.get(e.section).push(out);
+  }
+  // signals: a one-off payment in a fixed bakje; a steady recurring payment in a daily bakje
+  const inItem = new Set([...recTx.values()].flat().map((t) => t.id));
+  const perName = new Map();
+  for (const t of pays) perName.set(t.merchant_key || '', (perName.get(t.merchant_key || '') || 0) + 1);
+  const once = pays.filter((t) => catById(t.category_id)?.grp === 'fixed' && !inItem.has(t.id) && !t.manual_sub_id && t.merchant_key && perName.get(t.merchant_key) === 1)
+    .sort((a, b) => a.amount_cents - b.amount_cents).slice(0, 20)
+    .map((t) => ({ id: t.id, date: t.date, name: t.merchant_name, amount_cents: t.amount_cents, category_id: t.category_id }));
+  const looks = rec.filter((i) => i.direction === 'out' && i.status !== 'ended' && !i.own_account && !i.manual && !i.variable
+      && ['monthly', 'quarterly', 'half-year', 'yearly'].includes(i.frequency) && catById(i.category_id)?.grp === 'daily'
+      && !['unsorted'].includes(catById(i.category_id)?.key))
+    .sort((a, b) => a.per_month_cents - b.per_month_cents).slice(0, 20).map((i) => ({ ...clBrief(i), tx_ids: i.tx_ids || [] }));
+  return { sections: [...sections].map(([name, list]) => ({ name, items: list })), counts, signals: { once_in_fixed: once, looks_fixed: looks } };
 }
 
 /* ======================================================================================
@@ -1127,7 +1250,7 @@ function dueUntilPayday() {
   const [pay, source] = payday(rec, base < db.today ? base : db.today);
   const as_of = accs.filter((x) => x.type === 'checking').map((x) => x.as_of).filter(Boolean).sort()[0] || null;
   const start = as_of ? addDays(as_of, 1) : db.today;
-  const due = (groups) => rec.filter((it) => it.direction === 'out' && !it.own_account && !it.via_card && groups.includes(grp(it)))
+  const due = (groups) => rec.filter((it) => it.direction === 'out' && !it.own_account && (!it.via_card || it.manual) && groups.includes(grp(it)))
     .flatMap((it) => occurrences(it, start, pay).map((d) => [it, d]));
   const row = ([it, d]) => ({ key: it.key, name: it.name, date: d, cents: -it.amount_cents, category_id: it.category_id });
   const fixed = due(['fixed']).sort((x, y) => (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : x[0].name.localeCompare(y[0].name))).map(row);
@@ -1269,9 +1392,8 @@ function besparenData() {
   const live = items.filter((i) => i.direction === 'out' && i.status !== 'ended');
   const keyOf = (i) => catById(i.category_id)?.key;
   const yearAgo = addDays(db.today, -365);
-  const subs = live.filter((i) => ['abonnementen', 'telecom'].includes(keyOf(i)))
-    .map((i) => ({ ...i, per_year_cents: Math.abs(i.per_year_cents), new: i.status === 'new' }))
-    .concat(manualSubItems().filter((m) => m.status !== 'ended').map((m) => ({ ...m, new: false }))).sort((a, b) => b.per_year_cents - a.per_year_cents);
+  const subs = subscriptionItems(items)
+    .map((i) => ({ ...i, per_year_cents: Math.abs(i.per_year_cents), new: i.status === 'new' })).sort((a, b) => b.per_year_cents - a.per_year_cents);
   const rises = live.filter((i) => i.change && Math.abs(i.change.to_cents) > Math.abs(i.change.from_cents) && i.change.date >= yearAgo)
     .map((i) => ({ ...i, from_cents: Math.abs(i.change.from_cents), to_cents: Math.abs(i.change.to_cents), since: i.change.date,
       extra_per_year_cents: (Math.abs(i.change.to_cents) - Math.abs(i.change.from_cents)) * PER_YEAR[i.frequency] }))
@@ -2612,12 +2734,13 @@ function handle({ method, path, query = {}, body = {}, form, download }) {
   const open = ['/session', '/setup', '/login', '/healthz'];
   if (!open.includes(path) && !auth.authenticated) fail(401, 'unauthorized', 'Log opnieuw in.');
   if (method !== 'GET') touch();
+  if (auth.authenticated && materializeSubs()) touch();      // card subscriptions: purchases due by today
   for (const [m, re, fn] of ROUTES) {
     if (m !== method) continue;
     const match = path.match(re);
     if (match) {
       const res = fn({ params: match.slice(1).map((x) => (/^\d+$/.test(x) ? Number(x) : x)), query, body: body || {}, form, download });
-      if (method !== 'GET') touch();
+      if (method !== 'GET') { touch(); if (materializeSubs()) touch(); }
       return res;
     }
   }
@@ -2782,6 +2905,7 @@ const ROUTES = [
   ['DELETE', /^\/transactions\/(\d+)$/, ({ params: [id] }) => {
     const t = need(db.transactions.find((x) => x.id === id));
     if (!t.manual) fail(400, 'not_manual', 'Alleen zelf toegevoegde uitgaven kun je verwijderen.');
+    if (t.manual_sub_id) fail(400, 'from_subscription', 'Deze aankoop hoort bij een abonnement. Pas het abonnement aan.');
     db.transactions = db.transactions.filter((x) => x.id !== id);
     db.tx_tags = db.tx_tags.filter(([x]) => x !== id);
     return ok({ ok: true });
@@ -2950,8 +3074,8 @@ const ROUTES = [
     const active = items.filter((i) => i.status !== 'ended');
     const out = active.filter((i) => i.direction === 'out' && !i.own_account && catById(i.category_id)?.grp === 'fixed'); // backend: fixed bakjes only
     const monthly_out_cents = out.reduce((s, i) => s - i.per_month_cents, 0);
-    const manual = manualSubItems();
-    const subs = [...active.filter((i) => i.direction === 'out' && ['abonnementen', 'telecom'].includes(catById(i.category_id)?.key)), ...manual.filter((i) => i.status !== 'ended')];
+    const manual = privateSubItems();      // card subscriptions are recurring items like any other
+    const subs = subscriptionItems(items);
     const subscriptions = { per_month_cents: subs.reduce((s, i) => s - i.per_month_cents, 0), per_year_cents: subs.reduce((s, i) => s + i.per_year_cents, 0), count: subs.length };
     const inc = incomeAvg();
     const withSplit = items.map((i) => (isExtraIncome(i) ? { ...i, extra_income: true } : i)).map((i) => (i.direction === 'out' && allSplits().has(i.merchant_key) ? { ...i, repaid_per_month_cents: Math.round(Math.abs(i.per_month_cents) * allSplits().get(i.merchant_key)) } : i));
@@ -2986,19 +3110,33 @@ const ROUTES = [
     const n = (db.recurring_pins || []).length; db.recurring_pins = (db.recurring_pins || []).filter((x) => x.id !== Number(id)); touch();
     return db.recurring_pins.length < n ? ok({ ok: true }) : fail(404, 'not_found', 'Deze markering bestaat niet (meer).');
   }],
+  ['GET', /^\/subscriptions$/, () => ok(subscriptionsData())],
+  ['GET', /^\/checklist$/, () => ok(checklistData())],
+  ['PUT', /^\/checklist\/([\w-]+)\/absent$/, ({ params: [key] }) => {
+    if (!CHECKLIST.some((e) => e.key === key)) return fail(404, 'not_found', 'Deze post bestaat niet.');
+    db.checklist_absent = [...new Set([...(db.checklist_absent || []), key])]; return ok({ ok: true });
+  }],
+  ['DELETE', /^\/checklist\/([\w-]+)\/absent$/, ({ params: [key] }) => {
+    if (!CHECKLIST.some((e) => e.key === key)) return fail(404, 'not_found', 'Deze post bestaat niet.');
+    db.checklist_absent = (db.checklist_absent || []).filter((k) => k !== key); return ok({ ok: true });
+  }],
   ['POST', /^\/subscriptions$/, ({ body }) => {
     if (!String(body.name || '').trim() || !(body.amount_cents > 0)) return fail(422, 'invalid', 'Vul een naam en bedrag in.');
+    if (body.card_account_id != null && accById(body.card_account_id)?.type !== 'credit') return fail(422, 'invalid', 'Kies een creditcard.');
     const r = { id: (db.manual_subs || []).reduce((m, x) => Math.max(m, x.id), 0) + 1, name: body.name.trim(), amount_cents: body.amount_cents, frequency: body.frequency,
-      start_date: body.start_date, end_date: body.end_date || null, category_id: body.category_id ?? null, paid_from: body.paid_from || null };
-    (db.manual_subs ||= []).push(r); return ok(manualSubItem(r));
+      start_date: body.start_date, end_date: body.end_date || null, category_id: body.category_id ?? null, paid_from: body.paid_from || null,
+      card_account_id: body.card_account_id ?? null };
+    (db.manual_subs ||= []).push(r); materializeSubs(); return ok(manualSubItem(r));
   }],
   ['PATCH', /^\/subscriptions\/(\d+)$/, ({ params: [id], body }) => {
     const r = (db.manual_subs || []).find((x) => x.id === Number(id)); if (!r) return fail(404, 'not_found', 'Dit abonnement bestaat niet (meer).');
-    for (const k of ['name', 'amount_cents', 'frequency', 'start_date', 'end_date', 'category_id', 'paid_from']) if (k in body && !(k === 'start_date' && body[k] == null)) r[k] = body[k];
-    return ok(manualSubItem(r));
+    if (body.card_account_id != null && accById(body.card_account_id)?.type !== 'credit') return fail(422, 'invalid', 'Kies een creditcard.');
+    for (const k of ['name', 'amount_cents', 'frequency', 'start_date', 'end_date', 'category_id', 'paid_from', 'card_account_id']) if (k in body && !(k === 'start_date' && body[k] == null)) r[k] = body[k];
+    materializeSubs(); return ok(manualSubItem(r));
   }],
   ['DELETE', /^\/subscriptions\/(\d+)$/, ({ params: [id] }) => {
     const n = (db.manual_subs || []).length; db.manual_subs = (db.manual_subs || []).filter((x) => x.id !== Number(id));
+    db.transactions = db.transactions.filter((t) => t.manual_sub_id !== Number(id));
     return db.manual_subs.length < n ? ok({ ok: true }) : fail(404, 'not_found', 'Dit abonnement bestaat niet (meer).');
   }],
   ['DELETE', /^\/recurring\/ignore$/, ({ body }) => { db.recurring_ignored = db.recurring_ignored.filter((k) => k !== String(body.key || '').trim()); return ok({ ok: true }); }],

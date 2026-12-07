@@ -248,6 +248,8 @@ def delete_transaction(tx_id: int, conn: sqlite3.Connection = Depends(get_conn))
     tx = load_tx(conn, tx_id)
     if not tx["manual"]:
         raise ApiError(400, "not_manual", "Alleen zelf toegevoegde uitgaven kun je verwijderen.")
+    if tx.get("manual_sub_id"):
+        raise ApiError(400, "from_subscription", "Deze aankoop hoort bij een abonnement. Pas het abonnement aan.")
     conn.execute("DELETE FROM transactions WHERE id = ?", (tx_id,))
     return {"ok": True}
 

@@ -44,7 +44,7 @@ const WORDS = [
   ['Verantwoord', 'Het deel van je uitgaven dat in een bakje zit dat zegt waarvoor het was. Contant geld en "Overig" tellen als onbekend.'],
   ['Koersen automatisch ophalen', 'Eén keer per dag na 18:30 haalt Cents de slotkoersen van je fondsen op (alleen de ISIN, geen bedragen) en wisselkoersen bij de ECB. Staat het uit, dan gaat er niets naar internet en gebruikt Cents de koersen uit je export of wat je zelf invult.'],
   ['Saldo sluit niet aan', 'Het saldo na een dag past niet bij het saldo ervoor plus de betalingen: daar mist waarschijnlijk een import.'],
-  ['Met de hand toegevoegd abonnement', 'Voor abonnementen die niet in je bankbestand staan, zoals op een privérekening. Ze tellen mee in je abonnementen, niet in je vaste lasten of Nog te besteden.'],
+  ['Met de hand toegevoegd abonnement', 'Voor abonnementen die niet in je bankbestand staan. Betaal je met de creditcard, dan zet Cents elke betaling als kaartaankoop in het bakje van het abonnement: het telt mee in je vaste lasten en dat deel van de afrekening is verklaard. Privé betaald telt alleen mee in je abonnementen, niet in je vaste lasten of Nog te besteden.'],
   ['Verdelen en bezitting', 'Een grote aankoop die je jaren gebruikt, kun je over maanden verdelen. Iets dat je later verkoopt, zoals een auto, wordt een bezitting: elke maand telt het waardeverlies.'],
   ['Geen persoonlijk advies', 'Cents rekent met wat jij invult en met vuistregels. Het is geen persoonlijk financieel advies: je geldverstrekker, je broker en de Belastingdienst zijn leidend.'],
   'Vermogen',

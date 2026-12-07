@@ -447,10 +447,24 @@ CREATE TABLE reviewed (
 );
 """
 
+# v21 (1.17): a subscription entered by hand can be paid with a credit card (`card_account_id`):
+# on every due day Cents adds the card purchase itself (`transactions.manual_sub_id`), so that
+# part of the card's settlement is explained (services/manual_subs.py). `checklist_absent`:
+# common fixed costs the household said it does not have (checklist in Vaste lasten).
+SCHEMA_V21 = """
+ALTER TABLE manual_subscriptions ADD COLUMN card_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL;
+ALTER TABLE transactions ADD COLUMN manual_sub_id INTEGER REFERENCES manual_subscriptions(id) ON DELETE CASCADE;
+CREATE INDEX transactions_manual_sub ON transactions(manual_sub_id);
+CREATE TABLE checklist_absent (
+    key TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL
+);
+"""
+
 MIGRATIONS: list[str] = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8,
                          SCHEMA_V9, SCHEMA_V10, SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14,
                          SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18, SCHEMA_V19,
-                         SCHEMA_V20]
+                         SCHEMA_V20, SCHEMA_V21]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 DEFAULT_SETTINGS: dict[str, Any] = {"month_start_day": 1, "household_name": ""}

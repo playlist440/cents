@@ -158,7 +158,7 @@ class Ledger:
 
 _SELECT = """
     SELECT t.id, COALESCE(t.book_date, t.date) AS date, t.amount_cents, t.category_id, t.merchant_key, t.merchant_name,
-           t.method, t.kind, t.account_id, t.transfer_account_id, t.manual, t.description,
+           t.method, t.kind, t.account_id, t.transfer_account_id, t.manual, t.manual_sub_id, t.description,
            t.counterparty_iban, ta.name AS transfer_account_name,
            a.type AS account_type, c.key AS category_key, c.grp AS grp
     FROM transactions t

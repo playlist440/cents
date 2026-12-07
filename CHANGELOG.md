@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.17.0 — 2026-12-07
+
+Abonnementen en een controle van je vaste lasten
+- Vaste lasten heeft twee nieuwe weergaven: Abonnementen en Controle. "Om naar te kijken" is opgegaan in Abonnementen.
+- Abonnementen: alles wat loopt in één lijst, herkend uit de bank en wat je zelf toevoegde. Met het totaal per maand en per jaar, en per abonnement hoe vaak, de volgende betaling, sinds wanneer en hoe de prijs veranderde. Wat lijkt gestopt staat apart onder "Gestopt?". Contracten van langer dan een jaar staan eronder.
+- Een abonnement dat je met de creditcard betaalt telt nu mee. Cents zet het op elke betaaldag als kaartaankoop in zijn bakje. Dat deel van de afrekening is dan verklaard en telt niet meer als Creditcard. Typ je dezelfde aankoop toch over, of staat hij in je creditcardbestand, dan telt hij één keer.
+- Privé betaalde abonnementen staan in de lijst, maar tellen niet mee in je budget.
+- Controle: een lijst met vaste lasten die bijna elk huishouden heeft, van huur en zorgverzekering tot streaming en cloudopslag. Per post zie je of Cents hem vond. Niet gevonden? Zoek de betalingen, voeg een abonnement toe of kies "Hebben we niet".
+- Controle laat ook zien wat misschien in het verkeerde bakje staat: een eenmalige betaling in een vast bakje, en iets dat steeds terugkomt maar in een dagelijks bakje staat.
+
 ## 1.16.2 — 2026-12-07
 
 Beoordelen: alle vragen op één plek

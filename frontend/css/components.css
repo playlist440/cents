@@ -264,7 +264,7 @@
 }
 .field-row.is-block { display: block; padding: 14px 16px; }
 .field-row > .segmented { flex: 1; }   /* a segmented control in a form spans the row */
-.field-row.sub-from { gap: var(--s2, 8px); padding-block: 8px; }
+.sub-from-note { margin: -8px 20px 16px; font-size: var(--fs-footnote); color: var(--label-2); }
 .field-label { flex: none; min-width: 84px; font: 400 var(--fs-body)/1.25 var(--font); }
 .field-input {
   flex: 1;

@@ -1,4 +1,4 @@
-"""Recurring payments: GET /recurring, POST /recurring/ignore."""
+"""Recurring payments: GET /recurring, GET /subscriptions (Abonnementen), POST /recurring/ignore."""
 
 from __future__ import annotations
 
@@ -16,6 +16,11 @@ router = APIRouter()
 @router.get("/recurring")
 def list_recurring(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
     return recurring.recurring_json(conn)
+
+
+@router.get("/subscriptions")
+def list_subscriptions(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    return recurring.subscriptions_json(conn)
 
 
 @router.post("/recurring/ignore")

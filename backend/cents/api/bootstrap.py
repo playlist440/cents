@@ -7,7 +7,7 @@ import sqlite3
 from fastapi import APIRouter, Depends
 
 from .. import db
-from ..services import periods, review, suggestions
+from ..services import manual_subs, periods, review, suggestions
 from ..services.imports import unsorted_merchant_count
 from .accounts import account_json
 from .categories import list_categories
@@ -22,6 +22,7 @@ def bootstrap(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
     start_day = periods.start_day_of(conn)
     first, last = periods.data_range(conn)
     today = periods.today()
+    manual_subs.materialize(conn, today)          # card subscriptions: the purchases due by today
     return {
         "settings": db.public_settings(conn),
         "accounts": [account_json(conn, a) for a in db.rows(conn, "SELECT * FROM accounts ORDER BY sort, id")],

@@ -17,7 +17,7 @@ from .. import db
 TX_FIELDS = ["id", "account_id", "date", "amount_cents", "merchant_name", "merchant_key",
              "counterparty_iban", "description", "method", "city", "category_id",
              "category_source", "kind", "transfer_account_id", "goal_id", "note", "manual",
-             "balance_after_cents", "book_date", "spread_months"]
+             "balance_after_cents", "book_date", "spread_months", "manual_sub_id"]
 
 # Cash flow counts checking accounts and manual credit-card purchases only (SPEC 7).
 CASHFLOW_WHERE = "(a.type = 'checking' OR (a.type = 'credit' AND t.manual = 1))"

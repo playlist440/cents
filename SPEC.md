@@ -245,6 +245,23 @@ Bakjes. Import recognises it by the header (format `card_xlsx`, `services/cardfi
   date that are gone are removed (`removed`), equal rows are kept untouched, new ones added
   (dedupe key `card:<account>:<date>:<amount>:<winkel>:<n>`).
 
+### 5.y Subscriptions by hand (added later; additive)
+
+`manual_subscriptions` (name, amount, frequency weekly | 4-weekly | monthly | yearly, start and
+end date, bakje, `card_account_id`), POST/PATCH/DELETE `/subscriptions` (`services/manual_subs.py`).
+- **Paid with a credit card** (`card_account_id` = a credit account, 1.17): on every due day up to
+  today Cents adds the card purchase (a manual row on that card, `manual_sub_id`, dedupe key
+  `sub:<id>:<date>`, in the subscription's bakje). It counts like a purchase typed over from the
+  ICS overview: that part of the settlement is explained, the amount is in its bakje instead of
+  Creditcard, and the subscription is a recurring item (`manual`, `via_card`) in Vaste lasten per
+  maand. Before it is due it is expected before payday in Nog te besteden; once added it is
+  outstanding on the card; never in the estimated settlement (only the unexplained part).
+  A card purchase typed or imported by hand on that card (same shop: the names overlap; about the
+  same amount: ≤ max(€ 1, 5 %); ≤ 3 days apart) takes the place of the generated one. Changing or
+  stopping the subscription rewrites its generated rows; a generated row cannot be deleted alone.
+  Synced after every write and at `GET /bootstrap` (`manual_subs.materialize`, idempotent).
+- **Paid privately**: listed and in the subscriptions total, never in the budget figures.
+
 ## 6. The library (classification)
 
 Data file formats (all in `backend/cents/data/`, loaded once at start, missing file = empty):
@@ -973,10 +990,24 @@ transfers) that fall in the period: `paid` when a matching payment exists in the
 "data today", `missed` when it lies more than 5 days before "data today" without a payment.
 An item with a frequency shorter than the period appears once per occurrence.
 
+**Abonnementen and Controle (1.17).** `GET /subscriptions` (`recurring.subscriptions_json`):
+the one list of running subscriptions (`recurring.subscription_items`: live items in Abonnementen
+and Telecom plus every subscription entered by hand), totals equal to `/recurring` subscriptions,
+per item `since`, `prices` (each new amount paid, when it changed), `paid` (bank | card |
+private); `stopped`: recognised subscriptions that seem to have ended ("Gestopt?").
+`GET /checklist` (`services/checklist.py`, list in `classify/checklist.py`, sources: Nibud budget
+examples, CBS, KvK, NN): per common fixed cost `found` (a live recurring item or private
+subscription whose name has a keyword as whole word, or any item in its `bakje`; else a payment
+in the last year by name or `methods`), `missing` or `absent` (PUT/DELETE
+`/checklist/{key}/absent`, table `checklist_absent`); `basic` marks the posts of almost every
+household. `signals.once_in_fixed`: payments in a fixed bakje in the last year that belong to no
+recurring item and are the only payment to that name; `signals.looks_fixed`: live recurring
+payments at a monthly to yearly rhythm, not variable, in a daily bakje (not Nog te sorteren).
+
 **Yearly cost.** Every `RecurringItem` gets `per_year_cents` (positive, 12 × per month, or
 the sum of a full year for non-monthly frequencies) and `GET /recurring` gets
 `subscriptions: {per_month_cents, per_year_cents, count}` for items in bakje `abonnementen`
-and `telecom`. New insights `bank_fees` ("Dit jaar € 86 aan bankkosten", once the year's fee
+and `telecom` and the subscriptions entered by hand. New insights `bank_fees` ("Dit jaar € 86 aan bankkosten", once the year's fee
 total is ≥ €10, links to the payments) and `fx_costs` (currency-conversion costs found in card
 payments abroad, only when the bank's text makes them identifiable; otherwise never shown).
 

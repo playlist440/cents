@@ -176,3 +176,16 @@
 .vl-group.is-muted .vl-group-sum, .vl2-section.is-muted .vl2-sec-h .is-num { color: var(--label-3); }
 .vl-group.is-later .vl-group-sum, .vl2-section.is-later .vl2-sec-h .is-num { text-decoration: underline dashed; text-underline-offset: 3px; }
 .vl-price .row-value { margin-right: 10px; }
+
+/* Abonnementen and Controle (1.17, screens/_abo.js) */
+.abo-hero { margin: 0 4px 18px; }
+.abo-total { font: 400 var(--fs-title3)/1.3 var(--font); color: var(--label); }
+.abo-total b { font-weight: 700; }
+.abo-count { margin-top: 2px; font-size: var(--fs-subhead); color: var(--label-2); }
+.abo .row-sub { white-space: normal; }
+.abo .row-title .mini-chip { margin-left: 6px; vertical-align: 1px; }
+.abo-unit { margin-left: 1px; font-size: var(--fs-footnote); color: var(--label-2); }
+.abo-prices { color: var(--label-2); }
+.chk-row.is-absent .row-title { color: var(--label-2); }
+.vl2-main .abo { max-width: 760px; }
+.chk-row .row-title { white-space: normal; }

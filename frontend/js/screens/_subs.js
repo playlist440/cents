@@ -1,12 +1,13 @@
 // Abonnement met de hand: paid by credit card or from a private account, so Cents cannot see it
-// in a bank file. Listed in Vaste lasten and in the subscriptions total; never in the budget
-// figures (services/manual_subs.py).
+// in a bank file. With a credit card (1.17) Cents adds the card purchase on every due day: it
+// counts in its bakje and explains that part of the card's settlement. Paid privately: listed
+// and in the subscriptions total, never in the budget figures (services/manual_subs.py).
 
 import { html, useEffect, useState } from '../vendor/preact-htm.js';
 import { api } from '../api.js';
-import { invalidate, categoryById } from '../store.js';
+import { invalidate, categoryById, useStore } from '../store.js';
 import { todayISO, shortDate, money } from '../format.js';
-import { Segmented, Button, Chip } from '../components/Controls.js';
+import { Segmented, Button } from '../components/Controls.js';
 import { List, ListRow } from '../components/List.js';
 import { TextField, AmountField, DateField } from '../components/Fields.js';
 import { Sheet, SheetButton } from '../components/Sheet.js';
@@ -16,26 +17,27 @@ import { openSheet } from '../router.js';
 import { PickBakjeSheet } from './transacties.js';
 
 const FREQS = [['weekly', 'Week'], ['4-weekly', '4 weken'], ['monthly', 'Maand'], ['yearly', 'Jaar']];
-const FROM = ['Creditcard', 'Privérekening'];
+export function openSubscription(it = null, init = {}) { openSheet(SubscriptionSheet, { it, init }); }
 
-export function openSubscription(it = null) { openSheet(SubscriptionSheet, { it }); }
-
-function SubscriptionSheet({ close, it }) {
-  const [name, setName] = useState(it?.name || '');
+function SubscriptionSheet({ close, it, init = {} }) {
+  const cards = (useStore((s) => s.boot)?.accounts || []).filter((a) => a.type === 'credit' && !a.hidden);
+  const [name, setName] = useState(it?.name || init.name || '');
   const [cents, setCents] = useState(it ? Math.abs(it.amount_cents) : null);
   const [freq, setFreq] = useState(it?.frequency || 'monthly');
   const [start, setStart] = useState(it?.start_date || todayISO());
   const [catId, setCatId] = useState(it?.category_id ?? null);
-  const [from, setFrom] = useState(it?.paid_from || '');
+  // paid with: a credit card (id) or privately ('')
+  const [card, setCard] = useState(it ? (it.card_account_id ?? '') : (cards[0]?.id ?? ''));
   const [busy, setBusy] = useState(false);
   const ok = name.trim() && cents > 0 && start;
   const cat = catId != null ? categoryById(catId) : null;
-  const done = (text) => { invalidate('recurring'); toast({ text, icon: 'check' }); close(); };
+  const done = (text) => { invalidate(); toast({ text, icon: 'check' }); close(); };
   const fail = (err) => { setBusy(false); toast({ text: err.message, icon: 'warning' }); };
   const save = async () => {
     if (!ok || busy) return;
     setBusy(true);
-    const body = { name: name.trim(), amount_cents: cents, frequency: freq, start_date: start, category_id: catId, paid_from: from.trim() || null };
+    const body = { name: name.trim(), amount_cents: cents, frequency: freq, start_date: start, category_id: catId,
+      card_account_id: card === '' ? null : card, paid_from: card === '' ? 'Privé' : null };
     try {
       if (it) await api.updateSubscription(it.id, body); else await api.createSubscription(body);
       done(it ? `${body.name} bijgewerkt` : `${body.name} toegevoegd`);
@@ -61,9 +63,10 @@ function SubscriptionSheet({ close, it }) {
     <${List}>
       <${ListRow} title="Bakje" value=${cat ? `${cat.emoji} ${cat.name}` : 'Geen'} chevron
         onClick=${() => openSheet(PickBakjeSheet, { value: catId, onPick: (c) => setCatId(c.id) })} />
-      <${TextField} label="Betaald met" value=${from} onInput=${setFrom} placeholder="Creditcard of Privérekening" maxLength=${60} />
-      <li class="field-row sub-from">${FROM.map((f) => html`<${Chip} key=${f} selected=${from === f} onClick=${() => setFrom(f)}>${f}</${Chip}>`)}</li>
+      ${cards.length > 0 && html`<li class="field-row"><${Segmented} value=${String(card)} onChange=${(v) => setCard(v === '' ? '' : Number(v))} label="Betaald met"
+        options=${[...cards.map((a) => [String(a.id), cards.length > 1 ? a.name : 'Creditcard']), ['', 'Privé']]} /></li>`}
     </${List}>
+    ${cards.length > 0 && html`<p class="sub-from-note">${card === '' ? 'Telt niet mee in je budget.' : 'Cents zet elke betaling op de creditcard, in dit bakje.'}</p>`}
     ${it && html`<${List}>
       <li class="field-row vm-add-row"><${Button} variant="gray" size="medium" block onClick=${stop} disabled=${busy}>${it.end_date ? 'Loopt weer' : 'Opgezegd'}</${Button}></li>
       <li class="field-row vm-add-row"><${Button} variant="plain" size="medium" block onClick=${remove} disabled=${busy}>Verwijder…</${Button}></li>

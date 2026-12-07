@@ -858,7 +858,7 @@ function Health({ h, desk = false }) {
   const list = html`<ul class="inset ov-hl">${rows.map((r) => html`<${ListRow} key=${r.key} class="ov-hl-row" emoji=${r.emoji} color=${r.color}
       title=${html`<span class="ov-hl-title">${r.title}</span><span class="ov-hl-value num">${r.value}</span>`}
       subtitle=${r.sub || null} chevron onClick=${() => navigate(r.to)} label=${r.label} />`)}
-    <${ListRow} key="kijk" title="Om naar te kijken" tint chevron onClick=${() => navigate('/transacties/vaste-lasten', { query: { view: 'kijk' } })} /></ul>`;
+    <${ListRow} key="abo" title="Abonnementen" tint chevron onClick=${() => navigate('/transacties/vaste-lasten', { query: { view: 'abo' } })} /></ul>`;
   if (desk) {
     return html`<section class="dk-card ov-health" aria-labelledby="ov-hl-h">
       <div class="dk-card-h"><h2 id="ov-hl-h">Hoe staan we ervoor</h2>${span}</div>

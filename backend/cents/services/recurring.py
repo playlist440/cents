@@ -312,6 +312,8 @@ def candidate_rows(lg: ledger_mod.Ledger) -> list[dict]:
             continue
         if r["method"] == "atm" or r["kind"] == "settlement" or r["grp"] == "internal":
             continue
+        if r.get("manual_sub_id"):          # made by Cents for a card subscription (its own item)
+            continue
         out.append(r)
     return out
 
@@ -566,6 +568,12 @@ def _computed(conn: sqlite3.Connection) -> dict:
                 pinned.append(item)
                 taken.update(item["_ids"])
         full = pinned + detect_full([r for r in rows if r["id"] not in taken], lg.data_today, ignored)
+        # subscriptions entered by hand and paid with a credit card: fixed costs like any other
+        from . import manual_subs
+        cats = lg.categories
+        for i in manual_subs.card_items(conn, lg.today):
+            cat = cats.get(i["category_id"] or -1, {})
+            full.append({**i, "_group": "daily" if cat.get("key") in (None, "unsorted") else cat.get("grp") or "fixed"})
         return {"items": [public(i) for i in full],
                 "full": full,
                 "groups": {i["key"]: i["_group"] for i in full},
@@ -611,8 +619,6 @@ def recurring_json(conn: sqlite3.Connection) -> dict:
     monthly_in = sum(i["per_month_cents"] for i in live
                      if i["direction"] == "in" and not i.get("own_account") and not is_extra_income(lg, i)
                      and group_of(lg, i) == "income")
-    subs = [i for i in live if i["direction"] == "out"
-            and lg.categories.get(i["category_id"] or -1, {}).get("key") in SUBSCRIPTION_BAKJES]
     from . import assets, mortgage           # local import: both read ledger rows
     splits = assets.split_configs(conn)
     m_split = mortgage.split_config(conn)
@@ -628,16 +634,57 @@ def recurring_json(conn: sqlite3.Connection) -> dict:
                                  if i["status"] != "ended" and group_of(lg, i) == "fixed"),
              # the one "x % van je inkomen" (SPEC 9 Hoe staan we ervoor): real income, 12 months
              "share_of_income": health.fixed_share(lg, monthly_out)}
-    # subscriptions entered by hand: listed and in the subscriptions total, never in the
-    # budget figures above (paid from pocket money or already in the credit-card file)
+    # subscriptions entered by hand and paid privately: listed and in the subscriptions total,
+    # never in the budget figures above (card subscriptions are recurring items like any other)
     from . import manual_subs
-    manual = manual_subs.items(conn, lg.today)
-    subs += [i for i in manual if i["status"] != "ended"]
+    manual = manual_subs.private_items(conn, lg.today)
+    subs = subscription_items(conn, lg, live)
     return {**share, "monthly_out_cents": monthly_out, "monthly_in_cents": monthly_in,
             "yearly_out_cents": monthly_out * 12, "items": [dict(i) for i in all_items] + manual,
             "subscriptions": {"per_month_cents": -sum(i["per_month_cents"] for i in subs),
                               "per_year_cents": sum(i["per_year_cents"] for i in subs),
                               "count": len(subs)}}
+
+
+def subscription_items(conn: sqlite3.Connection, lg: ledger_mod.Ledger, live: list[dict]) -> list[dict]:
+    """The one list of running subscriptions (SPEC 9): recognised payments in bakje Abonnementen
+    or Telecom, and everything entered by hand (card or private), not ended."""
+    from . import manual_subs
+    out = [i for i in live if i["direction"] == "out" and i["status"] != "ended"
+           and (i.get("manual") or lg.categories.get(i["category_id"] or -1, {}).get("key") in SUBSCRIPTION_BAKJES)]
+    return out + [i for i in manual_subs.private_items(conn, lg.today) if i["status"] != "ended"]
+
+
+def _price_history(item: dict, by_id: dict[int, dict]) -> list[dict]:
+    """The amounts paid over time: one entry per new amount (oldest first)."""
+    out: list[dict] = []
+    for tid in item.get("_ids") or []:
+        r = by_id.get(tid)
+        if r and (not out or out[-1]["amount_cents"] != r["amount_cents"]):
+            out.append({"date": r["date"], "amount_cents": r["amount_cents"]})
+    return out
+
+
+def subscriptions_json(conn: sqlite3.Connection) -> dict:
+    """Abonnementen (Vaste lasten, 1.17): every running subscription with its rhythm, next
+    payment, since when and how its price went; the ones that seem to have stopped apart."""
+    lg = ledger_mod.get(conn)
+    full = full_items(conn)
+    by_id = {r["id"]: r for r in lg.rows}
+    subs = subscription_items(conn, lg, [i for i in full if i["status"] != "ended"])
+
+    def shape(i: dict) -> dict:
+        hist = _price_history(i, by_id)
+        since = i.get("_first") or i.get("start_date") or (hist[0]["date"] if hist else None)
+        paid = "card" if i.get("via_card") else "private" if i.get("manual") else "bank"
+        return {**public(i), "since": since, "prices": hist if len(hist) > 1 else [], "paid": paid}
+
+    stopped = [i for i in full if i["direction"] == "out" and i["status"] == "ended" and not i.get("own_account")
+               and lg.categories.get(i["category_id"] or -1, {}).get("key") in SUBSCRIPTION_BAKJES]
+    items = sorted((shape(i) for i in subs), key=lambda i: -i["per_year_cents"])
+    return {"per_month_cents": -sum(i["per_month_cents"] for i in subs),
+            "per_year_cents": sum(i["per_year_cents"] for i in subs), "count": len(subs),
+            "items": items, "stopped": [shape(i) for i in stopped]}
 
 
 def ignore(conn: sqlite3.Connection, key: str) -> None:

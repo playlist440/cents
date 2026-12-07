@@ -1,5 +1,5 @@
 // What used to be the Besparen screen (until 1.15), split up in 1.16 (GET /besparen, unchanged):
-// - Vaste lasten › "Om naar te kijken": abonnementen, contracten > 1 jaar.
+// - Vaste lasten › Abonnementen (1.17): contracten > 1 jaar below the subscriptions (ContractsList).
 // - Prijsstijgingen are a card in Beoordelen (1.16.2, GET /review).
 // - Inzichten › Opvallend: achteraf betalen (a debt, first and orange), bakjes boven vorig jaar,
 //   bank- en koerskosten.
@@ -22,30 +22,16 @@ const recurring = (it) => (it.manual ? openSubscription(it) : navigate('/transac
 const useBesparen = () => useQuery('besparen', () => api.besparen());
 const loading = html`<div class="inset" aria-busy="true" aria-label="Laden">${[0, 1, 2].map(() => html`<div class="row"><span class="row-main"><${Skeleton} w="60%" h=${15} /></span></div>`)}</div>`;
 
-/** Vaste lasten, view "Om naar te kijken". */
-export function KijkView() {
-  const { data: b, error, reload } = useBesparen();
-  if (!b) {
-    return error
-      ? html`<${EmptyState} emoji="💡" title="Laadt niet" subtitle=${error.message} action=${{ label: 'Probeer opnieuw', variant: 'tinted', onClick: () => reload() }} />`
-      : loading;
-  }
-  const { subscriptions: subs, contracts } = b;
-  if (!subs.items.length && !contracts.items.length) {
-    return html`<${EmptyState} emoji="🌱" title="Niets om naar te kijken" />`;
-  }
-  return html`<div class="bsp">
-    ${subs.items.length > 0 && html`<${List} header=${`Abonnementen · ${euros(subs.per_year_cents)} per jaar`}>
-      ${subs.items.map((it) => html`<${ListRow} key=${it.key} emoji=${emojiOf(it.category_id)} color=${colorOf(it.category_id)} title=${it.name}
-        subtitle=${`${money(Math.abs(it.per_month_cents))} per maand${it.new ? ' · nieuw' : ''}`} value=${perYear(it.per_year_cents)}
-        chevron onClick=${() => recurring(it)} />`)}
-    </${List}>`}
-
-    ${contracts.items.length > 0 && html`<${List} header="Contracten · langer dan een jaar">
-      ${contracts.items.map((it) => html`<${ListRow} key=${it.key} emoji=${emojiOf(it.category_id)} color=${colorOf(it.category_id)} title=${it.name}
-        subtitle=${`sinds ${monthLabel(it.since.slice(0, 7))}`} value=${perYear(it.per_year_cents)} chevron onClick=${() => recurring(it)} />`)}
-    </${List}>`}
-  </div>`;
+/** Vaste lasten › Abonnementen: contracts running longer than a year (energy, insurance,
+ *  telecom: worth comparing). Nothing while loading or when there are none. */
+export function ContractsList() {
+  const { data: b } = useBesparen();
+  const contracts = b?.contracts;
+  if (!contracts?.items.length) return null;
+  return html`<${List} header="Contracten · langer dan een jaar">
+    ${contracts.items.map((it) => html`<${ListRow} key=${it.key} emoji=${emojiOf(it.category_id)} color=${colorOf(it.category_id)} title=${it.name}
+      subtitle=${`sinds ${monthLabel(it.since.slice(0, 7))}`} value=${perYear(it.per_year_cents)} chevron onClick=${() => recurring(it)} />`)}
+  </${List}>`;
 }
 
 /** Inzichten, section Opvallend: renders nothing while loading or when nothing stands out. */

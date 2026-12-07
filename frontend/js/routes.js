@@ -78,7 +78,7 @@ export const routes = [
   // old addresses (before 1.16)
   { path: '/sorteren', redirect: '/transacties/beoordelen' },
   { path: '/vaste-lasten', redirect: '/transacties/vaste-lasten' },
-  { path: '/besparen', redirect: '/transacties/vaste-lasten?view=kijk' },
+  { path: '/besparen', redirect: '/transacties/vaste-lasten?view=abo' },
   { path: '/jaaroverzicht', redirect: '/transacties/inzichten' },
   { path: '/bakjes', redirect: '/instellingen/bakjes' },
   { path: '/_gallery', screen: Gallery, title: 'Componenten', tab: 'meer', sidebar: 'instellingen', parent: '/meer' },

@@ -9,7 +9,10 @@
 //   Kalender  GET /calendar: Mac = month grid ma–zo for the period's real date range, phone = an
 //             agenda. Paid ✓ muted, expected normal, not paid yet (outlook.overdue_fixed) an
 //             orange clock, income green. "Komt nog" runs until payday, as the Overzicht.
-//   Om naar te kijken  abonnementen, contracten > 1 jaar (GET /besparen, 1.16; prijsstijgingen: Beoordelen).
+//   Abonnementen  every running subscription (GET /subscriptions, 1.17): recognised + by hand,
+//             totals, rhythm, next payment, since, price history, "Gestopt?"; contracts > 1 jaar.
+//   Controle  checklist of common fixed costs (GET /checklist) and what may be sorted wrongly.
+//             (`view=kijk`, "Om naar te kijken" until 1.16, opens Abonnementen.)
 // Item details (history bars, payments, "Geen vaste last") in the inspector or a sheet.
 
 import { Iban } from '../components/Iban.js';
@@ -39,10 +42,11 @@ import { useLayout, useMedia } from '../hooks.js';
 import { Icon } from '../icons.js';
 import { openSubscription } from './_subs.js';
 import { TxViews, txTitle } from './_txnav.js';
-import { KijkView } from './_bespaar.js';
+import { AboView, ControleView } from './_abo.js';
 import { NavButton } from '../components/Screen.js';
 
-const VIEWS = [['lijst', 'Lijst'], ['kalender', 'Kalender'], ['kijk', 'Om naar te kijken']];
+const VIEWS = [['lijst', 'Lijst'], ['kalender', 'Kalender'], ['abo', 'Abonnementen'], ['controle', 'Controle']];
+const PHONE_LABEL = { abo: 'Abo’s' };
 
 /** Section of an item: by bakje group and direction. `look`: grey = not in the vaste lasten
  *  total, dashed = counts once it has come in (Uitleg: Extra inkomen). */
@@ -52,10 +56,10 @@ const SECTIONS = [
   { id: 'saving', title: 'Sparen en potjes' },
   { id: 'income', title: 'Vast inkomen' },
   { id: 'extra', title: 'Extra inkomen', look: 'later', aria: 'Extra inkomen, telt pas mee als het binnen is' },
-  { id: 'manual', title: 'Met de hand', look: 'muted', aria: 'Met de hand toegevoegd, niet in de bedragen' },
+  { id: 'manual', title: 'Privé betaald', look: 'muted', aria: 'Privé betaald, niet in de bedragen' },
 ];
 function sectionOf(it) {
-  if (it.manual) return 'manual';
+  if (it.manual && !it.via_card) return 'manual';     // a card subscription counts like any other
   const g = categoryById(it.category_id)?.grp;
   // to or from your own account (savings, potjes, terugstorten): never income or a fixed cost
   if (it.own_account || g === 'saving') return 'saving';
@@ -67,7 +71,7 @@ const perYear = (it) => it.per_year_cents ?? Math.abs(it.per_month_cents) * 12;
 const live = (it) => it.status !== 'ended';
 
 export function VasteLasten({ query = {} }) {
-  const view = query.view === 'kalender' || query.view === 'kijk' ? query.view : 'lijst';
+  const view = query.view === 'kijk' ? 'abo' : ['kalender', 'abo', 'controle'].includes(query.view) ? query.view : 'lijst';
   const boot = useStore((s) => s.boot);
   const cur = boot?.periods?.current;
   const period = view === 'kalender' && /^\d{4}-\d{2}$/.test(query.period || '') ? query.period : cur;
@@ -90,7 +94,7 @@ export function VasteLasten({ query = {} }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [sel, side]);
 
-  const seg = html`<${Segmented} value=${view} onChange=${setView} label="Weergave" options=${desk ? VIEWS : VIEWS.map(([v, l]) => [v, v === 'kijk' ? 'Te bekijken' : l])} size=${desk ? 'small' : 'medium'} />`;
+  const seg = html`<${Segmented} value=${view} onChange=${setView} label="Weergave" options=${desk ? VIEWS : VIEWS.map(([v, l]) => [v, PHONE_LABEL[v] || l])} size=${desk ? 'small' : 'medium'} />`;
   const switcher = view === 'kalender' && cur && html`<${MonthSwitcher} value=${period} first=${boot.periods.first} last=${shiftPeriod(cur, 12)} onChange=${setPeriod} />`;
   const titleView = desk ? html`<div class="vl2-tbview">${seg}${switcher}</div>` : switcher || null;
 
@@ -109,8 +113,11 @@ export function VasteLasten({ query = {} }) {
     else openSheet(ItemSheet, { it: byKey.get(key) || calToItem(cal), cal });
   };
 
-  const body = view === 'kijk'
-    ? html`<${KijkView} />`
+  const pick = (it) => (byKey.get(it.key) ? choose(it.key) : it.manual ? openSubscription(it) : null);
+  const body = view === 'abo'
+    ? html`<${AboView} onPick=${pick} />`
+    : view === 'controle'
+    ? html`<${ControleView} onPick=${pick} />`
     : view === 'kalender'
     ? html`<${CalendarView} period=${period} desk=${desk} selKey=${sel?.key} selDate=${sel?.cal?.date} onPick=${(c) => choose(c.key, c)} />`
     : html`

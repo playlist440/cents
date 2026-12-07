@@ -177,6 +177,12 @@ export function generate({ today = todayISO(), empty = false } = {}) {
     prices_status: { last_ok: null, error: null },
     imports: [],
     recurring_ignored: empty ? [] : ['kwf|out|monthly|10'],
+    // 1.17: a subscription paid with the credit card (Cents adds the card purchase every month) and one paid privately
+    manual_subs: empty ? [] : [
+      { id: 1, name: 'iCloud+', amount_cents: 299, frequency: 'monthly', start_date: shiftPeriod(today.slice(0, 7), -14) + '-14', end_date: null, category_id: cat.abonnementen, paid_from: null, card_account_id: 4 },
+      { id: 2, name: 'Scheermesjes', amount_cents: 1495, frequency: '4-weekly', start_date: addDays(today, -200), end_date: null, category_id: cat.verzorging, paid_from: 'Privérekening', card_account_id: null },
+    ],
+    checklist_absent: [],
     mortgage_parts: [],
     mortgage_years: [],
     home_values: [],

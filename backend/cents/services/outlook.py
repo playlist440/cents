@@ -134,10 +134,13 @@ def payday(conn: sqlite3.Connection, lg: Ledger, items: list[dict]) -> tuple[dat
 def _spend_items(lg: Ledger, items: list[dict], start: date, end: date,
                  groups: tuple[str, ...], direction: str = "out") -> list[tuple[dict, date]]:
     """Expected payments from the checking account (card-paid items come in through the card's
-    settlement, which is counted separately)."""
+    settlement, which is counted separately). A card subscription entered by hand is expected
+    too: Cents adds its card purchase on the day (then it is outstanding on the card), and it is
+    never part of the estimated settlement (that is the unexplained part only)."""
     out = []
     for i in items:
-        if (i["direction"] == direction and _group(lg, i) in groups and not i.get("via_card")
+        if (i["direction"] == direction and _group(lg, i) in groups
+                and (not i.get("via_card") or i.get("manual"))
                 and not i.get("own_account")):
             out += [(i, d) for d in recurring.occurrences(i, start, end)]
     return out

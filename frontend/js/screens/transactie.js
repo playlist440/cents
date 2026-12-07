@@ -259,7 +259,8 @@ export function TransactieDetail({ id, tx: listTx, onDone, inline = false }) {
         onCosts=${costsEligible && !costsOpen ? () => setForceCosts(true) : null} />`}
     </section>
 
-    ${!!t.manual && html`<div class="td-sec td-delete">
+    ${!!t.manual_sub_id && html`<p class="td-sub-note">Komt van een abonnement dat je zelf hebt toegevoegd. Wijzig het onder Vaste lasten › Abonnementen.</p>`}
+    ${!!t.manual && !t.manual_sub_id && html`<div class="td-sec td-delete">
       <${Button} variant="destructive" block icon="trash" onClick=${remove}>Verwijder</${Button}>
     </div>`}
   </div>`;

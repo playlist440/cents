@@ -132,8 +132,8 @@ new path.
 - `#/transacties?unsorted=1` (merchants without bakje), `#/transacties?merchant_key=…`; filters
   are kept in the URL, so any combination is a valid link.
 - `#/overzicht?period=YYYY-MM` — month shown on Overzicht (absent = current month).
-- `#/transacties/vaste-lasten?view=kalender|kijk&period=YYYY-MM` — Vaste lasten as payment
-  calendar or "Om naar te kijken" (absent `view` = list; absent `period` = current; up to 12 periods ahead).
+- `#/transacties/vaste-lasten?view=kalender|abo|controle&period=YYYY-MM` — Vaste lasten as payment
+  calendar, Abonnementen or Controle (absent `view` = list; `kijk` = abo; absent `period` = current; up to 12 periods ahead).
 - `#/terugblik/2026-10`, `#/terugblik/jaar/2025` — recap of a period or year (index at
   `#/terugblik`). Build links with `recapHref({ period })` / `recapHref({ year })`.
 - `#/overzicht/bakje/:id?period=YYYY-MM` — bakje detail.

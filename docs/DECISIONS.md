@@ -837,3 +837,39 @@ A financial advisor and a UI designer reviewed Cents for simplification without 
   swipe right = the first, space = skip, ⌘Z/Herstel undoes). The merchant card is unchanged.
 - Not (yet): uitsmeren suggestions for large one-offs, own-account transfers other than to a
   savings account.
+
+## Abonnementen, kaart-abonnementen en Controle (2026-12-07, 1.17.0)
+
+- **A subscription paid with the credit card counts** (was: never in the budget figures). The
+  user's wish: part of the ICS card explained without typing every purchase. Chosen: Cents
+  *materialises* a card purchase per due day (a manual row with `manual_sub_id`, migration v21)
+  instead of a virtual correction in the ledger, so every existing rule (settlement explained up
+  to outstanding, bakje totals, outstanding on the card, recurring detection of card items)
+  works unchanged and the payment can be opened like any other. `materialize` is idempotent and
+  runs after every write (hooks.after_write) and at bootstrap; rows not wanted any more are
+  removed, so a change of amount or bakje rewrites history (stop the old one and add a new one
+  for a new price). A generated row cannot be deleted on its own (it would come back).
+- **Dedupe** against a real card purchase on the same card: names overlap (one contains the
+  other, or the first word of ≥ 3 letters is a word of the purchase), amount within max(€ 1, 5 %),
+  ≤ 3 days. One real purchase stands for one due day. The card file is leading only for its own
+  `card:` rows, so the generated ones survive an import and are then replaced by the match.
+- **Card subscriptions are recurring items** (`manual`, `via_card`, in `recurring.items`): Vaste
+  lasten per maand counts them when their bakje is fixed; checking-account projections still skip
+  card items, except these: before the due day they are expected before payday (Komt nog), after
+  it they are outstanding on the card. Never in the estimated settlement (unexplained part only),
+  so nothing is counted twice. Without a bakje the generated row is classified like any purchase.
+- **Privé** stays outside the budget figures. "Betaald met" is now Creditcard | Privé (the free
+  text field `paid_from` is kept for old entries, no longer edited).
+- **Vaste lasten views**: Lijst | Kalender | Abonnementen | Controle (phone: "Abo’s"). "Om naar
+  te kijken" is gone: its subscriptions are the Abonnementen view (one list,
+  `recurring.subscription_items`, also used by /recurring and /besparen) and its contracts > 1
+  jaar sit below it; `view=kijk` and /besparen open Abonnementen. The Lijst section "Met de hand"
+  is now "Privé betaald" (card subscriptions are in Vaste lasten).
+- **Checklist** of common fixed costs as a static library list (`classify/checklist.py`, sources
+  in its docstring; the same list in mock.js, a test keeps them equal). Found = recurring item by
+  keyword (whole word) or by the post's own bakje, else a payment in the last year; "Hebben we
+  niet" is remembered (`checklist_absent`). Basic posts that are missing are orange, optional
+  ones grey; found rows show the item and its monthly cost (no chip).
+- **Quality signals** in Controle, not (yet) in Beoordelen: "Eenmalig in een vast bakje" and
+  "Lijkt een vaste last". Kept out of the queue on purpose: a yearly camping or swimming lessons
+  in a daily bakje is often a fine choice, and the queue should only hold things to fix.
