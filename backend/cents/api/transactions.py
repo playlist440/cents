@@ -68,7 +68,8 @@ def merchant_fields(name: str) -> tuple[str, str]:
 
 SAVINGS_LINKED = """SELECT t.id FROM transactions t JOIN accounts a ON a.id = t.account_id
     JOIN accounts s ON s.id = t.transfer_account_id
-    WHERE a.type = 'checking' AND s.type = 'savings' AND s.role != 'other' AND t.id IN ({ids})"""
+    WHERE a.type = 'checking' AND a.hidden = 0 AND s.type = 'savings' AND s.hidden = 0 AND s.role != 'other'
+      AND t.id IN ({ids})"""   # the same accounts as Gespaard (saving.py; hidden ones count nowhere, L1 1.30)
 
 
 def savings_linked(conn: sqlite3.Connection, ids: list[int]) -> set[int]:

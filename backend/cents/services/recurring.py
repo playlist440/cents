@@ -16,7 +16,7 @@ from datetime import date, timedelta
 
 from .. import db
 from ..hooks import provide_recurring_lookup
-from . import cache, ledger as ledger_mod
+from . import cache, ledger as ledger_mod, periods
 
 # name -> (min gap, max gap in days, payments per month, step in days for projections)
 FREQUENCIES: dict[str, tuple[int, int, float, int]] = {
@@ -40,8 +40,8 @@ SUBSCRIPTION_BAKJES = ("abonnementen", "telecom")
 NEW_DAYS = 75               # first payment less than this long ago -> "new" ...
 NEW_HISTORY_DAYS = 75       # ... but only with this much history before it
 ENDED_FACTOR = 1.6          # overdue by more than this x the median gap -> "ended"
-ENDED_LISTED_DAYS = 92      # ended items stay listed for about three periods
-CHANGE_LISTED_DAYS = 365    # a price change is reported for a year
+LISTED_MONTHS = 12          # a price change is reported for the last 12 months (woordenlijst, L4 1.30);
+                            # an ended item stays listed in the "recent" window (periods.recent_since)
 SPENDING_STABLE = 1.05      # a daily-bakje series must be this stable to be a subscription
 
 
@@ -216,7 +216,7 @@ def _group(t: dict) -> str:
 
 
 def analyse_series(segments: list[list[dict]], data_today: date,
-                   history_start: date | None = None) -> dict | None:
+                   history_start: date | None = None, start_day: int = 1) -> dict | None:
     """RecurringItem fields (plus private `_ids`, `_group`, `_base`) for a chain of amount
     clusters, oldest first; None when it is not recurring (or ended too long ago)."""
     txs = [t for s in segments for t in s]
@@ -251,7 +251,7 @@ def analyse_series(segments: list[list[dict]], data_today: date,
     since_last = (data_today - dates[-1]).days
     if since_last > ENDED_FACTOR * mg:
         ended_since = dates[-1] + timedelta(days=ENDED_FACTOR * mg)
-        if (data_today - ended_since).days > ENDED_LISTED_DAYS:
+        if ended_since < periods.recent_since(start_day, data_today):
             return None
         status = "ended"
     elif ((data_today - dates[0]).days < NEW_DAYS and history_start is not None
@@ -277,7 +277,7 @@ def analyse_series(segments: list[list[dict]], data_today: date,
                           "date": segments[-1][0]["date"]}
         else:
             change = _change(txs)
-    if change and (data_today - date.fromisoformat(change["date"])).days > CHANGE_LISTED_DAYS:
+    if change and date.fromisoformat(change["date"]) < periods.months_since(start_day, LISTED_MONTHS, data_today):
         change = None
     direction = "out" if sign < 0 else "in"
     # the key does not hold an amount (1.19.1): a price change or another plan keeps the item, its
@@ -304,9 +304,10 @@ def analyse_series(segments: list[list[dict]], data_today: date,
     }
 
 
-def analyse_cluster(txs: list[dict], data_today: date, history_start: date | None = None) -> dict | None:
+def analyse_cluster(txs: list[dict], data_today: date, history_start: date | None = None,
+                    start_day: int = 1) -> dict | None:
     """One amount cluster as a series (kept for callers and tests)."""
-    item = analyse_series([sorted(txs, key=lambda t: (t["date"], t["id"]))], data_today, history_start)
+    item = analyse_series([sorted(txs, key=lambda t: (t["date"], t["id"]))], data_today, history_start, start_day)
     return public(item) if item else None
 
 
@@ -425,7 +426,8 @@ def _own(row: dict) -> bool:
     return bool(row.get("transfer_account_id")) and row.get("transfer_account_role") != "other"
 
 
-def detect_full(rows: list[dict], data_today: date, ignored: set[str] = frozenset()) -> list[dict]:
+def detect_full(rows: list[dict], data_today: date, ignored: set[str] = frozenset(),
+                start_day: int = 1) -> list[dict]:
     """Recurring items with their private fields (`_ids`, `_group`)."""
     starts: dict[object, date] = {}
     for r in rows:
@@ -460,7 +462,7 @@ def detect_full(rows: list[dict], data_today: date, ignored: set[str] = frozense
             flat = [t for s in chain for t in s]
             if len(flat) == 2 and _busy_between(flat, txs):
                 continue
-            item = analyse_series(chain, data_today, starts.get(flat[0].get("account_id")))
+            item = analyse_series(chain, data_today, starts.get(flat[0].get("account_id")), start_day)
             # a shop or restaurant you also visit at other times: no subscription. Not for transfers
             # to a person: a monthly transfer (pocket money) stays a series when other, one-off
             # transfers to the same person happen in between.
@@ -508,8 +510,8 @@ def detect_full(rows: list[dict], data_today: date, ignored: set[str] = frozense
     return items
 
 
-def detect(rows: list[dict], data_today: date, ignored: set[str] = frozenset()) -> list[dict]:
-    return [public(i) for i in detect_full(rows, data_today, ignored)]
+def detect(rows: list[dict], data_today: date, ignored: set[str] = frozenset(), start_day: int = 1) -> list[dict]:
+    return [public(i) for i in detect_full(rows, data_today, ignored, start_day)]
 
 
 # ---------------------------------------------------------------- marked as subscription
@@ -585,7 +587,7 @@ def _computed(conn: sqlite3.Connection) -> dict:
             if item:
                 pinned.append(item)
                 taken.update(item["_ids"])
-        full = pinned + detect_full([r for r in rows if r["id"] not in taken], lg.data_today, ignored)
+        full = pinned + detect_full([r for r in rows if r["id"] not in taken], lg.data_today, ignored, lg.start_day)
         # subscriptions entered by hand and paid with a credit card: fixed costs like any other
         cats = lg.categories
         for i in manual_subs.card_items(conn, lg.today):

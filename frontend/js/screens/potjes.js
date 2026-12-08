@@ -239,6 +239,8 @@ function MonthCard({ room, plural = false }) {
   const span = win && `${shortDate(win.from, { today: win.to })} – ${shortDate(win.to, { today: '0000-01-01' })}`;
   const accounts = room.source === 'accounts' ? room.accounts || [] : [];
   const noIban = accounts.filter((a) => !a.iban);
+  // Erbij leaves the one-offs out (natelling M2 1.30): which months had one
+  const onceMonths = (room.per_month || []).filter((m) => m.once_cents);
   return html`<div class="pj-month card">
     <button type="button" class=${'pj-month-verdict ' + (verdict.ok ? 'is-ok' : 'is-warn')} aria-expanded=${open} onClick=${() => setOpen(!open)}>
       <${Icon} name=${verdict.ok ? 'check' : 'warning'} size=${16} stroke=${2.4} />
@@ -250,9 +252,10 @@ function MonthCard({ room, plural = false }) {
         <${Stat} label="Erbij" value=${saved} sub=${`per maand · gem. ${room.months} mnd${gapNote(room)}${room.source === 'accounts' && room.interest_known === false ? ' · zonder rente' : ''}`} />
         <${Stat} label="Advies" value=${advice} sub="jaarpotjes, doelen en buffer" />
       </div>
+      ${onceMonths.length > 0 && html`<p class="pj-advice-note num">${onceMonths.map((m) => `zonder eenmalig ${euros(Math.abs(m.once_cents))} (${monthLabel(m.period, { short: true, year: false })})`).join(' · ')}</p>`}
       ${span && html`<p class="pj-advice-note num">${span}</p>`}
       ${room.per_month?.length > 0 && html`<ul class="pj-months num">${room.per_month.map((m) => html`<li key=${m.period}>
-        <span>${monthLabel(m.period)}</span><span>${money(m.cents, { signed: true, negative: true, whole: true })}</span></li>`)}</ul>`}
+        <span>${monthLabel(m.period)}${m.once_cents ? html` <span class="c-2">· eenmalig</span>` : null}</span><span>${money(m.cents, { signed: true, negative: true, whole: true })}</span></li>`)}</ul>`}
       ${from.length > 0 && html`<p class="pj-advice-note num">${from.join(' · ')}</p>`}
       ${room.balance_check_cents != null && html`<p class="pj-advice-note num">Saldo volgens de bank: ${money(room.balance_check_cents, { signed: true, negative: true, whole: true })} per maand</p>`}
       ${noIban.map((a) => html`<p class="pj-advice-note c-warn" key=${'n' + a.id}>${a.name} heeft geen rekeningnummer: er is niets aan gekoppeld.</p>`)}

@@ -49,7 +49,7 @@ def test_existing_items_start_confirmed_new_ones_are_asked(client, book, today):
     rec = [i for i in q["items"] if i["kind"] == "recurring"]
     assert [i["name"] for i in rec] == ["Verzekeraar"]
     assert rec[0]["amount_cents"] == -4500 and rec[0]["frequency"] == "monthly"
-    assert q["counts"] == {"own": 0, "pots": 0, "card": 0, "unlinked": 0, "merchants": 0, "recurring": 1, "once": 0, "price": 1} and q["total"] == 2
+    assert q["counts"] == {"own": 0, "pots": 0, "card": 0, "unlinked": 0, "merchants": 0, "recurring": 1, "once": 0, "party": 0, "price": 1} and q["total"] == 2
     assert client.get("/api/bootstrap").json()["review_count"] == 2
 
     # Ja: confirmed and gone; undo brings it back
@@ -124,7 +124,7 @@ def test_migration_v20_adds_the_reviewed_table(tmp_path):
 
 def test_no_data_no_questions(client):
     assert client.get("/api/bootstrap").json()["review_count"] == 0
-    assert _queue(client) == {"items": [], "counts": {"own": 0, "pots": 0, "card": 0, "unlinked": 0, "merchants": 0, "recurring": 0, "once": 0, "price": 0}, "total": 0}
+    assert _queue(client) == {"items": [], "counts": {"own": 0, "pots": 0, "card": 0, "unlinked": 0, "merchants": 0, "recurring": 0, "once": 0, "party": 0, "price": 0}, "total": 0}
 
 
 def test_pinned_price_undo_asks_again(client, book, today):

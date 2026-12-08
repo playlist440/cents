@@ -547,6 +547,13 @@ fly and cached until the next write:
   (`Ledger.typical_for`). Review kind `once` (Eenmalig / Gewoon / Uitsmeren). The account number
   leads: a row linked to an own savings account is always saving. Left (Nog te besteden) and
   net subtract only what left the checking account (`Flows.aside`).
+  Since 1.30 one-offs count on both sides of the savings account (`saving.once_ids`: marked
+  rows and possession payments; a transfer is once when either side is), money in can be
+  Eenmalig, the tempo leaves one-offs out (`tempo.once_cents`), `/trends.categories[].once_cents`
+  and Potjes `per_month[].once_cents`. Review `once` may carry `pair_tx_id` (a withdrawal from
+  savings ±14 days, ±10 %) or `reason: withdrawal | income`.
+- **Bezitting gekocht** (1.30, `Flows.bought`, `/overview.bought_cents`): a possession bought
+  (− sold) from checking is no spending, but `net` and `left` subtract it; averages do not.
 - **Vermogensopbouw** (1.25, `services/saving.py`, one definition everywhere): `built_cents` =
   `saved_cents` (Gespaard) + `invested_cents` (Belegd) + `repaid_cents` (Afgelost).
   Gespaard = net onto the savings and deposito accounts, by account number only, read from their
@@ -1150,6 +1157,10 @@ counterparty IBAN; `POST /checklist/{key}/links {transaction_id | recurring_key}
 /checklist/links/{id}`; one counterparty belongs to one post, so a new link moves it), then by
 keyword in list order, then by bakje for a post still empty; a fixed cost counts at one post only.
 A linked counterparty is also the post's payment when it has no fixed cost; `links` lists them.
+Parties that bill for more posts (1.30, `checklist.PARTIES`: KPN, Odido, Ziggo, Delta → Internet
+en tv; BSOB, BghU, SVHW, GBLT → both, at Gemeentelijke belastingen) count at the post the
+household chose (review kind `party`, `PUT /checklist/parties/{party} {choice}`, `DELETE` to ask
+again); with "both" the other post is `included` ("inbegrepen bij {post} ({partij})", found).
 `signals.once_in_fixed`: payments in a fixed bakje in the last year that belong to no
 recurring item and are the only payment to that name in all history, not when they may be
 yearly (they fit a checklist post, or there are less than 13 months of history before them); `signals.looks_fixed`: live recurring

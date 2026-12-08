@@ -1132,3 +1132,43 @@ Audit "getallen, tijdvensters en woorden", de M-punten, volgens de woordenlijst 
   period ids. Duplicate links drop `period` when the group starts before it (no from/to filter in
   the UI; the merchant alone finds the pair). Mock: trends `partial` = not a complete period,
   goal_news mirrors the backend (overdue, catch-up amount, ranks, max two).
+
+## Natelling 1.26–1.29 (1.30.0, 2026-12-08)
+
+- **H1 tempo without one-offs.** `outlook._net` uses `Ledger.typical_for`; `tempo.once_cents` (and
+  per month) = typical − actual result over the three months (positive = one-off spending left
+  out). The insight carries `detail` "zonder eenmalig € X"; the Overzicht Tempo card shows it.
+- **H2 one-offs on both sides.** `saving.once_ids` = rows with `once = 1` plus every possession
+  link (`spread.links`: "elke betaling aan een bezitting" is a one-off in the opbouw).
+  `saving._by_period` returns `gone` next to `out`: the one-off part per period, on the
+  checking side and on the savings side itself. A mirrored transfer counts once: when either side
+  is once, the pair is (also when re-attributed). `apply(skip=…)` subtracts all of `gone`;
+  `room_for` leaves it out of Erbij and returns `per_month[].once_cents`. The ledger builds the
+  typical flows whenever there are once rows, possession links or savings-side one-offs.
+- **H2/M5 review.** Money in ≥ € 1.000 (income bucket, normal kind) is a once candidate when the
+  payer has no other payment in the window or it is > 3× their median (`reason: income`). A once
+  candidate < 0 takes the closest unanswered withdrawal (checking ← own savings) within ±14 days
+  and ±10 % as `pair_tx_id`; "Beide eenmalig" marks both. A withdrawal near an expense already
+  marked once (or a possession purchase) is asked on its own (`reason: withdrawal`). The toggle
+  for money in shows from € 1.000 (`ONCE_IN_FROM`).
+- **M1** `/trends.categories[].once_cents`; Inzichten averages per bakje use cents − once.
+  Periods carry `once_fixed_cents`. **M2** Potjes Erbij names the months with a one-off.
+- **M3** `Flows.bought`: possession purchases (− sales) paid from checking. No spending, so
+  outside every average (`typical.bought = 0`), but `net`, `left` and the recap's net subtract it.
+  `/overview.bought_cents`; the hero says "Bezitting gekocht € X (geen uitgave)".
+- **M4 checklist parties.** `checklist.PARTIES` (word → name, posts, default). The choice is a
+  private setting `_checklist_party:{party}` (`PUT/DELETE /checklist/parties/{party}`), asked once
+  in Beoordelen (kind `party`). Assignment: hand link, then the party's post, then keywords (a
+  party never by keyword), then bakje. With "both" (the default for tax cooperations) the first
+  post counts it and the other gets `included {key, name, party}` (status found) — also when the
+  party was linked by hand, so a link never takes the other post's answer away. A party's payment
+  only falls back at its own posts. Defaults: KPN/Odido/Ziggo/Delta → Internet en tv (was Mobiel
+  by list order); safest, since the household is asked anyway.
+- **L1** `savings_linked` and **L2** `UNLINKED_WHERE` skip hidden accounts, like Gespaard.
+  **L3** the large-payment insight is "Uitschieter" (Eenmalig is only the user's marking).
+  **L4** `periods.months_since(n)` (running month + n full months; `recent_since` = n 3):
+  Besparen (12 full months, fees without the running month; achteraf betalen = recent), review
+  (own transfers, once), checklist (posts, parties, signals) and recurring (ended items listed in
+  the recent window, price changes 12 months). `date.today()` stays in investments and prices on
+  purpose (quotes are of today); noted there.
+

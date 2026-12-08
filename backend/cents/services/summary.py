@@ -156,7 +156,7 @@ def build_overview(conn: sqlite3.Connection, lg: Ledger, p: Period) -> dict:
     left = per_day = None
     if is_current and len(history) >= 2:
         left = (max(f.income, expected_income) - f.fixed - fixed_upcoming - f.aside
-                - saving_upcoming - f.daily)
+                - saving_upcoming - f.daily - f.bought)
         days_left = max(1, (p.end - lg.today).days)
         per_day = int(left / days_left)
 
@@ -218,6 +218,8 @@ def build_overview(conn: sqlite3.Connection, lg: Ledger, p: Period) -> dict:
         "saving_source": (f.saving or {}).get("source") or saving_source(conn),
         # Eenmalig (1.27): part of this month, not of any average ("waarvan eenmalig")
         "once": once_json(f),
+        # a possession bought from the checking account: no spending, but the money is gone (M3 1.30)
+        "bought_cents": f.bought,
         "saving_upcoming_cents": saving_upcoming,
         "left_cents": left,
         "per_day_left_cents": per_day,
@@ -267,16 +269,16 @@ def once_json(f) -> dict:
 
 def _sum_flows(flows: list[Flows]) -> dict:
     out = {"income": 0, "fixed": 0, "daily": 0, "saved": 0, "invested": 0, "unlinked": 0, "repaid": 0,
-           "unsorted_income": 0, "aside": 0, "once": 0, "once_fixed": 0, "once_built": 0, "once_income": 0,
+           "unsorted_income": 0, "aside": 0, "bought": 0, "once": 0, "once_fixed": 0, "once_built": 0, "once_income": 0,
            "spent": {}, "counts": {}, "income_by_cat": {}}
     for f in flows:
         for k in ("income", "fixed", "daily", "saved", "invested", "unlinked", "repaid", "unsorted_income",
-                  "aside", "once", "once_fixed", "once_built", "once_income"):
+                  "aside", "bought", "once", "once_fixed", "once_built", "once_income"):
             out[k] += getattr(f, k)
         for name, src in (("spent", f.spent), ("counts", f.counts), ("income_by_cat", f.income_by_cat)):
             for cid, v in src.items():
                 out[name][cid] = out[name].get(cid, 0) + v
-    out["net"] = out["income"] - out["fixed"] - out["daily"] - out["aside"]      # natelling HOOG-1
+    out["net"] = out["income"] - out["fixed"] - out["daily"] - out["aside"] - out["bought"]   # HOOG-1, M3
     out["result"] = out["income"] - out["fixed"] - out["daily"]
     out["built"] = out["saved"] + out["invested"] + out["repaid"]
     return out
@@ -349,7 +351,7 @@ def build_year_overview(conn: sqlite3.Connection, lg: Ledger, year: int) -> dict
                "daily_cents": f.daily, "saved_cents": f.saved, "invested_cents": f.invested,
                "repaid_cents": f.repaid, "built_cents": f.built,
                "net_cents": f.net, "result_cents": f.income - f.fixed - f.daily, "partial": p.id == current.id,
-               "once_cents": f.once, "once_built_cents": f.once_built}
+               "once_cents": f.once, "once_fixed_cents": f.once_fixed, "once_built_cents": f.once_built, "bought_cents": f.bought}
               for p, f in zip(plist, flows)]
     unsorted_rows = db.row(conn, """
         SELECT COUNT(*) AS n, COALESCE(SUM(t.amount_cents), 0) AS cents FROM transactions t
@@ -373,6 +375,7 @@ def build_year_overview(conn: sqlite3.Connection, lg: Ledger, year: int) -> dict
         "unlinked_cents": tot["unlinked"],
         "saving_source": saving_source(conn),
         "once": once_json(tot),
+        "bought_cents": tot["bought"],
         "saving_upcoming_cents": 0,
         "left_cents": None,
         "per_day_left_cents": None,
@@ -455,15 +458,18 @@ def trends(conn: sqlite3.Connection, n: int = 12) -> dict:
                         "invested_cents": f.invested, "repaid_cents": f.repaid, "built_cents": f.built,
                         "net_cents": f.net,
                         "result_cents": f.income - f.fixed - f.daily, "partial": p.id not in complete,
-                        "once_cents": f.once, "once_built_cents": f.once_built}
+                        "once_cents": f.once, "once_fixed_cents": f.once_fixed, "once_built_cents": f.once_built, "bought_cents": f.bought}
                        for p, f in zip(plist, flows)]
+        typical = [lg.typical_for(p) for p in plist]
         categories = []
         for cid, cat in lg.categories.items():
             if cat["grp"] not in (FIXED, DAILY) and cat["key"] not in ("unsorted", "creditcard"):
                 continue
             cents = [f.spent.get(cid, 0) for f in flows]
             if any(cents):
-                categories.append({"category_id": cid, "cents": cents})
+                # the one-offs in it (Eenmalig): averages per bakje leave them out (natelling M1 1.30)
+                once = [c - t.spent.get(cid, 0) for c, t in zip(cents, typical)]
+                categories.append({"category_id": cid, "cents": cents, "once_cents": once})
         categories.sort(key=lambda c: -sum(c["cents"]))
         merchants: dict[str, dict] = {}
         for f in flows[-MERCHANT_MONTHS:]:          # "top winkels" is always about one year

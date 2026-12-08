@@ -45,3 +45,4 @@
 .iz-parts { color: var(--label-2); }
 .screen:not(.is-desk) .iz-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 12px; }
 .iz-range { font-size: var(--fs-subhead); color: var(--label-2); }
+.jo-once { display: block; font: 400 var(--fs-caption, 11px)/1.3 var(--font); text-align: right; }

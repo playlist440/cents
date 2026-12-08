@@ -20,15 +20,15 @@ from __future__ import annotations
 import re
 import sqlite3
 import statistics
-from datetime import timedelta
 
-from . import cache, ledger as ledger_mod, recurring
+from . import cache, ledger as ledger_mod, periods, recurring
 from .ledger import DAILY
 
 COMPARE = ("energie", "verzekeringen", "telecom")
 HIGHER_MONTHS = 6
 LATER = re.compile(r"\b(klarna|riverty|afterpay|in3|billink|achteraf ?betalen)\b", re.I)
-LATER_DAYS = 92
+LATER_MONTHS = 3           # "achteraf betaald in 3 maanden": the recent window (L4 1.30)
+YEAR_MONTHS = 12
 
 
 def _later_name(r: dict) -> str | None:
@@ -42,7 +42,7 @@ def _later_name(r: dict) -> str | None:
 
 def later_payments(lg: ledger_mod.Ledger) -> list[dict]:
     """Buy-now-pay-later providers paid in the last three months, by provider."""
-    since = (lg.today - timedelta(days=LATER_DAYS)).isoformat()
+    since = periods.recent_since(lg.start_day, lg.today).isoformat()
     out: dict[str, dict] = {}
     for r in lg.rows:
         if r["amount_cents"] >= 0 or r["date"] < since:
@@ -87,7 +87,7 @@ def _compute(conn: sqlite3.Connection) -> dict:
     keys = {cid: c["key"] for cid, c in lg.categories.items()}
     by_id = {r["id"]: r for r in lg.rows}
     live = [i for i in full if i["direction"] == "out" and i["status"] != "ended"]
-    year_ago = (lg.today - timedelta(days=365)).isoformat()
+    year_ago = periods.months_since(lg.start_day, YEAR_MONTHS, lg.today).isoformat()   # 12 full months
     pub = recurring.public
 
     subs = [{**pub(i), "per_year_cents": abs(i["per_year_cents"]), "new": i["status"] == "new"}
@@ -113,7 +113,9 @@ def _compute(conn: sqlite3.Connection) -> dict:
             contracts.append({**pub(i), "per_year_cents": abs(i["per_year_cents"]), "since": first})
     contracts.sort(key=lambda i: -i["per_year_cents"])
 
-    rows = [r for r in lg.rows if r["date"] >= year_ago and r["account_type"] == "checking"]
+    # "kosten per jaar": the 12 full months, never the running one (woordenlijst, L4 1.30)
+    until = lg.current().start.isoformat()
+    rows = [r for r in lg.rows if year_ago <= r["date"] < until and r["account_type"] == "checking"]
     bank = -sum(r["amount_cents"] for r in rows if r["method"] == "fee" and r["amount_cents"] < 0)
     fx = sum(fx_cost(r) for r in rows)
     sections = {

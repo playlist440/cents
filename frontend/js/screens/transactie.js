@@ -28,7 +28,7 @@ import { Iban } from '../components/Iban.js';
 import { openPin } from './_subs.js';
 import { openRuleFor, openRuleById } from './_ownrule.js';
 import { BakjeGrid, TagEditor, METHOD_LABEL, maskIban, emitTxChange, isUnsorted } from './_tx.js';
-import { CostSection, OnceRow, canSpread, canPossess, COSTS_FROM } from './_costs.js';
+import { CostSection, OnceRow, canSpread, canPossess, COSTS_FROM, ONCE_IN_FROM } from './_costs.js';
 
 export function TransactieSheet({ id, tx, close }) {
   return html`<${Sheet} title="" label=${tx?.merchant_name || 'Betaling'} detents=${['medium', 'large']} class="td-sheet">
@@ -245,7 +245,7 @@ export function TransactieDetail({ id, tx: listTx, onDone, inline = false }) {
 
     ${costsOpen && html`<${CostSection} t=${t} info=${detail.data?.spread} account=${account} spreadable=${spreadable}
       anchor=${'td-costs-' + t.id} onTx=${onCostTx} />`}
-    ${!costsOpen && (t.once != null || (t.amount_cents < 0 && Math.abs(t.amount_cents) >= COSTS_FROM && t.kind !== 'settlement' && !t.possession)) && html`<${OnceRow} t=${t} onTx=${onCostTx} />`}
+    ${!costsOpen && (t.once != null || (((t.amount_cents < 0 && Math.abs(t.amount_cents) >= COSTS_FROM) || t.amount_cents >= ONCE_IN_FROM) && t.kind !== 'settlement' && !t.possession)) && html`<${OnceRow} t=${t} onTx=${onCostTx} />`}
 
     <section class="td-sec">
       <h3 class="list-header">Tags</h3>

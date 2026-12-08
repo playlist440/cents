@@ -31,7 +31,7 @@ Answers are kept in `reviewed` (key -> kind); "Geen vaste last" is recurring_ign
 from __future__ import annotations
 
 import sqlite3
-from datetime import timedelta
+from datetime import date
 
 from .. import db
 from . import goals, ledger as ledger_mod, periods, recurring
@@ -39,11 +39,13 @@ from .imports import unsorted_merchant_count
 from .txquery import UNLINKED_WHERE
 
 BASELINE = "_review_baseline"
-OWN_DAYS = 365
-KINDS = ("own", "pots", "card", "unlinked", "recurring", "once", "price")
+OWN_MONTHS = 12            # "de laatste 12 maanden" (woordenlijst, L4 1.30)
+KINDS = ("own", "pots", "card", "unlinked", "recurring", "once", "party", "price")
 ONCE_MIN = 100000           # € 1.000
 ONCE_TIMES = 3              # more than 3× the normal month
 ONCE_MONTHS = 12
+PAIR_DAYS = 14              # a one-off and the money taken from the savings account for it
+PAIR_SHARE = 0.10           # "about the same amount"
 
 
 def done_keys(conn: sqlite3.Connection) -> set[str]:
@@ -81,7 +83,7 @@ def baseline(conn: sqlite3.Connection, items: list[dict] | None = None) -> None:
 
 
 def _own(conn: sqlite3.Connection, lg: ledger_mod.Ledger, done: set[str]) -> list[dict]:
-    since = (lg.today - timedelta(days=OWN_DAYS)).isoformat()
+    since = periods.months_since(lg.start_day, OWN_MONTHS, lg.today).isoformat()
     ids = [i for i in goals.misfiled_transfers(conn, since) if f"own:{i}" not in done]
     if not ids:
         return []
@@ -166,20 +168,51 @@ def _median(values: list[int]) -> int:
     return v[m] if len(v) % 2 else (v[m - 1] + v[m]) // 2
 
 
+def _withdrawals(lg: ledger_mod.Ledger, since: str) -> list[dict]:
+    """Money taken from an own savings account onto the checking account, not answered yet."""
+    return [r for r in lg.rows if r["account_type"] == "checking" and r["amount_cents"] >= ONCE_MIN
+            and r.get("transfer_account_type") == "savings" and r.get("once") is None and r["date"] >= since]
+
+
+def _pair(r: dict, pool: list[dict], taken: set[int]) -> dict | None:
+    """A withdrawal of about the same amount within ±14 days of a one-off (natelling H2 1.30)."""
+    day, cents = date.fromisoformat(r["date"]), abs(r["amount_cents"])
+    best = None
+    for w in pool:
+        gap = abs((date.fromisoformat(w["date"]) - day).days)
+        if w["id"] in taken or gap > PAIR_DAYS or abs(w["amount_cents"] - cents) > cents * PAIR_SHARE:
+            continue
+        if best is None or gap < best[0]:
+            best = (gap, w)
+    return best[1] if best else None
+
+
 def once_candidates(lg: ledger_mod.Ledger) -> list[dict]:
-    """Payments in the last twelve months that look like a one-off and were not answered yet."""
-    since = (lg.today - timedelta(days=OWN_DAYS)).isoformat()
+    """Payments in the last twelve months that look like a one-off and were not answered yet.
+    Money in counts too (a bonus, an inheritance), and a one-off paid with money taken from the
+    savings account comes with that withdrawal: both are one-offs (natelling H2 1.30)."""
+    since = periods.months_since(lg.start_day, OWN_MONTHS, lg.today).isoformat()
     hist = lg.complete_before(lg.current(), ONCE_MONTHS)
     typ = [lg.typical_for(h) for h in hist]
     out = []
+    pool, taken = _withdrawals(lg, since), set()
+    income_of: dict[str, list[dict]] = {}
+    for r in lg.rows:
+        if r["date"] >= since and r["amount_cents"] > 0 and r["bucket"] and r["bucket"][0] == ledger_mod.INCOME:
+            income_of.setdefault(r["merchant_key"] or "", []).append(r)
     for f in lg.flows.values():
         for r in f.rows:
             b = r["bucket"]
             if r.get("part") or r.get("spread") or r.get("once") is not None or r["date"] < since \
-                    or r["kind"] == "settlement" or r["amount_cents"] >= 0:
+                    or r["kind"] == "settlement":
                 continue
             reason = None
-            if r.get("extra"):
+            if r["amount_cents"] > 0:
+                if b[0] == ledger_mod.INCOME and r["amount_cents"] >= ONCE_MIN and r["kind"] == "normal":
+                    same = [o["amount_cents"] for o in income_of.get(r["merchant_key"] or "", []) if o["id"] != r["id"]]
+                    if not same or r["amount_cents"] > ONCE_TIMES * _median(same):
+                        reason = "income"
+            elif r.get("extra"):
                 reason = "extra"
             elif b[0] in ledger_mod.SPENDING and b[2] >= ONCE_MIN:
                 normal = _median([t.spent.get(b[1], 0) for t in typ])
@@ -191,10 +224,28 @@ def once_candidates(lg: ledger_mod.Ledger) -> list[dict]:
                 if typ and b[2] > ONCE_TIMES * max(normal, 0):
                     reason = "saved"
             if reason:
-                out.append({"kind": "once", "key": f"once:{r['id']}", "tx_id": r["id"], "reason": reason,
-                            "name": r["merchant_name"] or r["description"] or "Betaling",
-                            "amount_cents": r["amount_cents"], "date": r["date"], "category_id": r["category_id"],
-                            "spreadable": b[0] in ledger_mod.SPENDING and not r.get("extra")})
+                item = {"kind": "once", "key": f"once:{r['id']}", "tx_id": r["id"], "reason": reason,
+                        "name": r["merchant_name"] or r["description"] or "Betaling",
+                        "amount_cents": r["amount_cents"], "date": r["date"], "category_id": r["category_id"],
+                        "spreadable": b[0] in ledger_mod.SPENDING and not r.get("extra")}
+                w = _pair(r, pool, taken) if r["amount_cents"] < 0 else None
+                if w is not None:
+                    taken.add(w["id"])
+                    item.update(pair_tx_id=w["id"], pair_amount_cents=w["amount_cents"], pair_date=w["date"],
+                                spreadable=False)
+                out.append(item)
+    # a one-off already answered (or a possession bought): the withdrawal for it is one too
+    for r in lg.rows:
+        if r["amount_cents"] >= 0 or r["date"] < since or not (r.get("once") == 1
+                                                              or (r.get("possession") or {}).get("role") == "purchase"):
+            continue
+        w = _pair(r, pool, taken)
+        if w is not None:
+            taken.add(w["id"])
+            out.append({"kind": "once", "key": f"once:{w['id']}", "tx_id": w["id"], "reason": "withdrawal",
+                        "name": r["merchant_name"] or r["description"] or "Betaling",
+                        "amount_cents": w["amount_cents"], "date": w["date"], "category_id": w["category_id"],
+                        "spreadable": False, "for_amount_cents": r["amount_cents"], "for_date": r["date"]})
     return sorted(out, key=lambda x: x["date"], reverse=True)
 
 
@@ -238,11 +289,13 @@ def queue(conn: sqlite3.Connection) -> dict:
     unlinked = _unlinked(conn, done)
     rec = _recurring(cands, done)
     once = once_candidates(lg)
+    from .checklist import party_questions
+    party = party_questions(conn)
     price = _prices(lg, full, done)
     counts = {"own": len(own), "pots": len(pots), "card": len(cards), "unlinked": len(unlinked),
               "merchants": unsorted_merchant_count(conn),
-              "recurring": len(rec), "once": len(once), "price": len(price)}
-    return {"items": own + pots + cards + unlinked + rec + once + price, "counts": counts, "total": sum(counts.values())}
+              "recurring": len(rec), "once": len(once), "party": len(party), "price": len(price)}
+    return {"items": own + pots + cards + unlinked + rec + once + party + price, "counts": counts, "total": sum(counts.values())}
 
 
 def count(conn: sqlite3.Connection) -> int:

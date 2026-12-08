@@ -136,6 +136,7 @@ class YahooProvider:
     def _works(self, sym: str) -> str | None:
         """The currency of a symbol that has recent closes, else None."""
         try:
+            # the real date on purpose (L4 1.30): a market quote is of today, whatever the app's clock
             cur, pts = self.history(sym, date.today() - timedelta(days=10))
         except OfflineError:
             return None
@@ -234,7 +235,7 @@ ECB_ALL = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist.zip"
 
 
 def _fetch_ecb(start: date) -> dict[str, list[tuple[str, float]]]:
-    if (date.today() - start).days < 85:
+    if (date.today() - start).days < 85:     # the real date: the ECB feed is (L4 1.30)
         xml = http_get(ECB_90D)
     else:
         with zipfile.ZipFile(io.BytesIO(http_get(ECB_ALL))) as z:

@@ -17,7 +17,9 @@ def test_link_bsob_to_waterschap(client, book, today):
     book.monthly(chk, "2026-01-20", 10, 300000, "salaris", "Werkgever")
     ids = book.monthly(chk, "2026-02-28", 9, -3150, "belastingen", "BSOB", method="debit", iban="NL99BSOB0000000001")
     book.commit()
-    assert _post(client, "waterschap")["status"] == "missing"          # "bsob" is no keyword
+    # a tax cooperation collects for both (1.30): counted at gemeente, waterschap "inbegrepen"
+    assert _post(client, "gemeente")["items"][0]["name"] == "BSOB"
+    assert _post(client, "waterschap")["included"] == {"key": "gemeente", "name": "Gemeentelijke belastingen", "party": "BSOB"}
     r = client.post("/api/checklist/waterschap/links", json={"transaction_id": ids[0]})
     assert r.status_code == 200
     post = _post(client, "waterschap")
@@ -25,7 +27,8 @@ def test_link_bsob_to_waterschap(client, book, today):
     assert [i["name"] for i in post["items"]] == ["BSOB"] and post["per_month_cents"] != 0
     # the same counterparty belongs to one post: linking it elsewhere moves it
     client.post("/api/checklist/gemeente/links", json={"transaction_id": ids[1]})
-    assert _post(client, "waterschap")["status"] == "missing"
+    assert _post(client, "waterschap")["items"] == []
+    assert _post(client, "waterschap")["included"]["key"] == "gemeente"     # a link keeps "inbegrepen"
     assert _post(client, "gemeente")["items"][0]["name"] == "BSOB"
     link_id = _post(client, "gemeente")["links"][0]["id"]
     assert client.delete(f"/api/checklist/links/{link_id}").json() == {"ok": True}
@@ -47,10 +50,11 @@ def test_three_health_insurances_sum_and_no_double_count(client, book, today):
     assert sorted(i["name"] for i in zorg["items"]) == ["Menzis", "VGZ", "Zilveren Kruis"]
     assert zorg["per_month_cents"] == sum(i["per_month_cents"] for i in zorg["items"])
     assert abs(zorg["per_month_cents"]) == 14250 + 13800 + 2500
-    # KPN fits Mobiel and Internet: it counts at one post only (the first)
+    # KPN fits Mobiel and Internet: it counts at one post only (Internet en tv, unless answered)
     cl = client.get("/api/checklist").json()
     kpn = [i["key"] for s in cl["sections"] for i in s["items"] if any(x["name"] == "KPN" for x in i["items"])]
-    assert kpn == ["mobiel"]
+    assert kpn == ["internet"]
+    assert _post(client, "mobiel")["status"] == "missing" and _post(client, "mobiel")["included"] is None
 
 
 def test_is_een_uitgave_can_be_undone(client, book, today):

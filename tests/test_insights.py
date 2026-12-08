@@ -91,7 +91,7 @@ def test_past_period_rules(client, book):
     assert ov["net_cents"] == net and ov["result_cents"] == net + 50000
     # a past month: the fact only (a potje is suggested on the current Overzicht, see A1)
     assert found["left_over"]["title"] == f"{euro(net + 50000)} over in februari"
-    assert found["large"]["title"] == f"Eenmalig {E}849 bij Coolblue"
+    assert found["large"]["title"] == f"Uitschieter {E}849 bij Coolblue"
     assert found["savings_rate"]["title"] == "In februari 17% van je inkomen naar vermogensopbouw"
     assert found["fixed_share"]["title"] == "Je vaste lasten zijn 34% van je inkomen"
     assert found["fixed_share"]["tone"] == "info"

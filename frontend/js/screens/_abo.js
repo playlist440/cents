@@ -100,6 +100,11 @@ function CheckRow({ e, onPick, reload }) {
   const open = (ev) => {
     if (items.length) return setOpened(!opened);
     const koppelRow = { label: 'Koppel betaling…', icon: 'link', onSelect: koppel };
+    if (e.included) {
+      // paid together at another post (natelling M4 1.30): go there
+      const go = () => document.querySelector(`[data-flip="k${e.included.key}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return openMenu(ev.currentTarget, [{ label: `Bekijk ${e.included.name}`, icon: 'search', onSelect: go }, koppelRow, ...linkRows]);
+    }
     if (e.payment) return openMenu(ev.currentTarget, [{ label: 'Bekijk betaling', icon: 'search', onSelect: () => openTransaction(e.payment.id) }, koppelRow, ...linkRows]);
     if (e.status === 'absent') return openMenu(ev.currentTarget, [{ label: 'Hebben we toch', icon: 'undo', onSelect: () => setAbsent(false) }, koppelRow]);
     return openMenu(ev.currentTarget, [
@@ -114,10 +119,12 @@ function CheckRow({ e, onPick, reload }) {
   const value = items.length === 1 ? perValue(items[0])
     : many ? null
     : e.payment ? html`<span class="num">${shortDate(e.payment.date)}</span>`
+    : e.included ? html`<span class="chk-label">Inbegrepen</span>`
     : e.status === 'absent' ? html`<span class="chk-label">Hebben we niet</span>`
     : html`<span class=${'chk-label' + (e.basic ? ' is-warn' : '')}>Niet gevonden</span>`;
   const sub = many ? `${items.length} posten · ${euros(Math.abs(e.per_month_cents))} per maand`
-    : items.length ? items[0].name : e.payment ? `${e.payment.name} · ${money(Math.abs(e.payment.amount_cents))}` : null;
+    : items.length ? items[0].name : e.payment ? `${e.payment.name} · ${money(Math.abs(e.payment.amount_cents))}`
+    : e.included ? `inbegrepen bij ${e.included.name} (${e.included.party})` : null;
   return html`
     <${ListRow} flip=${'k' + e.key} class=${'chk-row is-' + e.status + (items.length ? ' is-fold' + (opened ? ' is-open' : '') : '')} chevron onClick=${open}
       title=${e.name} subtitle=${sub} value=${value} label=${items.length ? `${e.name}, ${opened ? 'klap in' : 'klap uit'}` : null} />

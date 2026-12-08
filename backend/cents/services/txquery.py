@@ -109,7 +109,7 @@ def like_escape(text: str) -> str:
 UNLINKED_WHERE = ("""((t.transfer_account_id IS NULL
     OR t.transfer_account_id IN (SELECT id FROM accounts WHERE type = 'savings' AND hidden = 1)) AND (
     t.id IN (SELECT transaction_id FROM unlinked_transfers)
-    OR (a.type = 'checking' AND t.category_id = (SELECT id FROM categories WHERE key = 'sparen'))))""")
+    OR (a.type = 'checking' AND a.hidden = 0 AND t.category_id = (SELECT id FROM categories WHERE key = 'sparen'))))""")
 
 
 def build_filter(f: dict) -> tuple[str, list[Any]]:

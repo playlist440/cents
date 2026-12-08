@@ -10,7 +10,7 @@ import { generate } from './data.js';
 import { mortgagePlan, annuity, isDeductible } from './mortgage-plan.js';
 import { addDays, daysBetween, parseISO, shiftPeriod, monthLabel, todayISO, MONTHS, money, euros } from '../format.js';
 
-const VERSION = '1.29.0-mock';
+const VERSION = '1.30.0-mock';
 const PASSWORD = 'demo1234';
 
 let db;
@@ -225,7 +225,9 @@ function serializeTx(tx) {
   };
 }
 // api/transactions.savings_linked (natelling HOOG-3): a checking row linked to an own savings account
-const savingsLinked = (t) => accById(t.account_id)?.type === 'checking' && accById(t.transfer_account_id)?.type === 'savings'
+// the same accounts as Gespaard: hidden ones count nowhere (L1 1.30)
+const savingsLinked = (t) => accById(t.account_id)?.type === 'checking' && !accById(t.account_id).hidden
+  && accById(t.transfer_account_id)?.type === 'savings' && !accById(t.transfer_account_id).hidden
   && roleOf(accById(t.transfer_account_id)) !== 'other';
 
 /* ======================================================================================
@@ -247,6 +249,8 @@ function periodOf(date) {
 }
 /** periods.recent_since (1.29): the running month and the 3 full months before it. */
 function recentSince() { return periodStart(shiftPeriod(currentPeriod(), -3)); }
+// periods.months_since: "de laatste n maanden" = the running month and the n full months before it (L4 1.30)
+function monthsSince(n) { return periodStart(shiftPeriod(currentPeriod(), -n)); }
 function periodBounds(id) {
   const from = periodStart(id);
   const to = addDays(periodStart(shiftPeriod(id, 1)), -1);
@@ -529,7 +533,7 @@ function flows(pid, typical = false) {
     const { from, to } = periodBounds(pid);
     const splits = allSplits();
     const savingRows = [];
-    const res = { income: 0, unsortedIncome: 0, fixed: 0, daily: 0, saved: 0, invested: 0, unlinked: 0, repaid: 0, aside: 0, once: 0, onceFixed: 0, onceBuilt: 0, onceIncome: 0, card: 0, spreadFixed: 0, spreadDaily: 0, cats: new Map(), incomeCats: new Map(), savedCats: new Map(), dailyByDay: new Map(), resultByDay: new Map(), repaidCats: new Map() };
+    const res = { income: 0, unsortedIncome: 0, fixed: 0, daily: 0, saved: 0, invested: 0, unlinked: 0, repaid: 0, aside: 0, bought: 0, once: 0, onceFixed: 0, onceBuilt: 0, onceIncome: 0, card: 0, spreadFixed: 0, spreadDaily: 0, cats: new Map(), incomeCats: new Map(), savedCats: new Map(), dailyByDay: new Map(), resultByDay: new Map(), repaidCats: new Map() };
     const unexplained = settlementUnexplained().map;
     const ccCat = catByKey('creditcard');
     const addCat = (map, id, cents) => {
@@ -563,7 +567,9 @@ function flows(pid, typical = false) {
         continue;
       }
       if (!isCashflow(t)) continue;
-      if (links.has(t.id) || isSpread(t)) continue;
+      // a possession bought (or sold) from checking: no spending, but the money is gone (M3 1.30)
+      if (links.has(t.id)) { if (!typical && acc?.type === 'checking') res.bought -= t.amount_cents; continue; }
+      if (isSpread(t)) continue;
       if (typical && t.once === 1) {
         // one payment with the regular mortgage payment and an extra aflossing: only the extra
         // part is Eenmalig, the regular payment stays a fixed cost (ledger.py regular_part, 1.28)
@@ -603,7 +609,7 @@ function flows(pid, typical = false) {
       } else if (c.grp === 'saving') { res.savedCats.set(c.id, (res.savedCats.get(c.id) || 0) - amt); savingRows.push(t); }
     }
     applySaving(pid, res, savingRows, typical);
-    if (!typical && db.transactions.some((t) => t.once === 1)) {
+    if (!typical && (db.transactions.some((t) => t.once === 1) || possessionLinks().size)) {
       const t = flows(pid, true);
       res.once = (res.fixed + res.daily) - (t.fixed + t.daily);
       res.onceFixed = res.fixed - t.fixed;
@@ -626,7 +632,7 @@ function isUnlinked(t) {
   const to = accById(t.transfer_account_id);
   if (t.transfer_account_id != null && !(to?.type === 'savings' && to.hidden)) return false;   // L3: a hidden one is no link
   if ((db.unlinked || []).includes(t.id)) return true;
-  return accById(t.account_id)?.type === 'checking' && t.category_id === catByKey('sparen')?.id;
+  return accById(t.account_id)?.type === 'checking' && !accById(t.account_id).hidden && t.category_id === catByKey('sparen')?.id;   // L2 1.30
 }
 // transfers.find_transfer_account (1.24): a checking row is linked to a savings account by the
 // account number only; a link that does not match it is dropped (engine.classify_all)
@@ -667,10 +673,14 @@ function savingAccounts(potjesOnly = false) {
     const side = db.transactions.filter((t) => accType(t.account_id) === 'savings').sort(byDate);
     const checking = db.transactions.filter((t) => accType(t.account_id) === 'checking' && accType(t.transfer_account_id) === 'savings').sort(byDate);
     const out = new Map();
-    const add = (d, key, cents) => {
+    const gone = new Map();             // the one-offs among it (saving.once_minus, natelling H2 1.30)
+    const once = onceIds();
+    const add = (d, key, cents, isOnce = false) => {
       const pid = periodOf(d);
-      const e = out.get(pid) || Object.fromEntries([...SAVING_KEYS, 'interest', 'to_investment', 'from_investment'].map((k) => [k, 0]));
-      e[key] += cents; out.set(pid, e);
+      for (const target of isOnce ? [out, gone] : [out]) {
+        const e = target.get(pid) || Object.fromEntries([...SAVING_KEYS, 'interest', 'to_investment', 'from_investment'].map((k) => [k, 0]));
+        e[key] += cents; target.set(pid, e);
+      }
     };
     const mirrors = [];
     for (const t of side) {
@@ -678,10 +688,11 @@ function savingAccounts(potjesOnly = false) {
       if (other === 'savings') continue;
       if (t.method === 'interest' && t.amount_cents > 0) { add(day(t), 'interest', t.amount_cents); continue; }
       const as = (t.amount_cents > 0 ? 'from_' : 'to_') + (other === 'checking' ? 'checking' : 'elsewhere');
-      add(day(t), as, Math.abs(t.amount_cents));
+      const isOnce = once.has(t.id);
+      add(day(t), as, Math.abs(t.amount_cents), isOnce);
       // part of to/from elsewhere: Belegd counts it (saving.py, 1.25)
-      if (other === 'investment') add(day(t), (t.amount_cents > 0 ? 'from_' : 'to_') + 'investment', Math.abs(t.amount_cents));
-      mirrors.push({ t, as });
+      if (other === 'investment') add(day(t), (t.amount_cents > 0 ? 'from_' : 'to_') + 'investment', Math.abs(t.amount_cents), isOnce);
+      mirrors.push({ t, as, once: isOnce });
     }
     const counted = new Set();
     for (const c of checking) {
@@ -690,11 +701,15 @@ function savingAccounts(potjesOnly = false) {
       const i = mirrors.findIndex((m) => m.t.amount_cents === -c.amount_cents
         && m.t.account_id === c.transfer_account_id
         && Math.abs(daysBetween(day(m.t), day(c))) <= 3);
-      if (i < 0) { add(day(c), key, Math.abs(c.amount_cents)); continue; }
+      if (i < 0) { add(day(c), key, Math.abs(c.amount_cents), once.has(c.id)); continue; }
       const m = mirrors.splice(i, 1)[0];
-      if (m.as !== key) { add(day(m.t), m.as, -Math.abs(m.t.amount_cents)); add(day(m.t), key, Math.abs(m.t.amount_cents)); }
+      const v = Math.abs(m.t.amount_cents);
+      // a transfer counts once: when either side is a one-off, the pair is
+      const pairOnce = once.has(c.id) || m.once;
+      if (pairOnce && !m.once) { add(day(m.t), m.as, -v); add(day(m.t), m.as, v, true); }
+      if (m.as !== key) { add(day(m.t), m.as, -v, pairOnce); add(day(m.t), key, v, pairOnce); }
     }
-    return { out, counted };
+    return { out, counted, gone };
   });
 }
 // Vermogensopbouw (saving.py apply, 1.25): Gespaard (savings accounts, by account number), Belegd
@@ -713,9 +728,9 @@ function applySaving(pid, res, rows, typical = false) {
   }
   const got = acc?.out.get(pid) || {};
   const s = Object.fromEntries([...SAVING_KEYS, 'to_investment', 'from_investment'].map((k) => [k, got[k] || 0]));
-  if (typical && acc) {                 // saving.once_minus: one-offs among the counted checking rows
-    const gone = onceMinus(acc.counted).get(pid) || {};
-    s.from_checking -= gone.from_checking || 0; s.to_checking -= gone.to_checking || 0;
+  if (typical && acc) {                 // saving.once_minus: one-offs on both sides (1.30)
+    const gone = acc.gone.get(pid) || {};
+    for (const k of Object.keys(s)) s[k] -= gone[k] || 0;
   }
   const net = s.from_checking + s.from_elsewhere - s.to_checking - s.to_elsewhere;
   res.saved = net + rest;
@@ -728,16 +743,12 @@ function applySaving(pid, res, rows, typical = false) {
 }
 // Flows.built and Flows.net (ledger.py): the opbouw, and what is left after putting money aside
 const builtOf = (f) => f.saved + f.invested + f.repaid;
-const netOf = (f) => f.income - f.fixed - f.daily - f.aside;
-function onceMinus(counted) {
-  const out = new Map();
-  for (const t of db.transactions) {
-    if (t.once !== 1 || !counted.has(t.id)) continue;
-    const pid = periodOf(t.book_date ?? t.date);
-    const e = out.get(pid) || { from_checking: 0, to_checking: 0 };
-    e[t.amount_cents < 0 ? 'from_checking' : 'to_checking'] += Math.abs(t.amount_cents); out.set(pid, e);
-  }
-  return out;
+const netOf = (f) => f.income - f.fixed - f.daily - f.aside - (f.bought || 0);
+// saving.once_ids: rows marked Eenmalig and every payment linked to a possession (1.30)
+function onceIds() {
+  const ids = new Set(db.transactions.filter((t) => t.once === 1).map((t) => t.id));
+  for (const id of possessionLinks().keys()) ids.add(id);
+  return ids;
 }
 
 // goals.py _balance_check: the bank's own balances of an imported savings file, as a check on "erbij"
@@ -889,7 +900,8 @@ function recurringItems() {
         let status = 'active';
         if (daysBetween(first.date, today) < 75) status = 'new';
         if (sinceLast > mg * 1.6) status = 'ended';
-        if (status === 'ended' && sinceLast > mg * 1.6 + 92) continue;
+        // listed while it ended in the recent window (periods.recent_since, L4 1.30)
+        if (status === 'ended' && addDays(last.date, Math.floor(mg * 1.6)) < periodStart(shiftPeriod(periodOf(today), -3))) continue;
         let next = addDays(last.date, Math.round(mg));
         if (win[0] === 'monthly') next = nextMonthly(txs.map((t) => t.date));
         else if (OCC_STEP_MONTHS[win[0]]) next = addMonthsKeep(last.date, OCC_STEP_MONTHS[win[0]]);   // recurring.add_months (L11)
@@ -898,7 +910,7 @@ function recurringItems() {
         if (!variable && chain.length > 1) {
           const before = median(chain.at(-2).slice(-3).map((t) => Math.abs(t.amount_cents)));
           const latest = Math.abs(last.amount_cents);
-          if (Math.abs(latest - before) > 0.02 * before && Math.abs(latest - before) > 50 && daysBetween(chain.at(-1)[0].date, today) <= 365) {
+          if (Math.abs(latest - before) > 0.02 * before && Math.abs(latest - before) > 50 && chain.at(-1)[0].date >= periodStart(shiftPeriod(periodOf(today), -12))) {
             change = { from_cents: Math.round(before) * Math.sign(last.amount_cents), to_cents: last.amount_cents, date: chain.at(-1)[0].date };
           }
         } else if (!variable) {
@@ -909,7 +921,7 @@ function recurringItems() {
           while (i > 0 && same(amts[i - 1], latest)) i--;
           if (i > 0) {
             const m = median(amts.slice(Math.max(0, i - 3), i));
-            if (!(Math.abs(latest - m) <= 0.02 * m || Math.abs(latest - m) <= 50) && daysBetween(txs[i].date, today) <= 365) {
+            if (!(Math.abs(latest - m) <= 0.02 * m || Math.abs(latest - m) <= 50) && txs[i].date >= periodStart(shiftPeriod(periodOf(today), -12))) {
               change = { from_cents: Math.round(m) * Math.sign(last.amount_cents), to_cents: last.amount_cents, date: txs[i].date };
             }
           }
@@ -979,12 +991,37 @@ const CHECKLIST = [{"key": "huur-hypotheek", "name": "Huur of hypotheek", "secti
 const clWords = (...xs) => ' ' + xs.filter(Boolean).map(merchantKeyOf).join(' ') + ' ';
 // weak: generic words only for a recurring item or a payment in a fixed bakje (checklist.matches)
 const clMatch = (e, text, weak = true) => [...e.keywords, ...(weak ? e.weak || [] : [])].some((k) => text.includes(` ${merchantKeyOf(k)} `));
+// checklist.PARTIES (natelling M4 1.30): a party that bills for more than one post
+const CL_PARTIES = {
+  kpn: ['KPN', ['internet', 'mobiel'], 'internet'], odido: ['Odido', ['internet', 'mobiel'], 'internet'],
+  ziggo: ['Ziggo', ['internet', 'mobiel'], 'internet'], delta: ['Delta', ['internet', 'mobiel'], 'internet'],
+  bsob: ['BSOB', ['gemeente', 'waterschap'], 'both'], bghu: ['BghU', ['gemeente', 'waterschap'], 'both'],
+  svhw: ['SVHW', ['gemeente', 'waterschap'], 'both'], gblt: ['GBLT', ['gemeente', 'waterschap'], 'both'],
+};
+const partyOf = (text) => Object.keys(CL_PARTIES).find((p) => text.includes(` ${p} `)) || null;
+const partyChoice = (p) => {
+  const got = (db.checklist_parties || {})[p];
+  return got === 'both' || CL_PARTIES[p][1].includes(got) ? [got, true] : [CL_PARTIES[p][2], false];
+};
+function partyQuestions() {
+  const since = periodStart(shiftPeriod(periodOf(dataToday()), -12));
+  const seen = new Map();
+  const rows = db.transactions.filter((t) => isCashflow(t) && t.amount_cents < 0 && t.date >= since && ['checking', 'credit'].includes(accById(t.account_id)?.type))
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id));
+  for (const t of rows) {
+    const p = partyOf(clWords(t.merchant_name, t.merchant_key));
+    if (p && !partyChoice(p)[1] && !seen.has(p)) seen.set(p, t);
+  }
+  const names = Object.fromEntries(CHECKLIST.map((e) => [e.key, e.name]));
+  return [...seen].map(([p, t]) => ({ kind: 'party', key: 'party:' + p, party: p, name: CL_PARTIES[p][0], category_id: t.category_id, date: t.date, amount_cents: t.amount_cents,
+    choices: [...CL_PARTIES[p][1].map((k) => ({ key: k, name: names[k] })), { key: 'both', name: 'Allebei' }], default: CL_PARTIES[p][2] }));
+}
 const clBrief = (i) => ({ key: i.key, name: i.name, per_month_cents: i.per_month_cents, amount_cents: i.amount_cents, frequency: i.frequency, category_id: i.category_id, manual: !!i.manual });
 function checklistData() {
   const absent = new Set(db.checklist_absent || []);
   const rec = recurringItems();
   const items = rec.filter((i) => i.direction === 'out' && !i.own_account && i.status !== 'ended').concat(privateSubItems().filter((i) => i.status !== 'ended'));
-  const since = addDays(dataToday(), -365);
+  const since = periodStart(shiftPeriod(periodOf(dataToday()), -12));   // periods.months_since (L4 1.30)
   const pays = db.transactions.filter((t) => isCashflow(t) && t.amount_cents < 0 && t.date >= since && !['internal', 'saving'].includes(catById(t.category_id)?.grp))
     .sort((a, b) => (a.date < b.date ? -1 : 1));
   const words = new Map(pays.map((t) => [t.id, clWords(t.merchant_name, t.merchant_key, t.description)]));
@@ -1002,8 +1039,25 @@ function checklistData() {
   const take = (e, fits) => { for (const i of items) if (!used.has(i.key) && fits(i)) { used.add(i.key); assigned.get(e.key).push(i); } };
   for (const e of CHECKLIST) { const own = byKey.get(e.key) || []; if (own.length) take(e, (i) => own.some((lk) => linkedTo(lk, i.merchant_key, itemIbans.get(i.key)))); }
   const linkedAny = new Set((db.checklist_links || []).map((lk) => lk.merchant_key).filter(Boolean));
-  for (const e of CHECKLIST) take(e, (i) => !linkedAny.has(i.merchant_key) && clMatch(e, clWords(i.name, i.merchant_key)));
+  // a party that bills for more than one post: the post the household chose (M4 1.30)
+  const choice = Object.fromEntries(Object.keys(CL_PARTIES).map((p) => [p, partyChoice(p)[0]]));
+  const firstPost = Object.fromEntries(Object.keys(CL_PARTIES).map((p) => [p, choice[p] !== 'both' ? choice[p] : CL_PARTIES[p][1][0]]));
+  const party = new Map(items.map((i) => [i.key, partyOf(clWords(i.name, i.merchant_key))]));
+  for (const e of CHECKLIST) take(e, (i) => !linkedAny.has(i.merchant_key) && party.get(i.key) != null && firstPost[party.get(i.key)] === e.key);
+  for (const e of CHECKLIST) take(e, (i) => !linkedAny.has(i.merchant_key) && party.get(i.key) == null && clMatch(e, clWords(i.name, i.merchant_key)));
   for (const e of CHECKLIST) if (e.bakje && !assigned.get(e.key).length) take(e, (i) => catById(i.category_id)?.key === e.bakje);
+  // "inbegrepen": a party paid for both posts counts at the first; the other says so
+  const names = Object.fromEntries(CHECKLIST.map((e) => [e.key, e.name]));
+  const included = new Map();
+  for (const e of CHECKLIST) for (const i of assigned.get(e.key)) {
+    const p = party.get(i.key);
+    if (p && choice[p] === 'both') for (const other of CL_PARTIES[p][1]) if (other !== e.key && !included.has(other)) included.set(other, { key: e.key, name: names[e.key], party: CL_PARTIES[p][0] });
+  }
+  const fitsPay = (e, t) => {
+    const p = partyOf(words.get(t.id));
+    if (p) return CL_PARTIES[p][1].includes(e.key);       // a party: only at its own posts
+    return clMatch(e, words.get(t.id), catById(t.category_id)?.grp === 'fixed') || (e.methods || []).includes(t.method);
+  };
   const sections = new Map(CHECKLIST_SECTIONS.map((x) => [x, []]));
   const counts = { found: 0, missing: 0, absent: 0 };
   for (const e of CHECKLIST) {
@@ -1011,14 +1065,20 @@ function checklistData() {
     const hits = assigned.get(e.key).map(clBrief);
     const out = { key: e.key, name: e.name, basic: !!e.basic, items: hits, item: hits[0] || null,
       per_month_cents: hits.reduce((sum, i) => sum + (i.per_month_cents || 0), 0),
-      links: own.map((lk) => ({ id: lk.id, name: lk.name || lk.merchant_key || lk.iban, merchant_key: lk.merchant_key, iban: lk.iban })), payment: null };
+      links: own.map((lk) => ({ id: lk.id, name: lk.name || lk.merchant_key || lk.iban, merchant_key: lk.merchant_key, iban: lk.iban })), payment: null, included: null };
     if (!hits.length) {
       const rev = [...pays].reverse();
-      const pay = rev.find((t) => own.some((lk) => linkedTo(lk, t.merchant_key, new Set([ibanOf.get(t.id)]))))
-        || rev.find((t) => !linkedAny.has(t.merchant_key) && (clMatch(e, words.get(t.id), catById(t.category_id)?.grp === 'fixed') || (e.methods || []).includes(t.method)));
+      let pay = rev.find((t) => own.some((lk) => linkedTo(lk, t.merchant_key, new Set([ibanOf.get(t.id)]))));
+      if (!pay && included.has(e.key)) out.included = included.get(e.key);
+      else if (!pay) {
+        pay = rev.find((t) => !linkedAny.has(t.merchant_key) && fitsPay(e, t));
+        const p = pay ? partyOf(words.get(pay.id)) : null;
+        if (p && choice[p] !== 'both' && choice[p] !== e.key) pay = null;
+        else if (p && choice[p] === 'both' && e.key !== firstPost[p]) { out.included = { key: firstPost[p], name: names[firstPost[p]], party: CL_PARTIES[p][0] }; pay = null; }
+      }
       if (pay) out.payment = { id: pay.id, date: pay.date, amount_cents: pay.amount_cents, name: pay.merchant_name, category_id: pay.category_id };
     }
-    out.status = out.items.length || out.payment ? 'found' : absent.has(e.key) ? 'absent' : 'missing';
+    out.status = out.items.length || out.payment || out.included ? 'found' : absent.has(e.key) ? 'absent' : 'missing';
     counts[out.status]++;
     sections.get(e.section).push(out);
   }
@@ -1120,7 +1180,7 @@ function overview(pid) {
   let left = null;
   let perDay = null;
   if (p.is_current && enoughHistory) {
-    left = Math.max(f.income, expected_income_cents || 0) - f.fixed - fixed_upcoming_cents - f.aside - saving_upcoming_cents - f.daily;
+    left = Math.max(f.income, expected_income_cents || 0) - f.fixed - fixed_upcoming_cents - f.aside - saving_upcoming_cents - f.daily - f.bought;
     const remaining = p.days_total - p.day_index + 1;
     perDay = Math.round(left / Math.max(1, remaining));
   }
@@ -1176,7 +1236,7 @@ function overview(pid) {
     income_cents: f.income, unsorted_income_cents: f.unsortedIncome, expected_income_cents, fixed_cents: f.fixed, fixed_upcoming_cents, fixed_overdue_cents,
     salary_expected: salaryUp[0] || null,
     daily_cents: f.daily, irregular_cents: irregularIn(f), saved_cents: f.saved, invested_cents: f.invested, repaid_cents: f.repaid, built_cents: builtOf(f), saving_upcoming_cents,
-    unlinked_cents: f.unlinked, saving_source: savingAccounts() ? 'accounts' : 'bakjes', once: onceJson(f),
+    unlinked_cents: f.unlinked, saving_source: savingAccounts() ? 'accounts' : 'bakjes', once: onceJson(f), bought_cents: f.bought,
     left_cents: left, per_day_left_cents: perDay, net_cents: net, result_cents: f.income - f.fixed - f.daily,
     pace, categories, income, upcoming, insights: [], unsorted,
     balance: { checking_cents: checking, expected_end_cents: expectedEnd },
@@ -1198,11 +1258,11 @@ function yearOverview(year) {
   }
   if (!ids.length) return null;
   const sum = (list, typical = false) => {
-    const out = { income: 0, unsortedIncome: 0, fixed: 0, daily: 0, saved: 0, invested: 0, unlinked: 0, repaid: 0, aside: 0, once: 0, onceFixed: 0, onceBuilt: 0, onceIncome: 0, cats: new Map(), incomeCats: new Map() };
+    const out = { income: 0, unsortedIncome: 0, fixed: 0, daily: 0, saved: 0, invested: 0, unlinked: 0, repaid: 0, aside: 0, bought: 0, once: 0, onceFixed: 0, onceBuilt: 0, onceIncome: 0, cats: new Map(), incomeCats: new Map() };
     for (const id of list) {
       const f = flows(id, typical);
       out.income += f.income; out.fixed += f.fixed; out.daily += f.daily; out.saved += f.saved; out.repaid += f.repaid;
-      out.invested += f.invested; out.unlinked += f.unlinked; out.unsortedIncome += f.unsortedIncome; out.aside += f.aside;
+      out.invested += f.invested; out.unlinked += f.unlinked; out.unsortedIncome += f.unsortedIncome; out.aside += f.aside; out.bought += f.bought;
       out.once += f.once; out.onceFixed += f.onceFixed; out.onceBuilt += f.onceBuilt; out.onceIncome += f.onceIncome;
       for (const [k, map] of [['cats', f.cats], ['incomeCats', f.incomeCats]]) {
         for (const [cid, e] of map) {
@@ -1244,7 +1304,7 @@ function yearOverview(year) {
     },
     income_cents: t.income, unsorted_income_cents: t.unsortedIncome, expected_income_cents: t.income, fixed_cents: t.fixed, fixed_upcoming_cents: 0,
     daily_cents: t.daily, irregular_cents: ids.reduce((a, id) => a + irregularIn(flows(id)), 0), saved_cents: t.saved, invested_cents: t.invested, repaid_cents: t.repaid, built_cents: t.built, saving_upcoming_cents: 0,
-    unlinked_cents: t.unlinked, saving_source: savingAccounts() ? 'accounts' : 'bakjes', once: onceJson(t),
+    unlinked_cents: t.unlinked, saving_source: savingAccounts() ? 'accounts' : 'bakjes', once: onceJson(t), bought_cents: t.bought,
     fixed_overdue_cents: 0, salary_expected: null,
     left_cents: null, per_day_left_cents: null, net_cents: t.net, result_cents: t.result,
     per_month: { income_cents: pmOf('income'), fixed_cents: pmOf('fixed'), daily_cents: pmOf('daily'), saved_cents: pmOf('saved'), invested_cents: pmOf('invested'), repaid_cents: pmOf('repaid'), built_cents: pmOf('built'), net_cents: pmOf('net'), result_cents: pmOf('result'), months: n },
@@ -1254,7 +1314,7 @@ function yearOverview(year) {
     months: ids.map((id) => {
       const f = flows(id);
       return { period: id, label: monthLabel(id), income_cents: f.income, fixed_cents: f.fixed, daily_cents: f.daily,
-        saved_cents: f.saved, invested_cents: f.invested, repaid_cents: f.repaid, built_cents: builtOf(f), net_cents: netOf(f), result_cents: f.income - f.fixed - f.daily, partial: id === cur, once_cents: f.once, once_built_cents: f.onceBuilt };
+        saved_cents: f.saved, invested_cents: f.invested, repaid_cents: f.repaid, built_cents: builtOf(f), net_cents: netOf(f), result_cents: f.income - f.fixed - f.daily, partial: id === cur, once_cents: f.once, once_fixed_cents: f.onceFixed, once_built_cents: f.onceBuilt, bought_cents: f.bought };
     }),
     pace: null,
     categories: [...t.cats.entries()]
@@ -1337,7 +1397,9 @@ function outlook() {
   const accs = db.accounts.filter((x) => !x.hidden && (x.type === 'checking' || (x.type === 'savings' && roleOf(x) === 'pots')))
     .map((x) => ({ ...x, ...accountBalance(x) })).filter((x) => x.balance_cents != null);
   const hist = previousComplete(currentPeriod(), 12);
-  const net = (pid) => { const f = flows(pid); return f.income - f.fixed - f.daily; };
+  // outlook._net: without the one-offs (natelling H1 1.30); `res` with them
+  const net = (pid) => { const f = typ(pid); return f.income - f.fixed - f.daily; };
+  const resOf = (pid) => { const f = flows(pid); return f.income - f.fixed - f.daily; };
   const stale = (d) => !!d && daysBetween(d, db.today) > 5;
   const chk = accs.filter((x) => x.type === 'checking')
     .sort((x, y) => db.transactions.filter((t) => t.account_id === y.id).length - db.transactions.filter((t) => t.account_id === x.id).length)[0];
@@ -1434,7 +1496,8 @@ function outlook() {
     const full = run.length >= recent.length;
     tempo = { avg_net_cents: avg, periods: recent.length, since: full ? run.at(-1) : null,
       run_avg_cents: full ? Math.round(run.reduce((s, x) => s + net(x), 0) / run.length) : null, run_periods: full ? run.length : 0,
-      from: recent.at(-1), to: recent[0], months: [...hist].reverse().map((x) => ({ period: x, net_cents: net(x) })) };
+      from: recent.at(-1), to: recent[0], once_cents: recent.reduce((s, x) => s + net(x) - resOf(x), 0),
+      months: [...hist].reverse().map((x) => ({ period: x, net_cents: net(x), once_cents: net(x) - resOf(x) })) };
   }
 
   let checking_warning = null;
@@ -1684,7 +1747,7 @@ function checksData() {
 /** Buy-now-pay-later providers paid in the last three months (services/besparen.py). */
 const LATER = /\b(klarna|riverty|afterpay|in3|billink|achteraf ?betalen)\b/i;
 function laterPayments() {
-  const since = addDays(db.today, -92);
+  const since = recentSince();                // the recent window (L4 1.30)
   const out = new Map();
   for (const t of db.transactions) {
     if (t.amount_cents >= 0 || t.date < since || !isCashflow(t)) continue;
@@ -1704,7 +1767,8 @@ function besparenData() {
   const items = recurringItems();
   const live = items.filter((i) => i.direction === 'out' && i.status !== 'ended');
   const keyOf = (i) => catById(i.category_id)?.key;
-  const yearAgo = addDays(db.today, -365);
+  const yearAgo = monthsSince(12);                       // 12 full months (woordenlijst, L4 1.30)
+  const until = periodStart(currentPeriod());
   const subs = subscriptionItems(items)
     .map((i) => ({ ...i, per_year_cents: Math.abs(i.per_year_cents), new: i.status === 'new' })).sort((a, b) => b.per_year_cents - a.per_year_cents);
   const rises = live.filter((i) => i.change && Math.abs(i.change.to_cents) > Math.abs(i.change.from_cents) && i.change.date >= yearAgo)
@@ -1714,7 +1778,7 @@ function besparenData() {
   const contracts = live.filter((i) => ['energie', 'verzekeringen', 'telecom'].includes(keyOf(i)))
     .map((i) => ({ ...i, per_year_cents: Math.abs(i.per_year_cents), since: (recTx.get(i.key) || [])[0]?.date }))
     .filter((i) => i.since && i.since <= yearAgo).sort((a, b) => b.per_year_cents - a.per_year_cents);
-  const bank = -db.transactions.filter((t) => t.method === 'fee' && t.amount_cents < 0 && t.date >= yearAgo && accById(t.account_id)?.type === 'checking').reduce((s, t) => s + t.amount_cents, 0);
+  const bank = -db.transactions.filter((t) => t.method === 'fee' && t.amount_cents < 0 && t.date >= yearAgo && t.date < until && accById(t.account_id)?.type === 'checking').reduce((s, t) => s + t.amount_cents, 0);
   const recent = previousComplete(currentPeriod(), 6);
   const complete = new Set(previousComplete(currentPeriod(), 1000));
   const before = recent.map((p) => shiftPeriod(p, -12));
@@ -1838,7 +1902,8 @@ function insights(o, prev) {
     // insights.tempo: "sinds" only for an unbroken run (H6), else the three months it averages
     const t = o.tempo, mon = (id) => MONTHS[Number(id.slice(5)) - 1];
     const title = t.since ? `${euros(-t.run_avg_cents)} per maand tekort sinds ${mon(t.since)}` : `${euros(-t.avg_net_cents)} per maand tekort, gem. ${mon(t.from)}–${mon(t.to)}`;
-    out.push({ id: 'tempo:' + (t.since || t.from), kind: 'tempo', tone: 'warn', emoji: '📉', title, value_cents: t.since ? t.run_avg_cents : t.avg_net_cents, link: '/transacties/inzichten', rank: 62 });
+    out.push({ id: 'tempo:' + (t.since || t.from), kind: 'tempo', tone: 'warn', emoji: '📉', title, value_cents: t.since ? t.run_avg_cents : t.avg_net_cents, link: '/transacties/inzichten', rank: 62,
+      ...(t.once_cents ? { detail: `zonder eenmalig ${euros(Math.abs(t.once_cents))}` } : {}) });
   }
   // a finished month with money over (services/insights.py left_over): the month itself, or on
   // the current Overzicht in its first ten days the month before; "naar een potje?" only for
@@ -1931,12 +1996,14 @@ function trends(n) {
     const pid = shiftPeriod(cur, -i);
     if (pid < firstPeriod()) continue;
     const f = flows(pid);
-    periods.push({ period: pid, label: monthLabel(pid), income_cents: f.income, fixed_cents: f.fixed, daily_cents: f.daily, saved_cents: f.saved, invested_cents: f.invested, repaid_cents: f.repaid, built_cents: builtOf(f), net_cents: netOf(f), result_cents: f.income - f.fixed - f.daily, partial: !completeSet.has(pid), once_cents: f.once, once_built_cents: f.onceBuilt });
+    periods.push({ period: pid, label: monthLabel(pid), income_cents: f.income, fixed_cents: f.fixed, daily_cents: f.daily, saved_cents: f.saved, invested_cents: f.invested, repaid_cents: f.repaid, built_cents: builtOf(f), net_cents: netOf(f), result_cents: f.income - f.fixed - f.daily, partial: !completeSet.has(pid), once_cents: f.once, once_fixed_cents: f.onceFixed, once_built_cents: f.onceBuilt, bought_cents: f.bought });
   }
   // like services/summary.py trends: Creditcard (the unexplained part) and Nog te sorteren count too
   const catIds = db.categories.filter((c) => ['fixed', 'daily'].includes(c.grp) || ['creditcard', 'unsorted'].includes(c.key)).map((c) => c.id);
   const categories = catIds
-    .map((id) => ({ category_id: id, cents: periods.map((p) => flows(p.period).cats.get(id)?.cents || 0) }))
+    // the one-offs in it (Eenmalig): averages per bakje leave them out (natelling M1 1.30)
+    .map((id) => ({ category_id: id, cents: periods.map((p) => flows(p.period).cats.get(id)?.cents || 0),
+      once_cents: periods.map((p) => (flows(p.period).cats.get(id)?.cents || 0) - (typ(p.period).cats.get(id)?.cents || 0)) }))
     .filter((c) => c.cents.some((x) => x));
   // "top winkels" is always about one year (services/summary.py MERCHANT_MONTHS)
   const year = periods.slice(-12);
@@ -1983,25 +2050,66 @@ function reviewBaseline(cands) {
 // month (median of the last twelve complete months), an extra aflossing, or a large deposit onto
 // the savings account (more than 3× what normally goes there). Answered = `once` is set.
 function onceCandidates() {
-  const since = addDays(db.today, -365);
+  const since = monthsSince(12);
   const hist = previousComplete(currentPeriod(), 12);
   const med = (xs) => (xs.length ? median(xs) : 0);
   const out = [];
-  for (const t of db.transactions) {
-    if (t.once != null || t.amount_cents >= 0 || t.kind === 'settlement' || !isCashflow(t) || isSpread(t) || possessionLinks().has(t.id)) continue;
-    const d = t.book_date ?? t.date;
+  const day = (t) => t.book_date ?? t.date;
+  const rows = [...db.transactions].sort((x, y) => (day(x) < day(y) ? -1 : day(x) > day(y) ? 1 : x.id - y.id));
+  // money taken from an own savings account, not answered yet (review._withdrawals, 1.30)
+  const pool = rows.filter((t) => accById(t.account_id)?.type === 'checking' && t.amount_cents >= 100000
+    && accById(t.transfer_account_id)?.type === 'savings' && t.once == null && day(t) >= since);
+  const taken = new Set();
+  const pairOf = (t) => {                 // about the same amount within ±14 days (review._pair)
+    const cents = Math.abs(t.amount_cents);
+    let best = null;
+    for (const w of pool) {
+      const gap = Math.abs(daysBetween(day(w), day(t)));
+      if (taken.has(w.id) || gap > 14 || Math.abs(w.amount_cents - cents) > cents * 0.10) continue;
+      if (!best || gap < best.gap) best = { gap, w };
+    }
+    return best?.w || null;
+  };
+  const incomeOf = (t) => {
+    const c = catById(t.category_id);
+    return t.amount_cents > 0 && isCashflow(t) && (c?.grp === 'income' || ((!c || c.key === 'unsorted') && t.amount_cents >= 50000));
+  };
+  const incomeBy = new Map();
+  for (const t of rows) if (day(t) >= since && incomeOf(t)) incomeBy.set(t.merchant_key || '', [...(incomeBy.get(t.merchant_key || '') || []), t]);
+  for (const t of rows) {
+    if (t.once != null || t.kind === 'settlement' || !isCashflow(t) || isSpread(t) || possessionLinks().has(t.id)) continue;
+    const d = day(t);
     if (d < since) continue;
     const c = catById(t.category_id);
     const amt = -t.amount_cents;
     let reason = null;
-    if (c?.grp === 'fixed' && extraOf(t) > 0) reason = 'extra';
+    if (t.amount_cents > 0) {
+      // money in (a bonus, an inheritance): more than 3× what that payer normally pays (1.30)
+      if (incomeOf(t) && t.amount_cents >= 100000 && t.kind === 'normal') {
+        const same = (incomeBy.get(t.merchant_key || '') || []).filter((o) => o.id !== t.id).map((o) => o.amount_cents);
+        if (!same.length || t.amount_cents > 3 * med(same)) reason = 'income';
+      }
+    } else if (c?.grp === 'fixed' && extraOf(t) > 0) reason = 'extra';
     else if (['fixed', 'daily'].includes(c?.grp) && amt >= 100000) {
       if (hist.length && amt > 3 * med(hist.map((p) => typ(p).cats.get(c.id)?.cents || 0))) reason = 'large';
     } else if (c?.grp === 'saving' && accById(t.account_id)?.type === 'checking' && accById(t.transfer_account_id)?.type === 'savings' && amt >= 100000) {
       if (hist.length && amt > 3 * Math.max(0, med(hist.map((p) => typ(p).aside)))) reason = 'saved';
     }
-    if (reason) out.push({ kind: 'once', key: 'once:' + t.id, tx_id: t.id, reason, name: t.merchant_name || t.description || 'Betaling',
-      amount_cents: t.amount_cents, date: d, category_id: t.category_id, spreadable: ['fixed', 'daily'].includes(c?.grp) && reason !== 'extra' });
+    if (!reason) continue;
+    const item = { kind: 'once', key: 'once:' + t.id, tx_id: t.id, reason, name: t.merchant_name || t.description || 'Betaling',
+      amount_cents: t.amount_cents, date: d, category_id: t.category_id, spreadable: ['fixed', 'daily'].includes(c?.grp) && reason !== 'extra' };
+    const w = t.amount_cents < 0 ? pairOf(t) : null;
+    if (w) { taken.add(w.id); Object.assign(item, { pair_tx_id: w.id, pair_amount_cents: w.amount_cents, pair_date: day(w), spreadable: false }); }
+    out.push(item);
+  }
+  // a one-off already answered (or a possession bought): the withdrawal for it is one too
+  for (const t of rows) {
+    if (t.amount_cents >= 0 || day(t) < since || !(t.once === 1 || possessionLinks().get(t.id)?.role === 'purchase')) continue;
+    const w = pairOf(t);
+    if (!w) continue;
+    taken.add(w.id);
+    out.push({ kind: 'once', key: 'once:' + w.id, tx_id: w.id, reason: 'withdrawal', name: t.merchant_name || t.description || 'Betaling',
+      amount_cents: w.amount_cents, date: day(w), category_id: w.category_id, spreadable: false, for_amount_cents: t.amount_cents, for_date: day(t) });
   }
   return out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
 }
@@ -2010,7 +2118,7 @@ function reviewQueue() {
   const cands = reviewCandidates();
   reviewBaseline(cands);
   const done = db.reviewed || {};
-  const yearAgo = addDays(db.today, -365);
+  const yearAgo = monthsSince(12);
   const own = misfiledTransfers(yearAgo).filter((id) => !done['own:' + id]).map((id) => db.transactions.find((t) => t.id === id))
     .sort((a, b) => (a.date === b.date ? b.id - a.id : a.date < b.date ? 1 : -1))
     .map((t) => ({ kind: 'own', key: 'own:' + t.id, tx_id: t.id, name: t.merchant_name || t.description || 'Overboeking',
@@ -2065,8 +2173,9 @@ function reviewQueue() {
   const unlinked = loose.length && !done[looseKey] ? [{ kind: 'unlinked', key: looseKey, name: loose.length === 1 ? '1 overboeking' : `${loose.length} overboekingen`, count: loose.length, total_cents: looseTotal,
     since: loose.reduce((m, t) => (day0(t) < m ? day0(t) : m), day0(loose[0])), until: loose.reduce((m, t) => (day0(t) > m ? day0(t) : m), day0(loose[0])), tx_ids: loose.map((t) => t.id) }] : [];
   const once = onceCandidates();
-  const counts = { own: own.length, pots: pots.length, card: card.length, unlinked: unlinked.length, merchants: sortQueue().length, recurring: rec.length, once: once.length, price: price.length };
-  return { items: [...own, ...pots, ...card, ...unlinked, ...rec, ...once, ...price], counts, total: counts.own + counts.pots + counts.card + counts.unlinked + counts.merchants + counts.recurring + counts.once + counts.price };
+  const party = partyQuestions();
+  const counts = { own: own.length, pots: pots.length, card: card.length, unlinked: unlinked.length, merchants: sortQueue().length, recurring: rec.length, once: once.length, party: party.length, price: price.length };
+  return { items: [...own, ...pots, ...card, ...unlinked, ...rec, ...once, ...party, ...price], counts, total: counts.own + counts.pots + counts.card + counts.unlinked + counts.merchants + counts.recurring + counts.once + counts.party + counts.price };
 }
 
 /* ======================================================================================
@@ -2582,11 +2691,15 @@ function goalsData() {
       const rowOf = (x) => ({ from_checking: 0, from_elsewhere: 0, to_checking: 0, to_elsewhere: 0, interest: 0, ...(potAcc?.out.get(x) || {}) });
       const perOf = (x) => { const r = rowOf(x); return potAcc ? r.from_checking + r.from_elsewhere + r.interest - r.to_checking - r.to_elsewhere : flows(x).savedCats.get(sparen) || 0; };
       // the average leaves one-offs out (a bonus put on the savings account, 1.27)
-      const gone = potAcc ? onceMinus(potAcc.counted) : new Map();
-      const typOf = (x) => (potAcc ? perOf(x) - (gone.get(x)?.from_checking || 0) + (gone.get(x)?.to_checking || 0) : typ(x).savedCats.get(sparen) || 0);
-      const saved = Math.round(recent.reduce((s, x) => s + typOf(x), 0) / n);
+      // goals.room_for once_of: both sides of the savings account (natelling H2 1.30)
+      const onceOf = (x) => {
+        if (!potAcc) return (flows(x).savedCats.get(sparen) || 0) - (typ(x).savedCats.get(sparen) || 0);
+        const g = potAcc.gone.get(x) || {};
+        return (g.from_checking || 0) + (g.from_elsewhere || 0) - (g.to_checking || 0) - (g.to_elsewhere || 0);
+      };
+      const saved = Math.round(recent.reduce((s, x) => s + perOf(x) - onceOf(x), 0) / n);
       const flow = Object.fromEntries(keys.map((k) => [k + '_cents', Math.round(recent.reduce((s, x) => s + rowOf(x)[k], 0) / n)]));
-      const per_month = [...recent].reverse().map((x) => { const b = periodBounds(x); return { period: x, from: b.from, to: b.to, cents: perOf(x) }; });
+      const per_month = [...recent].reverse().map((x) => { const b = periodBounds(x); return { period: x, from: b.from, to: b.to, cents: perOf(x), once_cents: onceOf(x) }; });
       // transfers to or from savings sorted in a spending or income bakje (goals.py misfiled_transfers)
       const misfiled = misfiledTransfers(periodBounds(recent[n - 1]).from);
       const potAccounts = db.accounts.filter((a) => a.type === 'savings' && !a.hidden && roleOf(a) === 'pots');
@@ -3169,7 +3282,7 @@ function rangeTotals(periods) {
   for (const p of periods) {
     const f = flows(p);
     t.income_cents += f.income; t.fixed_cents += f.fixed; t.daily_cents += f.daily; t.saved_cents += f.saved; t.repaid_cents += f.repaid;
-    t.invested_cents += f.invested; aside += f.aside; t.once_cents += f.once; t.once_built_cents += f.onceBuilt;
+    t.invested_cents += f.invested; aside += f.aside + f.bought; t.once_cents += f.once; t.once_built_cents += f.onceBuilt;
     for (const [id, e] of f.cats) cats.set(id, (cats.get(id) || 0) + e.cents);
   }
   // over / tekort is the one result (SPEC 9): saving is not spending
@@ -3844,6 +3957,18 @@ const ROUTES = [
     db.checklist_links.push({ id, key, merchant_key: mk, iban, name: t.merchant_name || mk });
     touch(); return ok({ id, key });
   }],
+  ['PUT', /^\/checklist\/parties\/([\w-]+)$/, ({ params: [p], body }) => {
+    // what a multi-post party is paid for (checklist.set_party, 1.30)
+    if (!CL_PARTIES[p] || !(body.choice === 'both' || CL_PARTIES[p][1].includes(body.choice))) return fail(404, 'not_found', 'Deze partij of post bestaat niet.');
+    db.checklist_parties = { ...(db.checklist_parties || {}), [p]: body.choice };
+    touch(); return ok({ ok: true });
+  }],
+  ['DELETE', /^\/checklist\/parties\/([\w-]+)$/, ({ params: [p] }) => {
+    if (!CL_PARTIES[p]) return fail(404, 'not_found', 'Deze partij bestaat niet.');
+    const { [p]: _gone, ...rest } = db.checklist_parties || {};
+    db.checklist_parties = rest;
+    touch(); return ok({ ok: true });
+  }],
   ['DELETE', /^\/checklist\/links\/(\d+)$/, ({ params: [id] }) => {
     const n = (db.checklist_links || []).length;
     db.checklist_links = (db.checklist_links || []).filter((lk) => lk.id !== Number(id));
@@ -4271,7 +4396,7 @@ const ROUTES = [
 const INSIGHT_KINDS = {
   overdrawn: 'Rood staan', pace: 'Dagelijkse uitgaven tot nu toe', category_spike: 'Meer dan normaal in een bakje', price_change: 'Prijsstijgingen',
   new_recurring: 'Nieuwe vaste lasten', ended_recurring: 'Gestopte vaste lasten', duplicate: 'Dubbele afschrijvingen',
-  large: 'Grote eenmalige uitgaven', savings_rate: 'Hoeveel je spaart', buffer: 'Buffer', left_over: 'Geld over',
+  large: 'Uitschieters', savings_rate: 'Hoeveel je spaart', buffer: 'Buffer', left_over: 'Geld over',
   unsorted: 'Nog te sorteren', yearly_bill: 'Jaarlijkse rekeningen', goal_behind: 'Potjes die achterlopen',
   goal_reached: 'Gehaalde potjes', stale: 'Importherinnering', fixed_share: 'Aandeel vaste lasten', last_year: 'Vergelijking met vorig jaar',
   tempo: 'Meer uit dan erin', mortgage: 'Jaaropgave hypotheek', pension: 'Pensioenoverzicht', later: 'Achteraf betalen',

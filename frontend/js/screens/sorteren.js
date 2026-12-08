@@ -276,11 +276,12 @@ export function Sorteren() {
 
 /* ---------- The questions ---------- */
 
-const TAIL = ['recurring', 'once', 'price'];               // after the merchants
+const TAIL = ['recurring', 'once', 'party', 'price'];               // after the merchants
 const isMerchant = (x) => !!x && (!x.kind || x.kind === 'merchant');
 const asMerchant = (x) => ({ ...x, kind: 'merchant' });
-const KIND_LABEL = { own: 'Eigen geld', recurring: 'Nieuwe vaste last', price: 'Nieuwe prijs', pots: 'Twee potjes', card: 'Niet afgerekend', unlinked: 'Niet gekoppeld', once: 'Eenmalig?' };
-const ONCE_WHY = { large: 'Veel meer dan normaal in dit bakje', extra: 'Extra aflossing', saved: 'Grote storting op je spaarrekening' };
+const KIND_LABEL = { own: 'Eigen geld', recurring: 'Nieuwe vaste last', price: 'Nieuwe prijs', pots: 'Twee potjes', card: 'Niet afgerekend', unlinked: 'Niet gekoppeld', once: 'Eenmalig?', party: 'Waarvoor?' };
+const ONCE_WHY = { large: 'Veel meer dan normaal in dit bakje', extra: 'Extra aflossing', saved: 'Grote storting op je spaarrekening',
+  income: 'Veel meer dan normaal binnen', withdrawal: 'Opname van je spaarrekening' };
 
 /** The answers of a question card: [{ label, emoji, done (toast), run, undo }], the first is primary. */
 function answers(it) {
@@ -328,13 +329,21 @@ function answers(it) {
   }
   if (it.kind === 'once') {
     // Eenmalig (1.27): in its own month, out of every average; Uitsmeren is the other choice
-    const set = (changes) => () => api.updateTransaction(it.tx_id, changes);
-    const back = set({ once: null });
+    // with the withdrawal from the savings account for it: both are one-offs (natelling H2 1.30)
+    const ids = [it.tx_id, it.pair_tx_id].filter((x) => x != null);
+    const set = (changes, all = false) => () => Promise.all((all ? ids : [it.tx_id]).map((id) => api.updateTransaction(id, changes)));
+    const back = set({ once: null }, true);
     return [
-      { label: 'Eenmalig', done: `${it.name}: eenmalig`, run: set({ once: true }), undo: back },
+      { label: ids.length > 1 ? 'Beide eenmalig' : 'Eenmalig', done: `${it.name}: ${ids.length > 1 ? 'beide eenmalig' : 'eenmalig'}`, run: set({ once: true }, true), undo: back },
       { label: 'Gewoon', done: `${it.name}: gewoon`, run: set({ once: false }), undo: back },
       it.spreadable && { label: 'Uitsmeren', done: `${it.name}: over 12 maanden verdeeld`, run: set({ spread_months: 12 }), undo: () => api.updateTransaction(it.tx_id, { spread_months: null, once: null }) },
     ].filter(Boolean);
+  }
+  if (it.kind === 'party') {
+    // "Waarvoor betaal je KPN?" (natelling M4 1.30): the checklist counts it at that post
+    const back = () => api.checklistParty(it.party, null);
+    return [...it.choices].sort((a, b) => (b.key === it.default) - (a.key === it.default)).map((c) => (
+      { label: c.name, done: `${it.name}: ${c.name.toLowerCase()}`, run: () => api.checklistParty(it.party, c.key), undo: back }));
   }
   if (it.kind === 'recurring') {
     return [
@@ -372,8 +381,13 @@ function questionLines(it) {
     return [`${money(it.total_cents, { signed: true })} · ${shortDate(it.since)}${it.until !== it.since ? ` – ${shortDate(it.until)}` : ''}`,
       'Geen rekeningnummer van je spaarrekening · telt niet bij Potjes'];
   }
+  if (it.kind === 'party') {
+    return [`Waarvoor betaal je ${it.name}?`, `${money(it.amount_cents, { signed: true })} · ${shortDate(it.date)}`];
+  }
   if (it.kind === 'once') {
-    return [`${money(it.amount_cents, { signed: true })} · ${shortDate(it.date)}`, [bakje, ONCE_WHY[it.reason]].filter(Boolean).join(' · ')];
+    const pair = it.pair_tx_id != null ? `Van je spaarrekening ${money(it.pair_amount_cents)} · ${shortDate(it.pair_date)}`
+      : it.reason === 'withdrawal' ? `Voor ${money(it.for_amount_cents, { signed: true })} · ${shortDate(it.for_date)}` : null;
+    return [`${money(it.amount_cents, { signed: true })} · ${shortDate(it.date)}`, pair || [bakje, ONCE_WHY[it.reason]].filter(Boolean).join(' · ')];
   }
   if (it.kind === 'recurring') {
     return [`${money(Math.abs(it.amount_cents))} ${freqLabel(it.frequency) || ''} · sinds ${shortDate(it.first_date)}`.replace(/\s+·/, ' ·'),

@@ -12,18 +12,33 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import date, timedelta
+from datetime import date
 
 from .. import db
 from ..classify.checklist import CHECKLIST, SECTIONS
 from ..classify.library import norm_text
 from . import ledger as ledger_mod
-from . import manual_subs, recurring
+from . import manual_subs, periods, recurring
 
-YEAR_DAYS = 365
+YEAR_MONTHS = 12          # "de laatste 12 maanden" (woordenlijst, L4 1.30)
 YEARLY_HISTORY_DAYS = 395     # about 13 months: only then a payment once a year shows twice
 SIGNAL_LIMIT = 20
 STEADY = ("monthly", "quarterly", "half-year", "yearly")
+# Parties that bill for more than one post (natelling M4 1.30): word -> (name, posts, default).
+# The default is what the household most often pays them for; "both": the first post counts the
+# payment and the other says "inbegrepen" (a tax cooperation collects for gemeente and waterschap).
+BOTH = "both"
+PARTIES = {
+    "kpn": ("KPN", ("internet", "mobiel"), "internet"),
+    "odido": ("Odido", ("internet", "mobiel"), "internet"),
+    "ziggo": ("Ziggo", ("internet", "mobiel"), "internet"),
+    "delta": ("Delta", ("internet", "mobiel"), "internet"),
+    "bsob": ("BSOB", ("gemeente", "waterschap"), BOTH),
+    "bghu": ("BghU", ("gemeente", "waterschap"), BOTH),
+    "svhw": ("SVHW", ("gemeente", "waterschap"), BOTH),
+    "gblt": ("GBLT", ("gemeente", "waterschap"), BOTH),
+}
+PARTY_SETTING = "_checklist_party:"     # private: not in GET /settings
 
 
 def _words(*texts: str | None) -> str:
@@ -55,6 +70,48 @@ def _norm_iban(text: str | None) -> str:
     return (text or "").replace(" ", "").upper()
 
 
+def party_of(text: str) -> str | None:
+    """The multi-post party in a text made by `_words`, if any."""
+    return next((p for p in PARTIES if f" {p} " in text), None)
+
+
+def party_choice(conn: sqlite3.Connection, party: str) -> tuple[str, bool]:
+    """(the post, answered) for a party: what the household said in Beoordelen, else the default."""
+    _, posts, default = PARTIES[party]
+    got = db.get_setting(conn, PARTY_SETTING + party)
+    if got == BOTH or got in posts:
+        return got, True
+    return default, False
+
+
+def set_party(conn: sqlite3.Connection, party: str, choice: str) -> bool:
+    if party not in PARTIES or (choice != BOTH and choice not in PARTIES[party][1]):
+        return False
+    db.set_setting(conn, PARTY_SETTING + party, choice)
+    return True
+
+
+def party_questions(conn: sqlite3.Connection) -> list[dict]:
+    """"Waarvoor betaal je {partij}?" once per multi-post party paid in the last year (Beoordelen)."""
+    lg = ledger_mod.get(conn)
+    since = periods.months_since(lg.start_day, YEAR_MONTHS, lg.data_today).isoformat()
+    seen: dict[str, dict] = {}
+    for r in lg.rows:
+        if r["amount_cents"] < 0 and r["date"] >= since and r["account_type"] in ("checking", "credit"):
+            p = party_of(_words(r["merchant_name"], r["merchant_key"]))
+            if p and not party_choice(conn, p)[1]:
+                seen.setdefault(p, r)
+    names = {e["key"]: e["name"] for e in CHECKLIST}
+    out = []
+    for p, r in seen.items():
+        name, posts, default = PARTIES[p]
+        out.append({"kind": "party", "key": f"party:{p}", "party": p, "name": name,
+                    "category_id": r["category_id"], "date": r["date"], "amount_cents": r["amount_cents"],
+                    "choices": [{"key": k, "name": names[k]} for k in posts] + [{"key": BOTH, "name": "Allebei"}],
+                    "default": default})
+    return out
+
+
 def links(conn: sqlite3.Connection) -> list[dict]:
     return db.rows(conn, "SELECT id, key, merchant_key, iban, name FROM checklist_links ORDER BY id")
 
@@ -72,7 +129,7 @@ def build(conn: sqlite3.Connection) -> dict:
     absent = {r["key"] for r in db.rows(conn, "SELECT key FROM checklist_absent")}
     items = _out_items(conn, lg)
     cat_key = {cid: c.get("key") for cid, c in lg.categories.items()}
-    since = (lg.data_today - timedelta(days=YEAR_DAYS)).isoformat()
+    since = periods.months_since(lg.start_day, YEAR_MONTHS, lg.data_today).isoformat()
     pays = [r for r in lg.rows if r["amount_cents"] < 0 and r["date"] >= since
             and r["account_type"] in ("checking", "credit") and r["grp"] not in ("internal", "saving")]
     words = {r["id"]: _words(r["merchant_name"], r["merchant_key"], r["description"]) for r in pays}
@@ -96,11 +153,36 @@ def build(conn: sqlite3.Connection) -> dict:
         if own:
             take(e, lambda i, own=own: any(_linked(lk, i.get("merchant_key"), item_ibans[i["key"]]) for lk in own))
     linked_any = {lk["merchant_key"] for ls in by_key.values() for lk in ls if lk["merchant_key"]}
-    for e in CHECKLIST:                                       # 2. keywords, the first post wins
-        take(e, lambda i, e=e: i.get("merchant_key") not in linked_any and matches(e, _words(i["name"], i.get("merchant_key"))))
-    for e in CHECKLIST:                                       # 3. the bakje, for a post still empty
+    # 2. a party that bills for more than one post: the post the household chose (M4 1.30)
+    choice = {p: party_choice(conn, p)[0] for p in PARTIES}
+    first = {p: (c if c != BOTH else PARTIES[p][1][0]) for p, c in choice.items()}
+    party = {i["key"]: party_of(_words(i["name"], i.get("merchant_key"))) for i in items}
+    for e in CHECKLIST:
+        take(e, lambda i, e=e: i.get("merchant_key") not in linked_any and party[i["key"]] is not None
+             and first[party[i["key"]]] == e["key"])
+    for e in CHECKLIST:                                       # 3. keywords, the first post wins
+        take(e, lambda i, e=e: i.get("merchant_key") not in linked_any and party[i["key"]] is None
+             and matches(e, _words(i["name"], i.get("merchant_key"))))
+    for e in CHECKLIST:                                       # 4. the bakje, for a post still empty
         if e.get("bakje") and not assigned[e["key"]]:
             take(e, lambda i, e=e: cat_key.get(i["category_id"]) == e["bakje"])
+
+    # "inbegrepen": a party paid for both posts counts at the first; the other says so, also when
+    # the party was linked to a post by hand (a link never takes the other post's answer away)
+    names = {e["key"]: e["name"] for e in CHECKLIST}
+    included: dict[str, dict] = {}
+    for e in CHECKLIST:
+        for i in assigned[e["key"]]:
+            p = party[i["key"]]
+            if p and choice[p] == BOTH:
+                for other in PARTIES[p][1]:
+                    if other != e["key"]:
+                        included.setdefault(other, {"key": e["key"], "name": names[e["key"]], "party": PARTIES[p][0]})
+    def fits_pay(e: dict, r: dict) -> bool:
+        p = party_of(words[r["id"]])
+        if p is not None:                                     # a party: only at its own posts
+            return e["key"] in PARTIES[p][1]
+        return matches(e, words[r["id"]], weak=r["grp"] == "fixed") or r["method"] in e.get("methods", ())
 
     sections: dict[str, list[dict]] = {s: [] for s in SECTIONS}
     counts = {"found": 0, "missing": 0, "absent": 0}
@@ -113,15 +195,24 @@ def build(conn: sqlite3.Connection) -> dict:
                "links": [{"id": lk["id"], "name": lk["name"] or lk["merchant_key"] or lk["iban"],
                           "merchant_key": lk["merchant_key"], "iban": lk["iban"]} for lk in own],
                "payment": None}
+        out["included"] = None
         if not hits:
             pay = next((r for r in reversed(pays) if any(_linked(lk, r["merchant_key"], {iban_of.get(r["id"])}) for lk in own)), None)
-            if pay is None:
-                pay = next((r for r in reversed(pays) if r["merchant_key"] not in linked_any
-                            and (matches(e, words[r["id"]], weak=r["grp"] == "fixed") or r["method"] in e.get("methods", ()))), None)
+            if pay is None and e["key"] in included:
+                out["included"] = included[e["key"]]
+            elif pay is None:
+                pay = next((r for r in reversed(pays) if r["merchant_key"] not in linked_any and fits_pay(e, r)), None)
+                if pay is not None and (p := party_of(words[pay["id"]])) is not None:
+                    c = choice[p]
+                    if c != BOTH and c != e["key"]:          # paid to the party for the other post
+                        pay = None
+                    elif c == BOTH and e["key"] != first[p]:
+                        out["included"] = {"key": first[p], "name": names[first[p]], "party": PARTIES[p][0]}
+                        pay = None
             if pay is not None:
                 out["payment"] = {"id": pay["id"], "date": pay["date"], "amount_cents": pay["amount_cents"],
                                   "name": pay["merchant_name"], "category_id": pay["category_id"]}
-        out["status"] = ("found" if out["items"] or out["payment"] else
+        out["status"] = ("found" if out["items"] or out["payment"] or out["included"] else
                          "absent" if e["key"] in absent else "missing")
         counts[out["status"]] += 1
         sections[e["section"]].append(out)
@@ -163,7 +254,7 @@ def unlink(conn: sqlite3.Connection, link_id: int) -> bool:
 
 def signals(conn: sqlite3.Connection, lg: ledger_mod.Ledger) -> dict:
     by_tx = recurring.by_transaction(conn)
-    since = (lg.data_today - timedelta(days=YEAR_DAYS)).isoformat()
+    since = periods.months_since(lg.start_day, YEAR_MONTHS, lg.data_today).isoformat()
     rows = [r for r in lg.rows if r["date"] >= since and r["account_type"] in ("checking", "credit")
             and r["amount_cents"] < 0]
     per_name: dict[str, int] = {}          # over all history: a yearly payment shows up twice

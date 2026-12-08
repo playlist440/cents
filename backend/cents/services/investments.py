@@ -148,7 +148,7 @@ def import_degiro(conn: sqlite3.Connection, filename: str, source: Source, fmt: 
                 "amount_local": e["amount_local"], "description": e["description"], "dedupe_key": key})
             result["new"] += 1
     else:
-        today = date.today().isoformat()
+        today = date.today().isoformat()  # the real date on purpose (L4 1.30): quotes and the portfolio file are of today, not of the demo or test clock
         held = {h["isin"]: h for h in holdings(conn, acc["id"])["holdings"]}
         mismatch, in_file = [], set()
         for p in degiro.parse_portfolio(header, rows):
@@ -419,7 +419,7 @@ def is_bond(name: str | None) -> bool:
 
 def holdings(conn: sqlite3.Connection, account_id: int, today: str | None = None) -> dict:
     """Holdings and figures of one investment account (GET /accounts/{id}/holdings)."""
-    today = today or date.today().isoformat()
+    today = today or date.today().isoformat()  # the real date on purpose (L4 1.30): quotes and the portfolio file are of today, not of the demo or test clock
     trades = db.rows(conn, """SELECT t.*, s.name FROM trades t JOIN securities s ON s.isin = t.isin
                               WHERE t.account_id = ? ORDER BY t.date, t.time, t.id""", (account_id,))
     events = db.rows(conn, "SELECT * FROM cash_events WHERE account_id = ? "
@@ -587,7 +587,7 @@ def invested_timeline(conn: sqlite3.Connection, account_id: int):
 
 def chart(conn: sqlite3.Connection, account_id: int, today: str | None = None) -> list[dict]:
     """Weekly points (plus today) of value and money put in, from the first trade."""
-    today = today or date.today().isoformat()
+    today = today or date.today().isoformat()  # the real date on purpose (L4 1.30): quotes and the portfolio file are of today, not of the demo or test clock
     value_at, first = value_timeline(conn, account_id)
     if not first:
         return []

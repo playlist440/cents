@@ -38,7 +38,7 @@ def test_bespaarlijst(client, book):
     rise = next(i for i in b["price_rises"]["items"] if i["name"] == "Netflix")
     assert (rise["from_cents"], rise["to_cents"], rise["extra_per_year_cents"]) == (1400, 1600, 2400)
     assert [i["name"] for i in b["contracts"]["items"]] == ["Energiebedrijf"]
-    assert b["fees"]["bank_cents"] == 11 * 350          # 9 April 2025 … 9 February 2026
+    assert b["fees"]["bank_cents"] == 12 * 350          # the 12 full months: March 2025 … February 2026
     higher = b["higher"]["items"]
     assert higher and higher[0]["now_cents"] == 20000 and higher[0]["then_cents"] == 10000
     assert higher[0]["extra_per_year_cents"] == 120000

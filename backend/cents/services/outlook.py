@@ -458,7 +458,10 @@ def result(lg: Ledger, p) -> int:
     return f.income - f.fixed - f.daily
 
 
-_net = result
+def _net(lg: Ledger, p) -> int:
+    """`result` without the one-offs (Eenmalig): the tempo is an average (natelling H1 1.30)."""
+    f = lg.typical_for(p)
+    return f.income - f.fixed - f.daily
 
 
 def tempo(lg: Ledger) -> dict | None:
@@ -466,7 +469,8 @@ def tempo(lg: Ledger) -> dict | None:
     last three complete periods (Overzicht hero, the tempo insight). `from`/`to` are the oldest
     and newest of those. "Sinds" is only said of an unbroken run of short months that holds all
     three (H6 audit 2026-12): `since` is the first month of that run and `run_avg_cents` the mean
-    over exactly that run; otherwise `since` is None."""
+    over exactly that run; otherwise `since` is None. One-offs (Eenmalig) are left out of every
+    month (natelling H1 1.30): `once_cents` says how much that was in the three months."""
     complete = lg.complete_before(lg.current(), CHART_MONTHS)   # most recent first
     if len(complete) < 2:
         return None
@@ -483,7 +487,9 @@ def tempo(lg: Ledger) -> dict | None:
         run_avg = int(round(sum(_net(lg, p) for p in run) / len(run)))
     return {"avg_net_cents": avg, "periods": len(recent), "since": since, "run_avg_cents": run_avg,
             "run_periods": len(run) if since else 0, "from": recent[-1].id, "to": recent[0].id,
-            "months": [{"period": p.id, "net_cents": _net(lg, p)} for p in reversed(complete)]}
+            "once_cents": sum(_net(lg, p) - result(lg, p) for p in recent),
+            "months": [{"period": p.id, "net_cents": _net(lg, p), "once_cents": _net(lg, p) - result(lg, p)}
+                       for p in reversed(complete)]}
 
 
 def monthly_net(lg: Ledger) -> int | None:

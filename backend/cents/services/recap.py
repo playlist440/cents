@@ -37,7 +37,7 @@ class Range:
         t = {"income_cents": sum(f.income for f in fs), "fixed_cents": sum(f.fixed for f in fs),
              "daily_cents": sum(f.daily for f in fs), "saved_cents": sum(f.saved for f in fs),
              "invested_cents": sum(f.invested for f in fs), "repaid_cents": sum(f.repaid for f in fs),
-             "unlinked_cents": sum(f.unlinked for f in fs), "aside": sum(f.aside for f in fs),
+             "unlinked_cents": sum(f.unlinked for f in fs), "aside": sum(f.aside + f.bought for f in fs),
              "once_cents": sum(f.once for f in fs), "once_built_cents": sum(f.once_built for f in fs)}
         t["built_cents"] = t["saved_cents"] + t["invested_cents"] + t["repaid_cents"]
         # over / tekort (SPEC 9): saving is not spending. `net_cents` (after saving) is kept for

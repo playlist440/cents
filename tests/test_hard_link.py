@@ -68,9 +68,9 @@ def test_erbij_is_the_sum_of_the_linked_transfers(client, book, today):
     today("2026-12-07")
     room = client.get("/api/goals").json()["room"]
     assert room["per_month"] == [
-        {"period": "2026-09", "from": "2026-09-01", "to": "2026-09-30", "cents": 30000},
-        {"period": "2026-10", "from": "2026-10-01", "to": "2026-10-31", "cents": 10000 - 15000},
-        {"period": "2026-11", "from": "2026-11-01", "to": "2026-11-30", "cents": 20000}]
+        {"period": "2026-09", "from": "2026-09-01", "to": "2026-09-30", "cents": 30000, "once_cents": 0},
+        {"period": "2026-10", "from": "2026-10-01", "to": "2026-10-31", "cents": 10000 - 15000, "once_cents": 0},
+        {"period": "2026-11", "from": "2026-11-01", "to": "2026-11-30", "cents": 20000, "once_cents": 0}]
     assert room["window"] == {"from": "2026-09-01", "to": "2026-11-30"}
     assert room["saved_cents"] == round((30000 - 5000 + 20000) / 3)
     assert room["accounts"] == [{"id": sav, "name": "Spaar", "iban": SAV}]

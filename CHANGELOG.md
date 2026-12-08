@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.30.0 — 2026-12-08
+
+Eenmalig aan beide kanten
+- Het tempo ("per maand tekort") rekent zonder eenmalige uitgaven en inkomsten, met de regel "zonder eenmalig € X". Een auto maakt geen tekort meer.
+- Eenmalig kan nu ook bij geld dat binnenkomt (vanaf € 1.000), zoals een bonus of een erfenis.
+- Eenmalig telt ook aan de kant van de spaarrekening: een keuken die je van je spaarrekening betaalt, of geld dat je eraf haalt voor een auto. Is één kant van een overboeking eenmalig, dan de hele overboeking.
+- Beoordelen ziet het paar: een eenmalige uitgave en een opname van je spaarrekening van ongeveer hetzelfde bedrag binnen twee weken. Eén vraag, "Beide eenmalig".
+- Een bezitting die je van je spaarrekening betaalt, telt vanzelf als eenmalig in de opbouw.
+- Potjes: Erbij noemt "zonder eenmalig € X (maand)"; de maand staat gemarkeerd in de lijst.
+- Inzichten: het gemiddelde per bakje laat eenmalig weg, met "waarvan eenmalig € X" bij het totaal en bij Vaste lasten en Dagelijks.
+
+Bezitting
+- Koop je een bezitting van je betaalrekening, dan staat in de maand "Bezitting gekocht € X (geen uitgave)". Over en Nog te besteden tellen het geld wel als weg; gemiddelden niet.
+
+Checklist
+- Partijen voor meer posten (KPN, Odido, Ziggo, Delta en belastingsamenwerkingen als BSOB, BghU, SVHW en GBLT): Beoordelen vraagt één keer "Waarvoor betaal je …?", met de posten en Allebei.
+- Zonder antwoord: KPN, Odido, Ziggo en Delta bij Internet en tv; een belastingsamenwerking bij Gemeentelijke belastingen, en Waterschapsbelasting "inbegrepen bij Gemeentelijke belastingen (BSOB)".
+- Een gecombineerde betaling telt bij één post; de andere zegt "inbegrepen bij …" en brengt je erheen. Zelf koppelen neemt dat niet weg.
+
+Woordenlijst
+- Kosten bij Besparen tellen over de laatste 12 volle maanden; achteraf betalen over de recente maanden. Beoordelen, de checklist en vaste lasten gebruiken dezelfde maanden in plaats van 365 of 92 dagen.
+- Een grote losse uitgave heet in Inzichten "Uitschieter", zodat Eenmalig alleen jouw eigen keuze is.
+- Verborgen rekeningen tellen nergens mee, ook niet bij "niet gekoppeld".
+
 ## 1.29.0 — 2026-12-07
 
 Eén betekenis per woord (audit, de kleine punten)

@@ -32,6 +32,7 @@ export const LIFE_CHOICES = [36, 60, 96, 120, 180];
 const RESIDUAL_SHARE = { 36: 0.5, 60: 0.35, 96: 0.2, 120: 0.15, 180: 0.05 };
 /** Vanaf dit bedrag staat "Kosten" open in het transactieblad; daaronder via Details. */
 export const COSTS_FROM = 25000;
+export const ONCE_IN_FROM = 100000;       // money in: Eenmalig from € 1.000 (a bonus, natelling H2 1.30)
 
 export function durationLabel(months) {
   if (months % 12 === 0) return months === 12 ? '1 jaar' : `${months / 12} jaar`;

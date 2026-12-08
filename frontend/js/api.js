@@ -162,6 +162,7 @@ export const api = {
   checklistAbsent: (key, absent = true) => (absent ? put(`/checklist/${key}/absent`) : del(`/checklist/${key}/absent`)),
   checklistLink: (key, body) => post(`/checklist/${key}/links`, body),
   checklistUnlink: (id) => del(`/checklist/links/${id}`),
+  checklistParty: (party, choice) => (choice == null ? del(`/checklist/parties/${party}`) : put(`/checklist/parties/${party}`, { choice })),
   createSubscription: (body) => post('/subscriptions', body),
   updateSubscription: (id, body) => patch(`/subscriptions/${id}`, body),
   deleteSubscription: (id) => del(`/subscriptions/${id}`),

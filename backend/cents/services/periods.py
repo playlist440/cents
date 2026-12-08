@@ -104,6 +104,12 @@ def recent_since(start_day: int, now: date | None = None) -> date:
     return shift(p, -RECENT_MONTHS, start_day).start
 
 
+def months_since(start_day: int, n: int, now: date | None = None) -> date:
+    """Start of "de laatste n maanden" (woordenlijst, L4 1.30): the running month and the n full
+    months before it, as `recent_since` is for n = 3."""
+    return shift(period_for(now or today(), start_day), -n, start_day).start
+
+
 def shift(period: Period, n: int, start_day: int = 1) -> Period:
     """The period n steps later (negative = earlier)."""
     year, month = (int(x) for x in period.id.split("-"))

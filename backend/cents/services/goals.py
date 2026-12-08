@@ -727,14 +727,20 @@ def room_for(conn: sqlite3.Connection, lg: ledger_mod.Ledger, pots: list[dict]) 
     per = [r["from_checking"] + r["from_elsewhere"] + r["interest"] - r["to_checking"] - r["to_elsewhere"]
            if acc is not None else lg.flows_for(p).saved_by_cat.get(sparen, 0) for r, p in zip(rows, recent)]
     # the average leaves one-offs out (a bonus put on the savings account, 1.27)
-    gone = saving.once_minus(conn, lg.start_day, acc[1]) if acc is not None else {}
-    typ = [c - gone.get(p.id, {}).get("from_checking", 0) + gone.get(p.id, {}).get("to_checking", 0)
-           if acc is not None else lg.typical_for(p).saved_by_cat.get(sparen, 0) for c, p in zip(per, recent)]
-    saved = int(round(sum(typ) / n))
+    # (also a kitchen paid straight from the savings account, natelling H2 1.30)
+    gone = saving.once_minus(conn, lg.start_day, potjes_only=True) if acc is not None else {}
+
+    def once_of(p) -> int:
+        if acc is None:
+            return lg.flows_for(p).saved_by_cat.get(sparen, 0) - lg.typical_for(p).saved_by_cat.get(sparen, 0)
+        g = gone.get(p.id, {})
+        return g.get("from_checking", 0) + g.get("from_elsewhere", 0) - g.get("to_checking", 0) - g.get("to_elsewhere", 0)
+    once = [once_of(p) for p in recent]
+    saved = int(round(sum(c - o for c, o in zip(per, once)) / n))
     flow = {k + "_cents": int(round(sum(r[k] for r in rows) / n)) for k in keys}
-    chrono = sorted(zip(recent, per), key=lambda x: x[0].start)
+    chrono = sorted(zip(recent, per, once), key=lambda x: x[0].start)
     months = [{"period": p.id, "from": p.start.isoformat(), "to": (p.end - timedelta(days=1)).isoformat(),
-               "cents": c} for p, c in chrono]          # a period's end is the next one's start
+               "cents": c, "once_cents": o} for p, c, o in chrono]  # a period's end is the next one's start
     accounts = networth.pots_accounts(conn)
     since = min(p.start for p in recent).isoformat()
     return {"saved_cents": saved, "advice_cents": advice,

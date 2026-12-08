@@ -252,6 +252,7 @@ function Tempo({ o, desk = false }) {
     <span class="tempo-main" aria-hidden="true">
       <span class="tempo-label">Gem. ${over ? 'over' : 'tekort'} per maand · ${t.from && t.to ? `${monthLabel(t.from, { year: false, short: true })}–${monthLabel(t.to, { year: false, short: true })}` : `${t.periods} mnd`}</span>
       <span class=${'tempo-value num' + (over ? '' : ' is-warn')}>${text}</span>
+      ${t.once_cents ? html`<span class="tempo-label num">zonder eenmalig ${euros(Math.abs(t.once_cents))}</span>` : null}
     </span>
     <${NetBars} months=${t.months} />
   </button>`;
@@ -415,6 +416,7 @@ function Hero({ o, canPrev, canNext, setPeriod, desk = false }) {
           </div>`}
       <div class="hero-sub num">${m.sub}</div>
       ${o.once?.spent_cents > 0 && html`<div class="hero-sub hero-once num">waarvan eenmalig ${euros(o.once.spent_cents)}</div>`}
+      ${o.bought_cents ? html`<div class="hero-sub hero-once num">${o.bought_cents > 0 ? `Bezitting gekocht ${euros(o.bought_cents)} (geen uitgave)` : `Bezitting verkocht ${euros(-o.bought_cents)} (geen inkomen)`}</div>` : null}
       ${p.kind === 'year' && o.months?.length > 0 && html`<${YearBars} o=${o} desk=${desk} />`}
       ${pace && html`<div class="hero-pace">
         <div class="pace-head">

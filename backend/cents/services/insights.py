@@ -281,8 +281,9 @@ def large(lg: Ledger, p: Period, ov: dict, by_tx: dict[int, dict]) -> list[dict]
     if not best:
         return []
     r, value = best
+    # "Uitschieter", not "Eenmalig": that word is the user's own marking (L3 1.30, one meaning per word)
     return [make("large", f"large:{r['id']}", "info", "💸",
-                 f"Eenmalig {euro(value)} bij {r['merchant_name'] or 'onbekend'}",
+                 f"Uitschieter {euro(value)} bij {r['merchant_name'] or 'onbekend'}",
                  "transactions", {"merchant_key": r["merchant_key"], "period": p.id,
                                   "transaction_id": r["id"]}, value)]
 
@@ -342,13 +343,16 @@ def tempo(ov: dict) -> list[dict]:
     short = -t["avg_net_cents"]
     if short < 2500:
         return []
+    # the tempo leaves the one-offs out (natelling H1 1.30): say so when there were any
+    detail = f"zonder eenmalig {euro(abs(t['once_cents']))}" if t.get("once_cents") else None
     if t.get("since"):      # an unbroken run of short months: since its first month, over that run
         run = -t["run_avg_cents"]
         return [make("tempo", f"tempo:{t['since']}", "warn", "📉",
-                     f"{euro(run)} per maand tekort sinds {period_month(t['since'])}", "trends", {}, -run)]
+                     f"{euro(run)} per maand tekort sinds {period_month(t['since'])}", "trends", {}, -run,
+                     detail=detail)]
     return [make("tempo", f"tempo:{t['from']}", "warn", "📉",
                  f"{euro(short)} per maand tekort, gem. {period_month(t['from'])}–{period_month(t['to'])}",
-                 "trends", {}, -short)]
+                 "trends", {}, -short, detail=detail)]
 
 
 def left_over(lg: Ledger, p: Period, ov: dict) -> list[dict]:
@@ -538,7 +542,7 @@ def fx_costs(lg: Ledger, p: Period, ov: dict) -> list[dict]:
 def later(lg: Ledger, p: Period, ov: dict) -> list[dict]:
     """Achteraf betalen in the last three months (services/besparen.py): a debt, so it is said
     on the Overzicht (1.16, from the former Besparen screen). Opens Inzichten › Opvallend."""
-    from .besparen import LATER_DAYS, later_payments
+    from .besparen import LATER_MONTHS, later_payments
     if not ov["period"]["is_current"]:
         return []
     items = later_payments(lg)
@@ -546,7 +550,7 @@ def later(lg: Ledger, p: Period, ov: dict) -> list[dict]:
         return []
     total = sum(x["cents"] for x in items)
     names = " en ".join(x["name"] for x in items[:2])
-    months = LATER_DAYS // 30
+    months = LATER_MONTHS
     return [make("later", f"later:{p.id}", "warn", "🕒",
                  f"{euro(total)} achteraf betaald in {months} maanden ({names})", "trends", {}, total)]
 
@@ -590,7 +594,7 @@ KIND_LABELS = {
     "new_recurring": "Nieuwe vaste lasten",
     "ended_recurring": "Gestopte vaste lasten",
     "duplicate": "Dubbele afschrijvingen",
-    "large": "Grote eenmalige uitgaven",
+    "large": "Uitschieters",
     "savings_rate": "Hoeveel je spaart",
     "buffer": "Buffer",
     "tempo": "Meer uit dan erin",

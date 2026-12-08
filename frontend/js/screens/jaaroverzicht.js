@@ -254,9 +254,9 @@ function ChartCard({ periods, sel, setSel, desk = false }) {
   const full = periods.filter((x) => !x.partial);
   const sum = (k) => full.reduce((s, x) => s + (x[k] || 0), 0);
   const v = p
-    ? { income: p.income_cents, spent: p.fixed_cents + p.daily_cents, fixed: p.fixed_cents, daily: p.daily_cents, repaid: p.repaid_cents || 0,
+    ? { income: p.income_cents, spent: p.fixed_cents + p.daily_cents, fixed: p.fixed_cents, daily: p.daily_cents, repaid: p.repaid_cents || 0, onceFixed: p.once_fixed_cents || 0, onceDaily: (p.once_cents || 0) - (p.once_fixed_cents || 0),
       opbouw: { saved_cents: p.saved_cents, invested_cents: p.invested_cents || 0, repaid_cents: p.repaid_cents || 0 } }
-    : { income: sum('income_cents'), spent: sum('fixed_cents') + sum('daily_cents'), fixed: sum('fixed_cents'), daily: sum('daily_cents'), repaid: sum('repaid_cents'),
+    : { income: sum('income_cents'), spent: sum('fixed_cents') + sum('daily_cents'), fixed: sum('fixed_cents'), daily: sum('daily_cents'), repaid: sum('repaid_cents'), onceFixed: sum('once_fixed_cents'), onceDaily: sum('once_cents') - sum('once_fixed_cents'),
       opbouw: { saved_cents: sum('saved_cents'), invested_cents: sum('invested_cents'), repaid_cents: sum('repaid_cents') } };
   const title = p ? capitalize(monthSmart(p.period))
     : full.length ? `${capitalize(monthLabel(full[0].period))} – ${monthLabel(full[full.length - 1].period)} · ${plural(full.length, 'volle maand', 'volle maanden')}`
@@ -281,8 +281,8 @@ function ChartCard({ periods, sel, setSel, desk = false }) {
     <div class="jo-stats iz-stats">
       <${Stat} color="var(--green)" label="Inkomen" cents=${v.income} />
       <${Stat} color="var(--chart-fixed)" label="Vaste lasten" cents=${v.fixed}
-        sub=${v.repaid > 0 ? `waarvan aflossing ${euros(v.repaid)}` : null} />
-      <${Stat} color="var(--chart-daily)" label="Dagelijks" cents=${v.daily} />
+        sub=${[v.repaid > 0 && `waarvan aflossing ${euros(v.repaid)}`, v.onceFixed > 0 && `${v.repaid > 0 ? '' : 'waarvan '}eenmalig ${euros(v.onceFixed)}`].filter(Boolean).join(' · ') || null} />
+      <${Stat} color="var(--chart-daily)" label="Dagelijks" cents=${v.daily} sub=${v.onceDaily > 0 ? `waarvan eenmalig ${euros(v.onceDaily)}` : null} />
       <${Stat} color="var(--chart-saved)" label="Vermogensopbouw" cents=${builtOf(v.opbouw)} sub=${html`<${OpbouwLines} x=${v.opbouw} />`} />
     </div>
     <${BarChart} data=${data} series=${SERIES} height=${desk ? 360 : 200} selected=${sel} onSelect=${setSel}
@@ -360,10 +360,13 @@ function joRows(cats, offset, n, periods) {
     const values = (c.cents || []).slice(offset, offset + n);
     // Totals and averages are over the full months only (audit M6): the running month is shown
     // in the sparkline, never counted
-    const complete = values.filter((_, i) => !periods?.[i]?.partial);
+    const full = (_, i) => !periods?.[i]?.partial;
+    const complete = values.filter(full);
     const total = complete.reduce((s, x) => s + x, 0);
-    return { c, cat: categoryById(c.category_id), values, total, months: complete.length,
-      avg: complete.length ? total / complete.length : 0, trend: trendOf(values) };
+    // the average leaves the one-offs out (Eenmalig, natelling M1 1.30); the total keeps them
+    const once = (c.once_cents || []).slice(offset, offset + n).filter(full).reduce((s, x) => s + x, 0);
+    return { c, cat: categoryById(c.category_id), values, total, once, months: complete.length,
+      avg: complete.length ? (total - once) / complete.length : 0, trend: trendOf(values) };
   }).filter((r) => r.total > 0);
 }
 
@@ -377,13 +380,13 @@ function Bakjes({ cats, offset, n, periods }) {
   return html`<${Section} title="Bakjes" trailing=${html`<span class="section-value num">${euros(base.reduce((s, r) => s + r.total, 0))}</span>`}>
     <${TableTools} t=${t} menu placeholder="Filter bakjes" />
     <${List}>
-      ${shown.map(({ c, cat, values, total, months }) => {
+      ${shown.map(({ c, cat, values, total, once, months }) => {
         const k = cat || { name: 'Onbekend', emoji: '❔', color: 'gray', key: 'unsorted' };
         return html`<${ListRow} key=${c.category_id} emoji=${k.key === 'unsorted' ? null : k.emoji} color=${k.color}
           leading=${k.key === 'unsorted' ? html`<span class="etile is-dashed" style=${{ '--size': '32px' }} aria-hidden="true"></span>` : null}
           title=${k.name}
           subtitle=${html`<span class="jo-spark"><${Sparkline} values=${values} width=${96} height=${20} color=${colorVar(k.color)} /></span>`}
-          value=${html`<span class="num jo-total">${euros(total)}</span>`}
+          value=${html`<span class="num jo-total">${euros(total)}${once > 0 ? html`<small class="jo-once c-2">waarvan eenmalig ${euros(once)}</small>` : null}</span>`}
           chevron onClick=${cat ? () => navigate(bakjeHref(c.category_id)) : undefined}
           label=${`${k.name}, ${euros(total)} in ${plural(months, 'volle maand', 'volle maanden')}`} />`;
       })}
@@ -419,14 +422,14 @@ function BakjesTable({ cats, offset, n, periods }) {
     <${TableTools} t=${t} placeholder="Filter bakjes" />
     <div class="dt jo-dt" role="table" aria-label="Bakjes per maand">
       <div class="dt-head" role="row">${JO_COLS.map((col) => html`<${SortHead} t=${t} col=${col} />`)}</div>
-      ${rows.map(({ c, cat, values, total, avg, months }) => {
+      ${rows.map(({ c, cat, values, total, once, avg, months }) => {
         const k = cat || { name: 'Onbekend', emoji: '❔', color: 'gray', key: 'unsorted' };
         return html`<button class="dt-row" role="row" key=${c.category_id} disabled=${!cat}
             onClick=${() => cat && navigate(bakjeHref(c.category_id))} aria-label=${`${k.name}, ${euros(total)} in ${plural(months, 'volle maand', 'volle maanden')}, gemiddeld ${euros(avg)} per maand`}>
           <span class="dt-cell jo-dt-name" role="cell"><${EmojiTile} emoji=${k.emoji} color=${k.color} dashed=${k.key === 'unsorted'} size=${24} /><span>${k.name}</span></span>
           <span class="dt-cell jo-dt-spark" role="cell"><${Sparkline} values=${values} width=${140} height=${22} color=${colorVar(k.color)} /></span>
           <span class="dt-cell is-num num c-2" role="cell">${euros(avg)}</span>
-          <span class="dt-cell is-num num" role="cell">${euros(total)}</span>
+          <span class="dt-cell is-num num" role="cell">${euros(total)}${once > 0 ? html`<small class="jo-once c-2">waarvan eenmalig ${euros(once)}</small>` : null}</span>
         </button>`;
       })}
     </div>

@@ -45,6 +45,31 @@ def accounts_by_period(conn: sqlite3.Connection, start_day: int,
     to or from it is money to or from elsewhere (1.18).
     `potjes_only`: without fixed (deposito) accounts either, which hold no potjes; a move
     between a potjes account and a fixed one is then money to or from elsewhere too."""
+    found = _by_period(conn, start_day, potjes_only, set())
+    return None if found is None else (found[0], found[1])
+
+
+def once_ids(conn: sqlite3.Connection) -> set[int]:
+    """The one-offs on either side of the savings accounts (natelling H2 1.30): rows marked
+    Eenmalig, and every payment linked to a possession (a car paid from the savings account is
+    a one-off in the opbouw, the user's choice "elke betaling aan een bezitting")."""
+    from . import spread
+    ids = {r["id"] for r in db.rows(conn, "SELECT id FROM transactions WHERE once = 1")}
+    return ids | set(spread.links(conn))
+
+
+def once_minus(conn: sqlite3.Connection, start_day: int, counted: set[int] | None = None,
+               potjes_only: bool = False) -> dict[str, dict]:
+    """period id -> the part of `accounts_by_period` that comes from one-offs (Eenmalig), on the
+    checking side (a bonus put on the savings account, money taken out for a car) and on the
+    savings side itself (a kitchen paid straight from it), to leave out of averages (1.27, 1.30).
+    A transfer counts once: when either of its two sides is a one-off, the pair is."""
+    found = _by_period(conn, start_day, potjes_only, once_ids(conn))
+    return {} if found is None else found[2]
+
+
+def _by_period(conn: sqlite3.Connection, start_day: int, potjes_only: bool,
+               once: set[int]) -> tuple[dict, set, dict] | None:
     roles = ("pots",) if potjes_only else ("pots", "fixed")
     lock = f" AND a.role IN ({db.placeholders(roles)})"
     if not db.value(conn, f"SELECT 1 FROM accounts a WHERE a.type = 'savings' AND a.hidden = 0{lock} LIMIT 1", roles):
@@ -64,11 +89,13 @@ def accounts_by_period(conn: sqlite3.Connection, start_day: int,
           AND s.type = 'savings' AND s.hidden = 0 AND s.role IN ({db.placeholders(roles)})
         ORDER BY d, t.id""", roles)
     out: dict[str, dict] = {}
+    gone: dict[str, dict] = {}            # the one-offs among it
 
-    def add(day: str, key: str, cents: int) -> None:
+    def add(day: str, key: str, cents: int, is_once: bool = False) -> None:
         pid = periods.period_for(date.fromisoformat(day), start_day).id
-        e = out.setdefault(pid, dict.fromkeys((*KEYS, "interest", "to_investment", "from_investment"), 0))
-        e[key] += cents
+        for target in ((out, gone) if is_once else (out,)):
+            e = target.setdefault(pid, dict.fromkeys((*KEYS, "interest", "to_investment", "from_investment"), 0))
+            e[key] += cents
 
     mirrors = []
     for r in side:
@@ -79,9 +106,10 @@ def accounts_by_period(conn: sqlite3.Connection, start_day: int,
             add(r["d"], "interest", a)
             continue
         r["_as"] = ("from_" if a > 0 else "to_") + ("checking" if r["other"] == "checking" else "elsewhere")
-        add(r["d"], r["_as"], abs(a))
+        r["_once"] = r["id"] in once
+        add(r["d"], r["_as"], abs(a), r["_once"])
         if r["other"] == "investment":     # part of to/from elsewhere: Belegd counts it (1.25)
-            add(r["d"], ("from_" if a > 0 else "to_") + "investment", abs(a))
+            add(r["d"], ("from_" if a > 0 else "to_") + "investment", abs(a), r["_once"])
         mirrors.append(r)
     counted = set()
     for c in checking:
@@ -92,27 +120,17 @@ def accounts_by_period(conn: sqlite3.Connection, start_day: int,
                   and abs((date.fromisoformat(r["d"]) - day).days) <= MIRROR_DAYS), None)
         key = "from_checking" if c["amount_cents"] < 0 else "to_checking"
         if m is None:                      # not (yet) on the savings side: count it from checking
-            add(c["d"], key, abs(c["amount_cents"]))
+            add(c["d"], key, abs(c["amount_cents"]), c["id"] in once)
             continue
         mirrors.remove(m)
-        if m["_as"] != key:                # an own transfer the savings file did not recognise
+        pair_once = c["id"] in once or m["_once"]
+        if pair_once and not m["_once"]:   # the checking side is the one-off: so is its mirror
             add(m["d"], m["_as"], -abs(m["amount_cents"]))
-            add(m["d"], key, abs(m["amount_cents"]))
-    return out, counted
-
-
-def once_minus(conn: sqlite3.Connection, start_day: int, counted: set[int]) -> dict[str, dict]:
-    """period id -> {from_checking, to_checking}: the one-offs (Eenmalig) among the checking rows
-    counted for the savings accounts, to leave out of averages (1.27)."""
-    rows = db.rows(conn, "SELECT id, amount_cents, COALESCE(book_date, date) AS d FROM transactions WHERE once = 1")
-    out: dict[str, dict] = {}
-    for r in rows:
-        if r["id"] not in counted:
-            continue
-        pid = periods.period_for(date.fromisoformat(r["d"]), start_day).id
-        e = out.setdefault(pid, dict.fromkeys(KEYS, 0))
-        e["from_checking" if r["amount_cents"] < 0 else "to_checking"] += abs(r["amount_cents"])
-    return out
+            add(m["d"], m["_as"], abs(m["amount_cents"]), True)
+        if m["_as"] != key:                # an own transfer the savings file did not recognise
+            add(m["d"], m["_as"], -abs(m["amount_cents"]), pair_once)
+            add(m["d"], key, abs(m["amount_cents"]), pair_once)
+    return out, counted, gone
 
 
 def apply(conn: sqlite3.Connection, flows: dict, start_day: int, cat_ids: dict[str, int], saving_grp: str,
@@ -125,7 +143,7 @@ def apply(conn: sqlite3.Connection, flows: dict, start_day: int, cat_ids: dict[s
     `skip`: one-offs (Eenmalig) left out, for the typical flows (1.27)."""
     acc = accounts_by_period(conn, start_day)
     sparen, beleggen = cat_ids.get("sparen"), cat_ids.get("beleggen")
-    minus = once_minus(conn, start_day, acc[1]) if acc is not None and skip else {}
+    minus = once_minus(conn, start_day) if acc is not None and skip is not None else {}
     for pid, f in flows.items():
         rest = invested = unlinked = 0
         for r in f.rows:
@@ -143,7 +161,8 @@ def apply(conn: sqlite3.Connection, flows: dict, start_day: int, cat_ids: dict[s
         if acc is not None:
             s.update({k: v for k, v in acc[0].get(pid, {}).items() if k in s})
         for k, v in minus.get(pid, {}).items():
-            s[k] -= v
+            if k in s:                      # interest is never a one-off
+                s[k] -= v
         net = s["from_checking"] + s["from_elsewhere"] - s["to_checking"] - s["to_elsewhere"]
         f.saved = net + rest
         f.invested = invested + s["to_investment"] - s["from_investment"]

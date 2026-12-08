@@ -89,6 +89,11 @@ class TxRestore(BaseModel):
     items: list[TxRestoreItem] = Field(min_length=1, max_length=5000)
 
 
+class ChecklistPartyBody(BaseModel):
+    """What a multi-post party is paid for (1.30): a post key of the checklist, or "both"."""
+    choice: str = Field(min_length=1, max_length=40)
+
+
 class ChecklistLinkBody(BaseModel):
     """Link a payment (its counterparty) or a fixed cost to a post of the checklist (1.28)."""
     transaction_id: int | None = None

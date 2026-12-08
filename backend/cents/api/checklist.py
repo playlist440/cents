@@ -1,5 +1,5 @@
 """Vaste lasten checklist (1.17): GET /checklist, PUT/DELETE /checklist/{key}/absent,
-POST /checklist/{key}/links, DELETE /checklist/links/{id} (1.28)."""
+POST /checklist/{key}/links, DELETE /checklist/links/{id} (1.28), PUT /checklist/parties/{party} (1.30)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import sqlite3
 from fastapi import APIRouter, Depends
 
 from ..errors import not_found
-from ..schemas import ChecklistLinkBody
+from ..schemas import ChecklistLinkBody, ChecklistPartyBody
 from ..services import checklist
 from .deps import get_conn
 
@@ -46,4 +46,21 @@ def add_link(key: str, body: ChecklistLinkBody, conn: sqlite3.Connection = Depen
 def remove_link(link_id: int, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
     if not checklist.unlink(conn, link_id):
         raise not_found("Deze koppeling bestaat niet.")
+    return {"ok": True}
+
+
+@router.put("/checklist/parties/{party}")
+def set_party(party: str, body: ChecklistPartyBody, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """What a multi-post party (KPN, a tax cooperation) is paid for: a post key or "both"."""
+    if not checklist.set_party(conn, party, body.choice):
+        raise not_found("Deze partij of post bestaat niet.")
+    return {"ok": True}
+
+
+@router.delete("/checklist/parties/{party}")
+def clear_party(party: str, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """Undo the answer: the default again, and Beoordelen asks once more."""
+    if party not in checklist.PARTIES:
+        raise not_found("Deze partij bestaat niet.")
+    conn.execute("DELETE FROM settings WHERE key = ?", (checklist.PARTY_SETTING + party,))
     return {"ok": True}

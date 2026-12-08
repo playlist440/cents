@@ -59,6 +59,7 @@ class Flows:
     repaid: int = 0                                            # part of `fixed`: mortgage + debt repaid (Afgelost)
     invested: int = 0                                          # Belegd (services/saving.py)
     unlinked: int = 0                                          # bakje Sparen without a linked savings account
+    bought: int = 0                                            # possessions bought (− sold) from checking: no spending (1.30)
     unsorted_income: int = 0                                   # part of `income`: unsorted money in ≥ € 500 (M12)
     aside: int = 0                                             # what left the checking account for saving/investing
     once: int = 0                                              # part of fixed + daily: one-offs (Eenmalig, 1.27)
@@ -82,7 +83,7 @@ class Flows:
         """What is left on the checking account after everything put aside from it (Gespaard,
         Belegd and Sparen without a link, as far as it left the checking account: money taken
         straight from the savings account to elsewhere never was on it, natelling HOOG-1)."""
-        return self.income - self.fixed - self.daily - self.aside
+        return self.income - self.fixed - self.daily - self.aside - self.bought
 
     @property
     def built(self) -> int:
@@ -395,12 +396,16 @@ def build(conn: sqlite3.Connection) -> Ledger:
     owned = spread_mod.possessions(conn)
     linked = spread_mod.links(conn)
     entries: list[tuple[dict, Period]] = []
+    bought: dict[str, int] = {}
     for r in rows:
         link = linked.get(r["id"])
         if link:                                  # buying or selling a possession is no spending/income
             r["possession"] = link
             r["bucket"] = None
             r.pop("repaid", None)
+            if r.get("account_type") == "checking":   # it did leave the checking account (M3 1.30)
+                q = pid_by_date[r["date"]].id
+                bought[q] = bought.get(q, 0) - r["amount_cents"]
         b = r["bucket"]
         if b is None:
             continue
@@ -432,8 +437,11 @@ def build(conn: sqlite3.Connection) -> Ledger:
     flows = _accumulate(entries, unsorted_cat)
     from . import saving                         # Gespaard from the accounts themselves (1.15)
     saving.apply(conn, flows, sd, cat_ids, SAVING)
+    for q, v in bought.items():
+        if q in flows:
+            flows[q].bought = v
     once_ids = {r["id"] for r, _ in entries if r.get("once") == 1 and r.get("part") is None}
-    if once_ids:
+    if once_ids or bought or saving.once_ids(conn):   # one-offs on the savings side too (H2 1.30)
         def regular_part(r: dict) -> dict | None:
             # one payment with the regular mortgage payment and an extra aflossing: Eenmalig is
             # only the extra part, the regular payment stays a fixed cost in every average (1.28)
