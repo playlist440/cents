@@ -151,6 +151,15 @@ in juli 2027"; when behind "Met € 210 per maand haal je het nog"), the history
 
 ### Vermogen
 Hero: total with a Stocks-style line chart, range control 6M · 1J · Alles, scrubbing.
+**Draggable charts (1.31, `charts/pan.js`).** The hero and every history card pan and zoom along
+the time axis. iPhone: swipe pans (inertia, rubber band at the first and last point), long-press
+300 ms then slide reads the value, two fingers pinch-zoom; the direction locks after 8 px so the
+page still scrolls (`touch-action: pan-y`). Mac: drag pans, hover reads, trackpad pinch zooms,
+horizontal scroll pans; a plain vertical scroll stays the page's. Keys: ← → pan, + − zoom. The
+chips jump to their period ending now and are lit only while the window is exactly that; under
+the chart the visible period ("mrt – sep 2026") and a "Nu" pill when the window is elsewhere. The
+value axis glides to the visible part. Motion is rAF with a spring settling in `--d-smooth`;
+reduced motion: no inertia, every move jumps.
 Grouped list of accounts: Betaalrekening, Spaarrekening, Beleggingen ("inleg € 12.000 ·
 resultaat + € 1.340"), Creditcard ("open € 212"). Suggestion rows on top when the app found a
 likely own account ("Is NL•• 1234 je spaarrekening?" Ja / Nee).

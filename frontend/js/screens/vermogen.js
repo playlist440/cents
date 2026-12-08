@@ -25,6 +25,8 @@ import { TextField, AmountField, DateField } from '../components/Fields.js';
 import { openMenu } from '../components/Menu.js';
 import { toast } from '../components/Toast.js';
 import { LineChart } from '../charts/LineChart.js';
+import { usePanZoom, tOfMonth, periodLabel, DAY } from '../charts/pan.js';
+import { PanBar } from './vermogen-detail.js';
 import { openAddExpense } from '../shell/actions.js';
 import { commitLater, usePending } from './_kit.js';
 import { useLayout } from '../hooks.js';
@@ -277,20 +279,29 @@ function Meter({ value, of, mark = null, label, kind, soft = false }) {
 /* ---------- Hero ---------- */
 
 function Hero({ data, accounts, desk = false }) {
-  const [range, setRange] = useState('1j');
   const [scrub, setScrub] = useState(null);
   const series = data.series || [];
-  const n = range === '6m' ? 7 : range === '1j' ? 13 : series.length;
-  const pts = series.slice(-n);
-  const points = pts.map((p) => ({ label: `Eind ${monthLabel(p.month)}`, short: monthLabel(p.month, { short: true, year: false }), value: p.total_cents }));
+  // the whole series on a draggable axis (1.31); the chips jump to a period ending now
+  const ts = series.map((p) => tOfMonth(p.month));
+  const pan = usePanZoom({ min: ts[0] ?? null, max: ts.at(-1) ?? null, minSpan: 92 * DAY, span: 366 * DAY });
+  const spanOf = (r) => (r === '6m' ? 183 * DAY : r === '1j' ? 366 * DAY : pan.max - pan.min);
+  const range = RANGES.map(([v]) => v).find((v) => pan.is(spanOf(v)));
+  const pick = (r) => { pan.jump(spanOf(r)); setScrub(null); };
+  const pts = series;
+  const points = pts.map((p, i) => ({ label: `Eind ${monthLabel(p.month)}`, short: monthLabel(p.month, { short: true, year: false }), value: p.total_cents, t: ts[i] }));
+  const inWin = pts.filter((_, i) => ts[i] >= pan.t0 - DAY && ts[i] <= pan.t1 + DAY);
+  const f = inWin[0] || pts[0];
+  const l = inWin.at(-1) || pts.at(-1);
+  const atEnd = pan.atEnd();
+  const period = pts.length > 1 ? periodLabel(pan.t0, pan.t1) : '';
   const sel = scrub != null ? pts[scrub] : null;
   const value = sel ? sel.total_cents : data.total_cents;
-  const first = pts[0]?.total_cents;
-  const diff = pts.length > 1 ? data.total_cents - first : null;
+  const diff = inWin.length > 1 ? (atEnd ? data.total_cents : l.total_cents) - f.total_cents : null;
   // vermogensgroei apart: the home's value is not money you put aside
-  const homeDiff = pts.length > 1 && pts.at(-1).home_cents != null && pts[0].home_cents != null ? pts.at(-1).home_cents - pts[0].home_cents : null;
+  const homeDiff = diff != null && l.home_cents != null && f.home_cents != null ? l.home_cents - f.home_cents : null;
   // the series has one point per month end: say from which one, never "in een jaar" (audit M2)
-  const span = pts.length ? `sinds eind ${monthLabel(pts[0].month)}` : '';
+  const span = !f ? '' : atEnd ? `sinds eind ${monthLabel(f.month)}` : `eind ${monthLabel(f.month)} – eind ${monthLabel(l.month)}`;
+  const chartLabel = `Vermogen per maand, ${period}, nu ${euros(data.total_cents)}. Pijltjes schuiven, plus en min zoomen.`;
   // the screen is about the whole: Vermogen is the big number (the chart is the same line); the
   // money on the bank is the Bank pillar below
   return html`<section class="vm-hero" aria-label="Vermogen">
@@ -302,16 +313,11 @@ function Hero({ data, accounts, desk = false }) {
     ${!sel && diff != null && homeDiff != null && Math.abs(homeDiff) >= 100 && html`<div class="vm-hero-note vm-hero-split num">
       <span>Overwaarde woning ${money(homeDiff, { whole: true, signed: true })}</span><span>Rekeningen en beleggingen ${money(diff - homeDiff, { whole: true, signed: true })}</span></div>`}
     ${data.pension_excluded_cents != null && html`<div class="vm-hero-note num">Pensioen <span class="vm-excluded">${euros(data.pension_excluded_cents)}</span></div>`}
-    ${desk && points.length > 1 && html`<div class="vm-range is-top"><${Segmented} value=${range} onChange=${(r) => { setRange(r); setScrub(null); }} options=${RANGES} label="Periode" size="small" /></div>`}
-    ${desk && points.length > 1 && html`<div class="vm-chart">
-      <${LineChart} points=${points} scrub=${scrub} onScrub=${setScrub} height=${240} axis
-        label=${`Vermogen per maand, nu ${euros(data.total_cents)}`} />
-    </div>`}
-    ${!desk && points.length > 1 && html`<div class="vm-chart">
-      <${LineChart} points=${points} scrub=${scrub} onScrub=${setScrub} height=${170}
-        label=${`Vermogen per maand, nu ${euros(data.total_cents)}`} />
-      <div class="vm-axis" aria-hidden="true"><span>${monthLabel(pts[0].month, { short: true })}</span><span>${monthLabel(pts[pts.length - 1].month, { short: true })}</span></div>
-      <div class="vm-range"><${Segmented} value=${range} onChange=${(r) => { setRange(r); setScrub(null); }} options=${RANGES} label="Periode" size="small" /></div>
+    ${desk && points.length > 1 && html`<div class="vm-range is-top"><${Segmented} value=${range ?? null} onChange=${pick} options=${RANGES} label="Periode" size="small" /></div>`}
+    ${points.length > 1 && html`<div class="vm-chart">
+      <${LineChart} points=${points} scrub=${scrub} onScrub=${setScrub} height=${desk ? 240 : 170} axis=${desk} pan=${pan} label=${chartLabel} />
+      <${PanBar} period=${period} atEnd=${atEnd} onNow=${() => { pan.toNow(); setScrub(null); }} />
+      ${!desk && html`<div class="vm-range"><${Segmented} value=${range ?? null} onChange=${pick} options=${RANGES} label="Periode" size="small" /></div>`}
     </div>`}
   </section>`;
 }

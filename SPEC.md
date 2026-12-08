@@ -377,6 +377,13 @@ changes (source `user`). Tags work the same way with `tag_always=true`.
   open_cents, count, since, until, tx_ids}`: Klopt / Bekijk (1.20.1).
 - **Balances.** Checking/savings: `balance_after_cents` of the latest transaction, else the
   manual balance. Net-worth history uses month-end balances carried forward.
+- **Draggable history charts** (1.31, frontend only). The Vermogen hero and every history card
+  (account, investments, fund, home, other possession) show the whole series on a draggable time
+  axis; the period chips are quick jumps to a window of that width ending now. A history card
+  loads `range=all`, `1j` and `3m` once and lays them over each other by date (the finer point
+  wins), so the last 3 months are per day, the last year per week and older years per week or
+  month (the API has no from/to). The change under the value runs from the first to the last
+  visible point (or the scrubbed one).
 
 ### 7.2 Mortgage (hypotheek, added later; additive)
 

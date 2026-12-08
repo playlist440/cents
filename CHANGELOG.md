@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.31.0 — 2026-12-08
+
+Sleepbare grafieken in Vermogen
+- De grafiek van Vermogen en die van elke rekening, de beleggingen, een fonds, de woning en een bezitting schuift nu door de tijd. De hele geschiedenis zit erin; je kijkt door een venster.
+- iPhone: vegen schuift, met vaart en een veer aan het begin en het eind. Lang drukken en dan schuiven leest de waarde af. Knijpen met twee vingers zoomt. Op en neer vegen scrolt gewoon de pagina.
+- Mac: slepen schuift, aanwijzen leest af, knijpen op het trackpad zoomt en zijwaarts scrollen schuift.
+- 1M · 3M · 1J · 5J · Alles springen naar die periode tot vandaag. Onder de grafiek staat de periode die je ziet ("mrt – sep 2026"), met "Nu" als je ergens anders bent.
+- De verandering onder het bedrag gaat over wat je ziet. De waarde-as past zich vloeiend aan.
+- Toetsenbord: pijltjes schuiven, plus en min zoomen. Met minder beweging aan geen uitloop.
+
 ## 1.30.0 — 2026-12-08
 
 Eenmalig aan beide kanten

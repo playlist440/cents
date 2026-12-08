@@ -25,6 +25,18 @@
 .vm-add-row { padding: 10px 16px; }
 .vm-value { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
 .vm-result { font: 400 var(--fs-footnote)/1.2 var(--font); color: var(--label-2); }
+/* draggable charts (1.31): the visible period under the line, "Nu" back to today */
+.vm-chart, .vm-hist-chart { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.vm-chart svg, .vm-hist-chart svg { cursor: grab; }
+.vm-chart svg:active, .vm-hist-chart svg:active { cursor: grabbing; }
+.vm-pan { display: flex; justify-content: space-between; align-items: center; min-height: 28px; margin-top: 4px; }
+.vm-pan-label { font: 400 var(--fs-caption1)/1.2 var(--font); color: var(--label-2); font-variant-numeric: tabular-nums; }
+.vm-now { min-height: 28px; padding: 0 12px; border: 0; border-radius: 14px; background: var(--fill-3, rgba(120,120,128,.12)); color: var(--tint-text);
+  font: 600 var(--fs-footnote)/1 var(--font); cursor: pointer;
+  transition: opacity var(--d-snappy, 480ms) var(--spring-snappy, ease-out), transform var(--d-snappy, 480ms) var(--spring-snappy, ease-out); }
+.vm-now.is-hidden { opacity: 0; transform: scale(.85); pointer-events: none; }
+.vm-now:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .vm-now { transition: opacity 120ms linear; } .vm-now.is-hidden { transform: none; } }
 .vm-axis { display: flex; justify-content: space-between; margin-top: 4px; font: 400 var(--fs-caption1)/1.2 var(--font); color: var(--label-2); }
 
 .vm-stale { color: var(--orange); }
